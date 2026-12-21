@@ -14,6 +14,7 @@ import {
   AppBar,
   Badge,
   Box,
+  CircularProgress,
   Drawer,
   IconButton,
   List,
@@ -27,7 +28,7 @@ import {
   useMediaQuery,
   useTheme,
 } from "@mui/material";
-import { useState, type ReactNode } from "react";
+import { Suspense, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation, useOutletContext } from "react-router";
 import { usePending } from "./usePending";
 
@@ -162,7 +163,15 @@ export default function Shell() {
       <Box component="main" sx={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
         <Toolbar variant="dense" />
         <Box sx={{ flex: 1, minHeight: 0, overflow: full ? "hidden" : "auto", p: full ? 0 : 3 }}>
-          <Outlet context={pending} />
+          <Suspense
+            fallback={
+              <Box sx={{ display: "grid", placeItems: "center", height: "100%" }}>
+                <CircularProgress />
+              </Box>
+            }
+          >
+            <Outlet context={pending} />
+          </Suspense>
         </Box>
       </Box>
     </Box>

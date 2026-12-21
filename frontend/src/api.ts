@@ -149,6 +149,95 @@ export interface Approval {
   run?: string;
 }
 
+/** How a skill's runs went (GET /skills/{name}/stats, and "record" in the skills list). */
+export interface RunStats {
+  total: number;
+  done?: number;
+  failed?: number;
+  stopped?: number;
+  waiting?: number;
+  successRate: number | null;
+  lastAt: string | null;
+  lastStatus: string | null;
+  lastScore: { done: number; total: number } | null;
+}
+
+export interface SkillVariable {
+  label?: string;
+  default?: string;
+}
+
+/** One skill in the list (GET /skills). */
+export interface SkillSummary {
+  name: string;
+  task: string;
+  createdAt?: string;
+  learnedFrom?: number;
+  hosts: string[];
+  steps: number;
+  variables: Record<string, SkillVariable>;
+  asks: number;
+  ai: boolean;
+  warnings: string[];
+  minutesSaved?: number | null;
+  record: RunStats;
+}
+
+export interface SkillStep {
+  action: string;
+  description: string;
+  value?: string;
+  url?: string;
+  name?: string;
+  pick?: unknown;
+  secret?: boolean;
+  risky?: boolean;
+  needsApproval?: boolean;
+  approvalReason?: string;
+  skip?: boolean;
+  skipReason?: string;
+}
+
+export interface AiChange {
+  kind: "variable" | "description" | "approval" | string;
+  step?: number;
+  from?: string;
+  to?: string;
+  fromLabel?: string;
+  toLabel?: string;
+  reason?: string;
+}
+
+/** A whole skill (data/skills/<name>/skill.json, GET /skills/{name}). */
+export interface Skill {
+  name: string;
+  task: string;
+  version: number;
+  learnedFrom?: number;
+  allowedHosts?: string[];
+  variables: Record<string, SkillVariable>;
+  steps: SkillStep[];
+  warnings?: string[];
+  minutesSaved?: number | null;
+  ai?: { model?: string; summary?: string; request?: string; changes?: AiChange[] } | null;
+}
+
+export interface Schedule {
+  id: string;
+  skill: string;
+  cron: string;
+  enabled?: boolean;
+  nextRun: string | null;
+}
+
+export interface Health {
+  ok: boolean;
+  aiReady: boolean;
+  canSearch: boolean;
+  provider: string;
+  providerLabel: string;
+}
+
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(path, {
     method,
@@ -196,6 +285,27 @@ export const api = {
   answer: (approval: string, decision: "approve" | "skip" | "stop") =>
     call<unknown>("POST", `/approvals/${encodeURIComponent(approval)}`, { decision }),
   approvals: (status: "pending" | "all" = "pending") => call<Approval[]>("GET", `/approvals?status=${status}`),
+  skillList: () => call<SkillSummary[]>("GET", "/skills"),
+  skill: (name: string) => call<Skill>("GET", `/skills/${encodeURIComponent(name)}`),
+  skillStats: (name: string) => call<RunStats>("GET", `/skills/${encodeURIComponent(name)}/stats`),
+  changeSkill: (
+    name: string,
+    change: { minutesSaved?: number | null; approvals?: Record<number, boolean>; skips?: Record<number, boolean> },
+  ) => call<Skill>("PATCH", `/skills/${encodeURIComponent(name)}`, change),
+  editSkill: (name: string, instruction: string) =>
+    call<Skill>("POST", `/skills/${encodeURIComponent(name)}/edit`, { instruction }),
+  deleteSkill: (name: string) => call<unknown>("DELETE", `/skills/${encodeURIComponent(name)}`),
+  runSkill: (skill: string, values: Record<string, string>, show: boolean, askEach: boolean) =>
+    call<{ started: boolean; id: string }>("POST", "/runs", { skill, values, show, ask_each: askEach }),
+  activeRun: () => call<{ skill: string; source: string; lines: string[]; startedAt: string } | null>("GET", "/runs/active"),
+  clearRuns: (skill: string, filter: { status?: "failed"; olderThanDays?: number }) =>
+    call<{ removed: number }>("POST", "/runs/clear", { skill, ...filter }),
+  signIn: (url: string) => call<unknown>("POST", "/signin", { url }),
+  schedules: () => call<{ running: boolean; schedules: Schedule[] }>("GET", "/schedules"),
+  addSchedule: (skill: string, cron: string, values: Record<string, string>, show: boolean) =>
+    call<Schedule>("POST", "/schedules", { skill, cron, values, show }),
+  removeSchedule: (id: string) => call<unknown>("DELETE", `/schedules/${encodeURIComponent(id)}`),
+  health: () => call<Health>("GET", "/health"),
   tools: () => call<{ tools: Tool[] }>("GET", "/tools"),
   skills: () => call<{ name: string }[] | { skills: { name: string }[] }>("GET", "/skills"),
 };

@@ -15,6 +15,7 @@ Settings that matter when running in Docker (all optional):
     WALAA_DATA            where Walaa keeps everything (default: ./data next to the code)
     WALAA_HOST            the address the server listens on (default 127.0.0.1)
     WALAA_HEADLESS_ONLY   1 = skills always run without a window (no screen in a container)
+    WALAA_SCHEDULER       0 = don't run scheduled skills (like `server --no-scheduler`)
     WALAA_SEARXNG_URL, WALAA_SEARCH_ENGINE, WALAA_LOCAL_URL   defaults for Settings → AI"""
 
 import os

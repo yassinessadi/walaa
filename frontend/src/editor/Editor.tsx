@@ -12,7 +12,7 @@ import {
 } from "@xyflow/react";
 import { useColorScheme } from "@mui/material";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
-import { useSearchParams } from "react-router";
+import { useLocation, useSearchParams } from "react-router";
 import {
   NAME_RE,
   api,
@@ -213,9 +213,23 @@ export default function Editor() {
     [dirty, show],
   );
 
+  const draft = (useLocation().state as { draft?: string } | null)?.draft;
   useEffect(() => {
     const wanted = params.get("bloc");
-    if (wanted && NAME_RE.test(wanted)) open(wanted);
+    if (draft) {
+      // A new bloc started elsewhere (a skill's "Start a bloc with it"): unsaved until you press Save.
+      api
+        .graphOfText(draft)
+        .then(({ graph }) => {
+          show(graph, null);
+          setDirty(true);
+          setStatus("A new bloc: change it, then Save");
+        })
+        .catch((err: Error) => {
+          show(blank(), null);
+          setStatus(err.message);
+        });
+    } else if (wanted && NAME_RE.test(wanted)) open(wanted);
     else show(blank(), null);
     // only on first load
     // eslint-disable-next-line react-hooks/exhaustive-deps

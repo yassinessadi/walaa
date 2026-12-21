@@ -37,17 +37,39 @@ STATE = {"scheduler": None}
 LOCAL_HOSTS = {"localhost", "127.0.0.1"}
 
 
+def scheduler_wanted() -> bool:
+    """`python -m walaa server --no-scheduler`, or WALAA_SCHEDULER=0 when uvicorn starts the app itself."""
+    return SETTINGS["scheduler"] and os.environ.get("WALAA_SCHEDULER", "1").strip().lower() not in ("0", "no", "off", "false")
+
+
 @asynccontextmanager
 async def lifespan(_app):
+    from walaa import DATA
+    from walaa.core.lock import DataLock
+
+    lock = DataLock(DATA / "server.lock").acquire()  # one server per data folder (see core/lock.py)
+    try:
+        _starting()
+        yield
+    finally:
+        _stopping()
+        lock.release()
+
+
+def _starting():
     from walaa.channels import telegram
 
-    if SETTINGS["scheduler"]:
+    if scheduler_wanted():
         from walaa.skills.schedules import Scheduler
 
         STATE["scheduler"] = Scheduler(log=lambda line: print(line, flush=True))
         STATE["scheduler"].start()
     telegram.start()  # only if you connected a bot in Settings
-    yield
+
+
+def _stopping():
+    from walaa.channels import telegram
+
     telegram.stop()
     if STATE["scheduler"]:
         STATE["scheduler"].shutdown()
@@ -1721,4 +1743,9 @@ def serve(port: int = 4317, scheduler: bool = True, host: str | None = None):
     print("Scheduled skills run while this window is open." if scheduler else "Scheduler is off (--no-scheduler).")
     # In Docker, WALAA_HOST=0.0.0.0 inside the container, and the port is published on 127.0.0.1 only.
     # Requests must still say Host: localhost (see guard), so other sites can't reach it through your browser.
-    uvicorn.run(app, host=host or os.environ.get("WALAA_HOST") or "127.0.0.1", port=port, log_level="warning")
+    # The same settings as the production command (see README, "Running in production").
+    uvicorn.run(app, **UVICORN, host=host or os.environ.get("WALAA_HOST") or "127.0.0.1", port=port)
+
+
+# How uvicorn runs Walaa. One process only: runs, the scheduler and Telegram live in it (core/lock.py checks).
+UVICORN = {"log_level": "warning", "server_header": False, "timeout_graceful_shutdown": 10}

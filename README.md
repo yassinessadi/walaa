@@ -93,7 +93,7 @@ In VS Code, pick the `.venv` interpreter (Ctrl+Shift+P → *Python: Select Inter
 
 Start the server (`python -m walaa server`) and open **http://localhost:4317** in your browser.
 
-Walaa is moving to a new app (React + MUI) one page at a time. When it is built, http://localhost:4317 opens it (`/app`): **Home**, **Needs you** (approve, skip or stop the steps waiting for you; the red count in the top bar), the **Blocs editor**, and light / dark / system colors (the button at the top right). Pages not moved yet (Skills, Find for me, History, Settings…) open the **classic dashboard** at http://localhost:4317/classic, which still has everything described below. If the app isn't built, http://localhost:4317 shows the classic dashboard as before.
+Walaa is moving to a new app (React + MUI) one page at a time. When it is built, http://localhost:4317 opens it (`/app`): **Home**, **Needs you** (approve, skip or stop the steps waiting for you; the red count in the top bar), **Skills** (each skill's page: test run, ask-me-first switches, skip or bring back a step, schedules, change it in words, the time it saves you, start a bloc with it), the **Blocs editor**, and light / dark / system colors (the button at the top right). Pages not moved yet (Find for me, History, Settings, Teach…) open the **classic dashboard** at http://localhost:4317/classic, which still has everything described below. If the app isn't built, http://localhost:4317 shows the classic dashboard as before.
 
 - **Home**: what Walaa did for you this week ("I saved you 2 h 10 min", once you tell it how long each task takes you by hand), runs, skills that are on, and mistakes. Below that: anything that needs your OK, your skills with their last and next run, today's log, and **"I noticed something"** cards.
 - **Ask Walaa** (top of Home): say what you want in your own words, in any language ("add an order for Sara, 450 DH", "ابحث لي عن ايفون 13 مستعمل", "every morning check PS5 prices and tell me the cheapest"). Walaa proposes **one** action in a sentence: run a skill (with its values filled in, which you can change), run a bloc, put a skill on a schedule, write a bloc for a bigger job (several steps, conditions, repeating, combining skills), search with Find for me, open a site in your browser ("open youtube lofi"), or teach a new task. **Nothing happens until you press the button**, and a skill still stops at every risky step. Walaa only offers skills, blocs and values that exist: a name the AI made up becomes "I don't have that yet" with **Write a bloc for it** / **Show it once**. Sent to the AI: your words and the names, tasks and value names of your skills and blocs (with a local model, nothing leaves the computer). Tested with `qwen2.5:1.5b`: 8–20 s an answer, and it picked the right action for most requests.
@@ -223,7 +223,7 @@ cd frontend
 npm ci
 npm run build        (into walaa/web/app/, served at /app)
 npm run dev          (while changing it: http://localhost:5173/app/, talks to the server on 4317)
-npm run test         (Vitest: the editor's layout, model lines and names)
+npm run test         (Vitest: the editor's layout, model lines, names, and the words pages use for times and schedules)
 npm run api-types    (after changing an endpoint: writes src/generated/openapi.d.ts from the server)
 ```
 
@@ -413,13 +413,26 @@ Every suggestion is checked before it is used. If no AI is connected, the call f
 
 ## For developers: the dashboard code
 
-The app (`frontend/`) is React + MUI: `src/main.tsx` sets the theme (`src/theme.ts`, light and dark as CSS variables) and the routes (`src/App.tsx`, under `/app`), `src/Shell.tsx` the top bar and the side menu, `src/pages/` one file per page, `src/editor/` the visual editor (loaded only when opened; its stylesheet uses the theme's colors and only applies inside the editor). New pages go in `src/pages/` and in the menu in `Shell.tsx`.
+The app (`frontend/`) is React + MUI: `src/main.tsx` sets the theme (`src/theme.ts`, light and dark as CSS variables) and the routes (`src/App.tsx`, under `/app`), `src/Shell.tsx` the top bar and the side menu, `src/pages/` one file per page (a page's parts in a folder of its own, like `pages/skill/`), `src/api.ts` the typed calls to the server, `src/notify.tsx` the messages at the bottom, `src/editor/` the visual editor (loaded only when opened; its stylesheet uses the theme's colors and only applies inside the editor). New pages go in `src/pages/` and in the menu in `Shell.tsx`.
 
 The classic dashboard has no build step. `walaa/static/index.html` loads `js/theme.js` in `<head>` (so a dark page never flashes white), then plain scripts in order: `js/core.js` (state `S`, `api()`, the DOM helpers `el()` / `add()` / `fill()`, which skip `null` and `false`, dialogs, friendly errors), `js/watch.js`, one file per page in `js/views/` (each adds `VIEWS.<name> = { render(), refresh() }`), and `js/main.js` last (routing and polling). A test checks every script is served and `main.js` comes last.
 
 Colors are CSS variables in `app.css`: `:root` for light and `:root[data-theme="dark"]` for dark. Use a variable, not a color, in new CSS; a test checks every variable exists in both themes.
 
 Ask Walaa: `POST /ask {"text": …}` returns a checked proposal (`walaa/ai/assistant.py`); it never runs anything. History endpoints: `GET /runs?skill=&limit=`, `DELETE /runs/{id}`, `POST /runs/clear` (`skill`, `status`, `olderThanDays`), `GET /trash`, `POST /trash/{id}/restore`, `DELETE /trash/{id}`, `POST /trash/empty`, `GET /skills/{name}/stats` (with `lastScore`), `GET /runs/shots/{file}` (failure pictures), `PATCH /skills/{name}` with `{"skips": {"2": false}}` to skip or bring back steps, `POST /blocs/runs/clear`, `DELETE /blocs/runs/{file}`. Pages: `POST /pages` (from the extension), `GET /pages`, `DELETE /pages/{id}`; `POST /finds` with `"page": id` picks from that page. Web search settings: `PUT /settings/ai` with `localSearch`, `searchEngine` (`searxng` or `brave`), `searxngUrl`; `PUT` / `DELETE /settings/search-key` for the Brave key. Editor: `GET /blocs/{name}/graph`, `POST /blocs/graph` (text → nodes), `POST /blocs/code` (nodes → text and check), `PUT /blocs/{name}/graph` (save); each answers `lineNodes`, the node each line of the text belongs to. Saved agents: `GET /agents`, `GET` / `PUT` / `DELETE /agents/{name}` (`{"text": …}`), `POST /agents/check`, `POST /agents/write` (the form → the file's text), `GET /agents/models` (the AIs and local models an agent can use). `GET /blocs/runs/{id}` follows one run: `status`, `line` (running now), `visited`, `lines`, and `waiting` (the question it waits on, answered with `POST /approvals/{id}`). A bloc's run log now also keeps `line` and `visited`, and a bloc's question keeps its `run`. Tools: `GET /tools`, `POST /tools/{tool}/{action}`, `PUT` / `DELETE /tools/{tool}/key` (the answer says only whether a key is set).
+
+## Running in production
+
+`python -m walaa server` is the easy way on your computer: it starts [uvicorn](https://www.uvicorn.org/) for you. To run it as a service, start uvicorn yourself:
+
+```
+uvicorn walaa.web.server:app --host 127.0.0.1 --port 4317 --no-server-header --timeout-graceful-shutdown 10 --log-level warning
+```
+
+- **One process only.** Runs, the scheduler and Telegram live inside the server, so don't add `--workers`. A second server on the same data folder (or a second worker) stops at once with "Another Walaa server is already using …": it would otherwise run every scheduled skill twice. The lock is `data/server.lock`; Windows and Linux drop it when the process ends, even after a crash.
+- **Keep it on 127.0.0.1.** The server only answers requests addressed to `localhost`, so another computer can't use it; to reach it from elsewhere, put it behind something that signs you in, never on an open port.
+- `WALAA_SCHEDULER=0` does what `--no-scheduler` does (the scheduler is on otherwise). `WALAA_DATA` picks the data folder.
+- Build the app first (`npm run build` in `frontend/`). The Docker image does all of this for you, and runs this same command.
 
 ## Docker
 
@@ -447,7 +460,7 @@ The image is `walaa:0.2.0` (Python 3.11 and Playwright's Chromium, about 1.5 GB)
 python -m pytest
 ```
 
-561 tests, about 40 seconds. In `frontend/`, `npm run typecheck` checks the app's TypeScript and `npm run test` runs its Vitest tests. They never touch your own `data/` folder (skills, blocs, searches, memory and trash go to a temporary folder).
+564 tests, about 45 seconds. In `frontend/`, `npm run typecheck` checks the app's TypeScript and `npm run test` runs its Vitest tests. They never touch your own `data/` folder (skills, blocs, searches, memory and trash go to a temporary folder).
 
 ## Code style
 
