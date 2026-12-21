@@ -24,14 +24,12 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
-from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from walaa import DATA, RECORDINGS, ROOT, RUNS, SKILLS
 from walaa.core.store import read_json
 
 MAX_BODY = 20 * 1024 * 1024
-STATIC = Path(__file__).resolve().parent / "static"
 SETTINGS = {"scheduler": True}
 STATE = {"scheduler": None}
 LOCAL_HOSTS = {"localhost", "127.0.0.1"}
@@ -127,24 +125,16 @@ APP_MISSING = """<!doctype html><meta charset="utf-8"><title>Walaa</title>
 <h1>The Walaa app isn't built yet</h1><p>It needs Node.js once. In the Walaa folder:</p>
 <pre>cd frontend
 npm install
-npm run build</pre><p>Then reload this page. (The Docker image builds it for you.)
-Meanwhile the <a href="/classic">classic dashboard</a> works.</p></body>"""
+npm run build</pre><p>Then reload this page. (<code>setup.bat</code> and the Docker image build it for you.)</p></body>"""
 
 
 @app.get("/")
+@app.get("/classic")  # the old dashboard's address: its pages are all in the app now
 def home():
-    """The app when it is built, else the classic dashboard (so a fresh clone still works)."""
+    """The app (it says how to build it when it isn't built yet)."""
     from fastapi.responses import RedirectResponse
 
-    if (APP / "index.html").is_file():
-        return RedirectResponse("/app/", status_code=307)
-    return FileResponse(STATIC / "index.html", media_type="text/html")
-
-
-@app.get("/classic")
-def dashboard():
-    """The classic dashboard, for the pages the app doesn't have yet."""
-    return FileResponse(STATIC / "index.html", media_type="text/html")
+    return RedirectResponse("/app/", status_code=307)
 
 
 @app.get("/app")
@@ -160,9 +150,6 @@ def web_app(path: str = ""):
     if path and file.is_file() and file.is_relative_to(APP.resolve()):
         return FileResponse(file)
     return FileResponse(index, media_type="text/html")
-
-
-app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
 @app.get("/health")
@@ -504,6 +491,91 @@ def delete_tool_key(tool: str):
         raise HTTPException(404, str(err)) from None
     vault.delete(key["name"])
     return {"key": toolkit.key_status(key)}
+
+
+# ------------------------------------------------------------------- connectors (your own tools)
+
+
+def connector_error(err):
+    return HTTPException(400, str(err))
+
+
+@app.get("/connectors")
+def list_connectors():
+    from walaa.tools import connectors
+
+    return connectors.load_all()
+
+
+@app.get("/connectors/gallery")
+def connector_gallery():
+    from walaa.tools import connectors
+
+    return connectors.gallery()
+
+
+@app.post("/connectors/gallery/{name}")
+def install_connector(name: str):
+    """Install a ready connector. Nothing is called until a bloc, an agent or Test uses it."""
+    from walaa.tools import connectors
+
+    try:
+        return connectors.install(name)
+    except connectors.ConnectorError as err:
+        raise connector_error(err) from None
+
+
+class ConnectorBody(BaseModel):
+    spec: dict
+
+
+@app.post("/connectors/check")
+def check_connector(body: ConnectorBody):
+    """Is this connector right? (Nothing is saved.)"""
+    from walaa.tools import connectors
+
+    try:
+        return {"ok": True, "spec": connectors.check(body.spec)}
+    except connectors.ConnectorError as err:
+        return {"ok": False, "error": str(err)}
+
+
+@app.put("/connectors/{name}")
+def save_connector(name: str, body: ConnectorBody):
+    from walaa.tools import connectors
+
+    if body.spec.get("name") != name:
+        raise HTTPException(400, "The name in the address and in the connector differ")
+    try:
+        return connectors.save(body.spec)
+    except connectors.ConnectorError as err:
+        raise connector_error(err) from None
+
+
+class ConnectorOn(BaseModel):
+    on: bool
+
+
+@app.patch("/connectors/{name}")
+def turn_connector(name: str, body: ConnectorOn):
+    from walaa.tools import connectors
+
+    try:
+        return connectors.set_on(name, body.on)
+    except connectors.ConnectorError as err:
+        raise HTTPException(404, str(err)) from None
+
+
+@app.delete("/connectors/{name}")
+def delete_connector(name: str):
+    from walaa.tools import connectors
+
+    try:
+        if not connectors.delete(name):
+            raise HTTPException(404, "No such connector")
+    except connectors.ConnectorError as err:
+        raise HTTPException(404, str(err)) from None
+    return {"deleted": name}
 
 
 class UseTool(BaseModel):
@@ -1044,6 +1116,10 @@ def trash_restore(item_id: str):
         shutil.rmtree(folder, ignore_errors=True)
     if meta["kind"] == "skill" and STATE["scheduler"]:
         STATE["scheduler"].sync()
+    if meta["kind"] == "connector":  # back in the tool list
+        from walaa.tools import connectors
+
+        connectors.reload()
     return {"restored": meta}
 
 

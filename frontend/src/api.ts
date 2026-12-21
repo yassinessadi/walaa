@@ -126,7 +126,39 @@ export interface Tool {
   actions: ToolAction[];
   /** A tool's own key (like TMDB's): saved encrypted, only its last 4 characters shown. */
   key?: { set: boolean; label: string; hint?: string; help?: string } | null;
+  /** Built into Walaa, or a connector you made or installed. */
+  kind?: "built-in" | "connector";
 }
+
+/** One action of a connector (data/connectors/<name>.json). */
+export interface ConnectorAction {
+  name: string;
+  about: string;
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  path: string;
+  params: Record<string, string>;
+  required: string[];
+  fixed?: Record<string, string | number | boolean>;
+  risky?: boolean;
+}
+
+/** Your own tool from a web API. The key is never in it: it is kept in the vault. */
+export interface Connector {
+  version?: number;
+  name: string;
+  title: string;
+  about: string;
+  base: string;
+  auth: { type: "none" | "header" | "query" | "bearer"; name?: string; label?: string; help?: string };
+  actions: ConnectorAction[];
+  on?: boolean;
+  from?: string;
+}
+
+/** GET /connectors: a broken file is listed with what's wrong. */
+export type ConnectorFile = (Connector & { ok: true }) | { ok: false; name: string; title: string; error: string };
+
+export type GalleryConnector = Connector & { installed: boolean; needsKey: boolean };
 
 export interface BlocInfo {
   name: string;
@@ -604,6 +636,16 @@ export const api = {
   removeFromDesktop: () => call<unknown>("DELETE", "/settings/claude-desktop"),
   saveToolKey: (tool: string, value: string) => call<unknown>("PUT", `/tools/${encodeURIComponent(tool)}/key`, { value }),
   removeToolKey: (tool: string) => call<unknown>("DELETE", `/tools/${encodeURIComponent(tool)}/key`),
+  tryTool: (tool: string, action: string, values: Record<string, string>) =>
+    call<{ result: unknown }>("POST", `/tools/${encodeURIComponent(tool)}/${encodeURIComponent(action)}`, { values }),
+  connectors: () => call<ConnectorFile[]>("GET", "/connectors"),
+  gallery: () => call<GalleryConnector[]>("GET", "/connectors/gallery"),
+  install: (name: string) => call<Connector>("POST", `/connectors/gallery/${encodeURIComponent(name)}`),
+  checkConnector: (spec: unknown) =>
+    call<{ ok: true; spec: Connector } | { ok: false; error: string }>("POST", "/connectors/check", { spec }),
+  saveConnector: (spec: Connector) => call<Connector>("PUT", `/connectors/${encodeURIComponent(spec.name)}`, { spec }),
+  turnConnector: (name: string, on: boolean) => call<Connector>("PATCH", `/connectors/${encodeURIComponent(name)}`, { on }),
+  deleteConnector: (name: string) => call<unknown>("DELETE", `/connectors/${encodeURIComponent(name)}`),
   trash: () => call<{ items: TrashItem[]; days: number }>("GET", "/trash"),
   restore: (id: string) => call<unknown>("POST", `/trash/${encodeURIComponent(id)}/restore`),
   emptyTrash: () => call<unknown>("POST", "/trash/empty"),

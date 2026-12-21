@@ -3,6 +3,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router";
 import App from "./App";
+import "./fonts/fonts.css";
 import { NotifyProvider } from "./notify";
 import { theme } from "./theme";
 

@@ -2,7 +2,7 @@
 [tool.ruff]
 line-length = 130
 target-version = "py311"
-extend-exclude = ["data", "extension", "walaa/web/static"]
+extend-exclude = ["data", "extension", "frontend"]
 
 [tool.ruff.format]
 line-ending = "auto"

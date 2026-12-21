@@ -9,7 +9,7 @@ from tests.test_remote import env  # noqa: F401 (fixture)
 from walaa.blocs import graph
 from walaa.blocs import lang as bloc
 
-BLOCS_JS = Path(bloc.__file__).parent.parent / "web" / "static" / "js" / "views" / "blocs.js"
+BLOCS_JS = Path(bloc.__file__).parent.parent.parent / "frontend" / "src" / "editor" / "examples.ts"
 EXAMPLES = re.findall(r"`(bloc \"[^`]*)`", BLOCS_JS.read_text(encoding="utf-8"))
 
 SAMPLE = """# watches prices
@@ -223,7 +223,7 @@ def test_the_app_pages(env, tmp_path, monkeypatch):
     c = env["client"]
     monkeypatch.setattr(server, "APP", tmp_path / "missing")
     assert "isn't built yet" in c.get("/app/editor").text
-    assert "Walaa" in c.get("/").text and c.get("/", follow_redirects=False).status_code == 200  # classic
+    assert c.get("/", follow_redirects=False).headers["location"] == "/app/"  # which says how to build it
     built = tmp_path / "app"
     (built / "assets").mkdir(parents=True)
     (built / "index.html").write_text("<div id=root></div>", encoding="utf-8")
@@ -235,7 +235,7 @@ def test_the_app_pages(env, tmp_path, monkeypatch):
     assert c.get("/app/assets/app.js").text == "console.log(1)"
     assert c.get("/app/editor").text == "<div id=root></div>"  # the app's own routes
     assert "no" != c.get("/app/..%2Fsecret.txt").text
-    assert "Walaa" in c.get("/classic").text
+    assert c.get("/classic", follow_redirects=False).headers["location"] == "/app/"  # the old dashboard's address
     old = c.get("/editor?bloc=price-watch", follow_redirects=False)
     assert old.status_code == 307 and old.headers["location"] == "/app/editor?bloc=price-watch"
 

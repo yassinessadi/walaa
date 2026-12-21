@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "name": "news",
+  "title": "News",
+  "about": "Headlines and articles from NewsAPI.org (needs a free key)",
+  "base": "https://newsapi.org/v2",
+  "auth": {
+    "type": "header",
+    "name": "X-Api-Key",
+    "label": "NewsAPI key",
+    "help": "Free at newsapi.org/register, for personal use."
+  },
+  "actions": [
+    {
+      "name": "headlines",
+      "about": "today's top headlines",
+      "method": "GET",
+      "path": "/top-headlines",
+      "params": {
+        "country": "a 2-letter code, e.g. us",
+        "q": "words to look for",
+        "pageSize": "how many, e.g. 5"
+      }
+    },
+    {
+      "name": "search",
+      "about": "search articles",
+      "method": "GET",
+      "path": "/everything",
+      "params": {
+        "q": "what to look for",
+        "language": "en, fr, ar…",
+        "sortBy": "publishedAt or popularity",
+        "pageSize": "how many, e.g. 5"
+      },
+      "required": [
+        "q"
+      ]
+    }
+  ]
+}

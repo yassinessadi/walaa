@@ -1,0 +1,180 @@
+"""Connectors: your own tools from a web API, checked, saved as files, called safely."""
+
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import pytest
+
+from tests.test_remote import env  # noqa: F401 (fixture)
+from walaa.blocs import lang as bloc
+from walaa.core import vault
+from walaa.tools import connectors
+from walaa.tools import registry as toolkit
+
+
+class API(BaseHTTPRequestHandler):
+    """A tiny API on this computer: it answers what it was asked."""
+
+    seen: list = []
+
+    def answer(self, body=None):
+        self.seen.append({"method": self.command, "path": self.path, "headers": dict(self.headers), "body": body})
+        if self.path.startswith("/fail"):
+            self.send_response(500)
+            self.end_headers()
+            self.wfile.write(b"broken")
+            return
+        data = json.dumps({"path": self.path, "body": body}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        self.answer()
+
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        self.answer(json.loads(self.rfile.read(n) or b"null"))
+
+    def log_message(self, *args):
+        pass
+
+
+@pytest.fixture
+def api():
+    API.seen = []
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), API)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{srv.server_address[1]}", API.seen
+    srv.shutdown()
+
+
+def shop(base, **more):
+    return {
+        "name": "shop",
+        "title": "My shop",
+        "base": base,
+        "actions": [
+            {"name": "item", "method": "GET", "path": "/items/{id}", "params": {"id": "", "lang": ""}, "fixed": {"v": 2}},
+            {"name": "order", "method": "POST", "path": "/orders", "params": {"what": "", "count": ""}, "required": ["what"]},
+            {"name": "broken", "method": "GET", "path": "/fail", "params": {}},
+        ],
+        **more,
+    }
+
+
+def test_checking_says_what_is_wrong():
+    ok = connectors.check(shop("https://api.shop.example/v1/"))
+    assert ok["base"] == "https://api.shop.example/v1" and ok["version"] == connectors.VERSION
+    assert ok["actions"][0]["required"] == ["id"]  # a value in the path is always needed
+    assert [a["risky"] for a in ok["actions"]] == [False, True, False]  # anything but GET asks you first
+    marked = shop("https://x.example", actions=[{"name": "a", "method": "POST", "path": "/", "risky": False}])
+    assert connectors.check(marked)["actions"][0]["risky"]  # can't be turned off
+    for bad, says in [
+        ({**shop("https://x.example"), "name": "My Shop"}, "Name"),
+        ({**shop("https://x.example"), "name": "web"}, "built-in"),
+        (shop("http://api.example.com"), "https://"),
+        (shop("https://x.example?key=1"), "without ?"),
+        (shop("ftp://x.example"), "https://"),
+        ({**shop("https://x.example"), "actions": []}, "at least one"),
+        ({**shop("https://x.example"), "auth": {"type": "header", "name": "X-Key", "value": "sk-123456"}}, "encrypted"),
+        ({**shop("https://x.example"), "auth": {"type": "magic"}}, "type"),
+        ({**shop("https://x.example"), "actions": [{"name": "a", "path": "https://evil.example/x"}]}, "path"),
+        ({**shop("https://x.example"), "actions": [{"name": "a", "path": "/../admin"}]}, "path"),
+        ({**shop("https://x.example"), "actions": [{"name": "a", "path": "/x/{id}"}]}, "{id}"),
+        ({**shop("https://x.example"), "actions": [{"name": "a", "path": "/", "method": "TRACE"}]}, "method"),
+    ]:
+        with pytest.raises(connectors.ConnectorError, match=says):
+            connectors.check(bad)
+    assert connectors.check(shop("http://localhost:8080"))  # a service on this computer
+
+
+def test_a_saved_connector_is_a_tool_like_the_others(api):
+    base, seen = api
+    connectors.save(shop(base))
+    assert json.loads((connectors.CONNECTORS / "shop.json").read_text(encoding="utf-8"))["name"] == "shop"
+    info = next(t for t in toolkit.describe() if t["name"] == "shop")
+    assert info["kind"] == "connector" and info["ready"] and info["key"] is None
+    assert [a["risky"] for a in info["actions"]] == [False, True, False]
+    assert toolkit.call("shop", "item", {"id": "a b/1", "lang": "ar"}) == {"path": "/items/a%20b%2F1?v=2&lang=ar", "body": None}
+    with pytest.raises(toolkit.ToolError, match="needs your OK"):
+        toolkit.call("shop", "order", {"what": "tea"})
+    assert len(seen) == 1  # the order was never sent
+    got = toolkit.call("shop", "order", {"what": "tea", "count": 2}, approve=lambda q: "My shop" in q)
+    assert got["body"] == {"what": "tea", "count": 2} and seen[-1]["method"] == "POST"
+    with pytest.raises(toolkit.ToolError, match="My shop said 500: broken"):
+        toolkit.call("shop", "broken", {})
+    # in a bloc, like any tool
+    r = bloc.Run('use tool shop.item with id = "7" -> it\ntell me "{it.path}"', "t", {}, stop_event=None)
+    told = []
+    r.tools.tell = told.append
+    assert r.start()[0] == "done" and told == ["/items/7?v=2"]
+
+
+def test_keys_stay_in_the_vault_and_out_of_errors(api):
+    base, seen = api
+    connectors.save(shop(base, auth={"type": "header", "name": "X-Api-Key", "label": "Shop key"}))
+    with pytest.raises(toolkit.ToolError, match="needs its Shop key"):
+        toolkit.call("shop", "item", {"id": "1"})
+    vault.put("connector:shop", "secret-key-1234")
+    toolkit.call("shop", "item", {"id": "1"})
+    assert seen[-1]["headers"]["X-Api-Key"] == "secret-key-1234"
+    assert "secret" not in (connectors.CONNECTORS / "shop.json").read_text(encoding="utf-8")
+    assert next(t for t in toolkit.describe() if t["name"] == "shop")["key"]["hint"].endswith("1234")
+    connectors.save(shop(base, auth={"type": "query", "name": "api_key"}))
+    with pytest.raises(toolkit.ToolError) as err:
+        toolkit.call("shop", "broken", {})
+    assert "secret-key-1234" not in str(err.value)
+    connectors.save(shop("https://unreachable.invalid", auth={"type": "query", "name": "api_key"}))
+    with pytest.raises(toolkit.ToolError) as err:
+        toolkit.call("shop", "item", {"id": "1"})
+    assert "unreachable.invalid" in str(err.value) and "secret" not in str(err.value)
+
+
+def test_off_broken_and_deleted_connectors(api):
+    base, _ = api
+    connectors.save(shop(base))
+    connectors.set_on("shop", False)
+    with pytest.raises(toolkit.ToolError, match="turned off"):
+        toolkit.call("shop", "item", {"id": "1"})
+    (connectors.CONNECTORS / "bad.json").write_text("{ not json", encoding="utf-8")
+    listed = {c["name"]: c for c in connectors.reload()}
+    assert not listed["bad"]["ok"] and "bad" not in toolkit.TOOLS and "shop" in toolkit.TOOLS
+    assert connectors.delete("shop") and "shop" not in toolkit.TOOLS
+    assert not connectors.delete("shop")
+
+
+def test_the_gallery_installs_ready_connectors():
+    ready = connectors.gallery()
+    assert {"weather", "places", "wikipedia", "money", "holidays", "github", "news", "ntfy"} <= {g["name"] for g in ready}
+    for g in ready:
+        assert g["base"].startswith("https://") and not g["installed"]
+    assert next(g for g in ready if g["name"] == "news")["needsKey"]
+    assert next(g for g in ready if g["name"] == "ntfy")["actions"][0]["risky"]  # it sends: it asks you first
+    connectors.install("weather")
+    assert "weather" in toolkit.TOOLS and next(g for g in connectors.gallery() if g["name"] == "weather")["installed"]
+    with pytest.raises(connectors.ConnectorError, match="installed already"):
+        connectors.install("weather")
+    with pytest.raises(connectors.ConnectorError, match="No such"):
+        connectors.install("../vault")
+
+
+def test_the_connectors_endpoints(env, api):
+    c = env["client"]
+    base, _ = api
+    assert c.post("/connectors/check", json={"spec": {"name": "x"}}).json()["ok"] is False
+    assert c.post("/connectors/check", json={"spec": shop(base)}).json()["ok"] is True
+    assert c.put("/connectors/other", json={"spec": shop(base)}).status_code == 400
+    assert c.put("/connectors/shop", json={"spec": shop(base)}).json()["name"] == "shop"
+    assert any(t["name"] == "shop" for t in c.get("/tools").json()["tools"])
+    assert c.post("/tools/shop/item", json={"values": {"id": "9"}}).json()["result"]["path"] == "/items/9?v=2"
+    assert c.post("/tools/shop/order", json={"values": {"what": "tea"}}).status_code == 400  # risky: only with your yes
+    assert c.patch("/connectors/shop", json={"on": False}).json()["on"] is False
+    assert c.post("/connectors/gallery/wikipedia").json()["from"] == "gallery"
+    assert {g["name"]: g["installed"] for g in c.get("/connectors/gallery").json()}["wikipedia"]
+    assert {x["name"] for x in c.get("/connectors").json()} == {"shop", "wikipedia"}
+    assert c.delete("/connectors/shop").status_code == 200 and c.delete("/connectors/shop").status_code == 404
+    trashed = next(t for t in c.get("/trash").json()["items"] if t["kind"] == "connector")
+    assert c.post(f"/trash/{trashed['id']}/restore").status_code == 200 and "shop" in toolkit.TOOLS

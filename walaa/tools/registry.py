@@ -5,7 +5,8 @@ A tool has actions. Each action says what it needs (its values) and whether it i
 risky (sends, pays, deletes, publishes…): a risky action only runs after an explicit
 yes from you, asked through the `approve` function the caller passes in.
 
-To add a tool (Excel, Google Sheets…): make a module in walaa/tools/ that builds a Tool
+Anyone can add a tool without code: a connector to a web API (walaa/tools/connectors.py,
+made in the app's Tools page). To add a tool in Python (Excel, Google Sheets…): make a module in walaa/tools/ that builds a Tool
 with its actions and calls register(), and add it to BUILT_IN below. It then shows up
 everywhere by itself: Settings, the bloc reference the AI writes from, the agent,
 Telegram /tools and Claude Desktop."""
@@ -92,6 +93,7 @@ def describe() -> list:
                 "ready": ready,
                 "why": "" if ready else why,
                 "key": key_status(t.key),
+                "kind": "connector" if t.name in mine() else "built-in",
                 "actions": [
                     {
                         "name": a.name,
@@ -107,6 +109,12 @@ def describe() -> list:
             }
         )
     return out
+
+
+def mine() -> set:
+    from walaa.tools import connectors
+
+    return connectors.MINE
 
 
 def key_status(key: dict | None) -> dict | None:
@@ -149,3 +157,6 @@ def load_built_in():
 
     for name in BUILT_IN:
         importlib.import_module(f"walaa.tools.{name}")
+    from walaa.tools import connectors  # your own tools from web APIs (data/connectors/)
+
+    connectors.reload()

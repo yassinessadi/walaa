@@ -4,7 +4,7 @@ import { api, type AppSettings } from "../api";
 import { messageOf, useNotify } from "../notify";
 import AiCard from "./settings/AiCard";
 import { DesktopCard, TelegramCard } from "./settings/Channels";
-import { AppearanceCard, PrivacyCard, SignInCard, ToolsCard, TrashCard } from "./settings/Other";
+import { AppearanceCard, MovedCard, PrivacyCard, TrashCard } from "./settings/Other";
 
 export default function Settings() {
   const say = useNotify();
@@ -60,8 +60,7 @@ export default function Settings() {
           <AppearanceCard />
           <TelegramCard tg={st.telegram} run={run} />
           <DesktopCard cd={st.claudeDesktop} run={run} />
-          <ToolsCard />
-          <SignInCard />
+          <MovedCard />
           <TrashCard />
         </Stack>
       </Box>

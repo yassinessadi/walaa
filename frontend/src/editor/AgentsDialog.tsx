@@ -11,6 +11,7 @@ interface Props {
   onClose: () => void;
   onChanged: () => void; // the list of agents changed
   onUse: (name: string) => void; // add "ask agent <name>" to the bloc
+  start?: string | null; // open this agent first (null: a new one)
 }
 
 const EMPTY: AgentForm = { title: "", about: "", role: "", model: null, tools: ["find", "read page"], max: null };
@@ -57,6 +58,11 @@ export default function AgentsDialog(props: Props) {
       setStatus((err as Error).message);
     }
   };
+  useEffect(() => {
+    if (props.start) void pick(props.start);
+    // only when the dialog opens
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (props.agents.length && name === null && !dirty && !form.title) pick(props.agents[0].name);

@@ -1,0 +1,575 @@
+import AddRounded from "@mui/icons-material/AddRounded";
+import CheckRounded from "@mui/icons-material/CheckRounded";
+import CloseRounded from "@mui/icons-material/CloseRounded";
+import DeleteOutlineOutlined from "@mui/icons-material/DeleteOutlineOutlined";
+import DownloadOutlined from "@mui/icons-material/DownloadOutlined";
+import EditOutlined from "@mui/icons-material/EditOutlined";
+import ExtensionOutlined from "@mui/icons-material/ExtensionOutlined";
+import KeyOutlined from "@mui/icons-material/KeyOutlined";
+import SearchRounded from "@mui/icons-material/SearchRounded";
+import ShieldOutlined from "@mui/icons-material/ShieldOutlined";
+import StorefrontOutlined from "@mui/icons-material/StorefrontOutlined";
+import {
+  Alert,
+  Box,
+  Button,
+  Card,
+  CardActionArea,
+  Chip,
+  CircularProgress,
+  Divider,
+  Drawer,
+  IconButton,
+  InputAdornment,
+  Link,
+  Paper,
+  Stack,
+  Switch,
+  Tab,
+  Tabs,
+  TextField,
+  ToggleButton,
+  ToggleButtonGroup,
+  Tooltip,
+  Typography,
+} from "@mui/material";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useNavigate, useParams, useSearchParams } from "react-router";
+import { api, type Connector, type ConnectorFile, type GalleryConnector, type Tool } from "../api";
+import { useConfirm } from "../components/Confirm";
+import { messageOf, useNotify } from "../notify";
+import { KeyForm } from "./settings/AiCard";
+import Builder, { blankConnector } from "./tools/Builder";
+import { CopyLine, Empty, MethodChip, ToolIcon, TryAction } from "./tools/parts";
+
+type Show = "all" | "built-in" | "connector" | "setup";
+
+function Status({ t }: { t: Tool }) {
+  if (t.ready) return <Chip size="small" color="success" variant="outlined" icon={<CheckRounded />} label="Ready" />;
+  if (t.why.includes("turned off")) return <Chip size="small" variant="outlined" label="Off" />;
+  return <Chip size="small" color="warning" variant="outlined" label="Needs setup" />;
+}
+
+/** One installed tool, as a card in the grid. */
+function ToolCard({ t, onOpen }: { t: Tool; onOpen: () => void }) {
+  const risky = t.actions.filter((a) => a.risky).length;
+  return (
+    <Card
+      variant="outlined"
+      sx={{
+        height: "100%",
+        transition: "box-shadow .15s, border-color .15s",
+        "&:hover": { borderColor: "primary.main", boxShadow: 3 },
+      }}
+    >
+      <CardActionArea
+        onClick={onOpen}
+        sx={{
+          p: 2,
+          height: "100%",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "stretch",
+          justifyContent: "flex-start",
+        }}
+      >
+        <Stack direction="row" spacing={1.5} sx={{ alignItems: "center", mb: 1.25 }}>
+          <ToolIcon name={t.name} />
+          <Box sx={{ minWidth: 0, flex: 1 }}>
+            <Typography sx={{ fontWeight: 700 }} noWrap>
+              {t.title}
+            </Typography>
+            <Typography variant="caption" color="text.secondary" sx={{ fontFamily: "'JetBrains Mono', monospace" }}>
+              {t.name}
+            </Typography>
+          </Box>
+          <Status t={t} />
+        </Stack>
+        <Typography
+          variant="body2"
+          color="text.secondary"
+          sx={{ flex: 1, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}
+        >
+          {t.about}
+        </Typography>
+        <Stack direction="row" spacing={0.75} sx={{ mt: 1.5, flexWrap: "wrap", rowGap: 0.75 }}>
+          <Chip
+            size="small"
+            label={t.kind === "connector" ? "Connector" : "Built in"}
+            variant={t.kind === "connector" ? "filled" : "outlined"}
+            color={t.kind === "connector" ? "primary" : "default"}
+          />
+          <Chip size="small" variant="outlined" label={`${t.actions.length} action${t.actions.length === 1 ? "" : "s"}`} />
+          {risky > 0 && (
+            <Chip
+              size="small"
+              variant="outlined"
+              color="warning"
+              icon={<ShieldOutlined />}
+              label={`${risky} ask${risky === 1 ? "s" : ""} first`}
+            />
+          )}
+          {t.key && (
+            <Chip
+              size="small"
+              variant="outlined"
+              icon={<KeyOutlined />}
+              label={t.key.set ? "Key saved" : "Needs a key"}
+              color={t.key.set ? "default" : "warning"}
+            />
+          )}
+        </Stack>
+      </CardActionArea>
+    </Card>
+  );
+}
+
+/** Everything about one tool: its key, its actions (to copy into a bloc or try), and for a connector, on/off, change, delete. */
+function Details(props: { t: Tool; spec?: Connector; onClose: () => void; onChanged: () => void }) {
+  const { t, spec } = props;
+  const say = useNotify();
+  const navigate = useNavigate();
+  const [ask, dialog] = useConfirm();
+  const [open, setOpen] = useState<string | null>(t.actions[0]?.name ?? null);
+  const run = async (job: () => Promise<unknown>, ok?: string) => {
+    try {
+      await job();
+      if (ok) say(ok);
+      props.onChanged();
+    } catch (err) {
+      say(messageOf(err), true);
+    }
+  };
+  const download = () => {
+    const blob = new Blob([JSON.stringify(spec, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `${t.name}.json`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+  return (
+    <Box sx={{ width: { xs: "100vw", sm: 560 }, display: "flex", flexDirection: "column", height: "100%" }}>
+      {dialog}
+      <Stack direction="row" spacing={1.5} sx={{ p: 2.5, alignItems: "center", borderBottom: 1, borderColor: "divider" }}>
+        <ToolIcon name={t.name} size={52} />
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Typography variant="h6" noWrap>
+            {t.title}
+          </Typography>
+          <Typography variant="body2" color="text.secondary">
+            {t.about}
+          </Typography>
+        </Box>
+        <IconButton onClick={props.onClose} aria-label="Close">
+          <CloseRounded />
+        </IconButton>
+      </Stack>
+      <Box sx={{ p: 2.5, overflowY: "auto", flex: 1 }}>
+        <Stack spacing={2.5}>
+          {!t.ready && <Alert severity={t.why.includes("turned off") ? "info" : "warning"}>{t.why}</Alert>}
+          {spec && (
+            <Paper variant="outlined" sx={{ p: 1.5 }}>
+              <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+                <Switch
+                  checked={spec.on !== false}
+                  onChange={(e) =>
+                    run(
+                      () => api.turnConnector(t.name, e.target.checked),
+                      e.target.checked ? "Turned on." : "Turned off: blocs and agents can't use it.",
+                    )
+                  }
+                />
+                <Typography variant="body2" sx={{ flex: 1 }}>
+                  {spec.on !== false ? "On: blocs, agents, Telegram and Claude Desktop can use it" : "Off: nothing can use it"}
+                </Typography>
+                <Tooltip title="Change">
+                  <IconButton onClick={() => navigate(`/tools/edit/${t.name}`)}>
+                    <EditOutlined />
+                  </IconButton>
+                </Tooltip>
+                <Tooltip title="Download the file (to share it)">
+                  <IconButton onClick={download}>
+                    <DownloadOutlined />
+                  </IconButton>
+                </Tooltip>
+                <Tooltip title="Delete">
+                  <IconButton
+                    color="error"
+                    onClick={() =>
+                      ask({
+                        title: `Delete “${t.title}”?`,
+                        text: "It goes to the trash (Settings → Trash can bring it back). Blocs that use it will stop at that step.",
+                        label: "Delete",
+                        onYes: () => run(async () => (await api.deleteConnector(t.name), props.onClose()), "In the trash."),
+                      })
+                    }
+                  >
+                    <DeleteOutlineOutlined />
+                  </IconButton>
+                </Tooltip>
+              </Stack>
+              <Typography
+                variant="caption"
+                color="text.secondary"
+                component="div"
+                sx={{ mt: 0.5, fontFamily: "'JetBrains Mono', monospace" }}
+              >
+                {spec.base}
+              </Typography>
+            </Paper>
+          )}
+          {t.key && (
+            <Box>
+              <Typography variant="subtitle2" gutterBottom>
+                {t.key.label}
+              </Typography>
+              {t.key.set ? (
+                <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+                  <Chip
+                    color="success"
+                    variant="outlined"
+                    icon={<KeyOutlined />}
+                    label={`Saved, encrypted${t.key.hint ? ` (…${t.key.hint})` : ""}`}
+                  />
+                  <Button size="small" color="error" onClick={() => run(() => api.removeToolKey(t.name), "Key removed.")}>
+                    Remove
+                  </Button>
+                </Stack>
+              ) : (
+                <>
+                  <KeyForm
+                    placeholder={t.key.label}
+                    label={t.key.label}
+                    button="Save key"
+                    onSave={(v) => run(() => api.saveToolKey(t.name, v.trim()), "Saved and encrypted.")}
+                  />
+                  {t.key.help && (
+                    <Typography variant="body2" sx={{ mt: 0.75 }}>
+                      {/^https?:/.test(t.key.help) ? (
+                        <Link href={t.key.help} target="_blank" rel="noopener">
+                          Get a key
+                        </Link>
+                      ) : (
+                        t.key.help
+                      )}
+                    </Typography>
+                  )}
+                </>
+              )}
+            </Box>
+          )}
+          <Box>
+            <Typography variant="subtitle2" gutterBottom>
+              What it can do
+            </Typography>
+            <Stack spacing={1}>
+              {t.actions.map((a) => {
+                const action = spec?.actions.find((x) => x.name === a.name);
+                const on = open === a.name;
+                return (
+                  <Paper
+                    key={a.name}
+                    variant="outlined"
+                    sx={{ overflow: "hidden", borderColor: on ? "primary.main" : undefined }}
+                  >
+                    <CardActionArea onClick={() => setOpen(on ? null : a.name)} sx={{ p: 1.5 }}>
+                      <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+                        {action && <MethodChip method={action.method} />}
+                        <Typography sx={{ fontWeight: 600, fontFamily: "'JetBrains Mono', monospace", fontSize: 13 }}>
+                          {a.name}
+                        </Typography>
+                        <Typography variant="body2" color="text.secondary" noWrap sx={{ flex: 1 }}>
+                          {a.about}
+                        </Typography>
+                        {a.risky && <Chip size="small" color="warning" variant="outlined" label="asks you first" />}
+                      </Stack>
+                    </CardActionArea>
+                    {on && (
+                      <Stack spacing={1.5} sx={{ p: 1.5, pt: 0 }}>
+                        <CopyLine text={a.example} />
+                        {Object.keys(a.params).length > 0 && (
+                          <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
+                            {Object.entries(a.params).map(([k, v]) => (
+                              <Typography component="li" variant="body2" key={k}>
+                                <b>{k}</b>
+                                {a.required.includes(k) ? " (needed)" : ""}
+                                {v ? `: ${v}` : ""}
+                              </Typography>
+                            ))}
+                          </Box>
+                        )}
+                        {t.ready && <TryAction tool={t.name} action={a} />}
+                      </Stack>
+                    )}
+                  </Paper>
+                );
+              })}
+            </Stack>
+          </Box>
+        </Stack>
+      </Box>
+    </Box>
+  );
+}
+
+/** Ready connectors to install with one click. */
+function Gallery({ items, onInstalled }: { items: GalleryConnector[] | null; onInstalled: (name: string) => void }) {
+  const say = useNotify();
+  const [busy, setBusy] = useState<string | null>(null);
+  if (!items) return <CircularProgress />;
+  return (
+    <Stack spacing={2}>
+      <Alert severity="info" icon={<ShieldOutlined />}>
+        Each one talks to one public API, only when a bloc, an agent or Try it uses it. Nothing is called when you install.
+        Actions that send something always ask you first.
+      </Alert>
+      <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr", xl: "1fr 1fr 1fr" } }}>
+        {items.map((g) => (
+          <Card key={g.name} variant="outlined" sx={{ p: 2, display: "flex", flexDirection: "column" }}>
+            <Stack direction="row" spacing={1.5} sx={{ alignItems: "center", mb: 1 }}>
+              <ToolIcon name={g.name} />
+              <Box sx={{ flex: 1, minWidth: 0 }}>
+                <Typography sx={{ fontWeight: 700 }}>{g.title}</Typography>
+                <Typography variant="caption" color="text.secondary" sx={{ fontFamily: "'JetBrains Mono', monospace" }}>
+                  {new URL(g.base).hostname}
+                </Typography>
+              </Box>
+            </Stack>
+            <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }}>
+              {g.about}
+            </Typography>
+            <Stack direction="row" spacing={0.75} sx={{ my: 1.5, flexWrap: "wrap", rowGap: 0.75 }}>
+              {g.actions.map((a) => (
+                <Chip key={a.name} size="small" variant="outlined" label={a.name} color={a.risky ? "warning" : "default"} />
+              ))}
+              {g.needsKey ? (
+                <Chip size="small" icon={<KeyOutlined />} label="needs a free key" />
+              ) : (
+                <Chip size="small" color="success" variant="outlined" label="no key" />
+              )}
+            </Stack>
+            {g.installed ? (
+              <Button variant="outlined" disabled startIcon={<CheckRounded />}>
+                Installed
+              </Button>
+            ) : (
+              <Button
+                variant="contained"
+                disableElevation
+                disabled={busy === g.name}
+                startIcon={busy === g.name ? <CircularProgress size={14} /> : <AddRounded />}
+                onClick={async () => {
+                  setBusy(g.name);
+                  try {
+                    await api.install(g.name);
+                    say(`${g.title} installed: use it in blocs as ${g.name}.${g.actions[0].name}.`);
+                    onInstalled(g.name);
+                  } catch (err) {
+                    say(messageOf(err), true);
+                  } finally {
+                    setBusy(null);
+                  }
+                }}
+              >
+                Install
+              </Button>
+            )}
+          </Card>
+        ))}
+      </Box>
+    </Stack>
+  );
+}
+
+/** Tools: what blocs, agents, Telegram and Claude Desktop can use; more from the gallery, or your own connectors. */
+export default function Tools() {
+  const { view = "installed", name } = useParams();
+  const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
+  const [tools, setTools] = useState<Tool[] | null>(null);
+  const [files, setFiles] = useState<ConnectorFile[]>([]);
+  const [gallery, setGallery] = useState<GalleryConnector[] | null>(null);
+  const [error, setError] = useState("");
+  const [query, setQuery] = useState("");
+  const [show, setShow] = useState<Show>("all");
+
+  const load = useCallback(async () => {
+    try {
+      const [t, f, g] = await Promise.all([api.tools(), api.connectors(), api.gallery()]);
+      setTools(t.tools);
+      setFiles(f);
+      setGallery(g);
+    } catch (err) {
+      setError(messageOf(err));
+    }
+  }, []);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const specs = useMemo(() => new Map(files.flatMap((f) => (f.ok ? [[f.name, f] as const] : []))), [files]);
+  const broken = files.filter((f) => !f.ok);
+  const shown = (tools ?? []).filter((t) => {
+    if (show === "built-in" && t.kind === "connector") return false;
+    if (show === "connector" && t.kind !== "connector") return false;
+    if (show === "setup" && t.ready) return false;
+    const hay = `${t.title} ${t.name} ${t.about} ${t.actions.map((a) => `${a.name} ${a.about}`).join(" ")}`.toLowerCase();
+    return query
+      .toLowerCase()
+      .split(/\s+/)
+      .every((w) => hay.includes(w));
+  });
+  const openName = params.get("open");
+  const opened = tools?.find((t) => t.name === openName);
+  const openTool = (n: string | null) => setParams(n ? { open: n } : {}, { replace: true });
+
+  if (error) return <Alert severity="error">{error}</Alert>;
+  const actions = (tools ?? []).reduce((n, t) => n + t.actions.length, 0);
+  const asking = (tools ?? []).reduce((n, t) => n + t.actions.filter((a) => a.risky).length, 0);
+  const editing = view === "edit" ? specs.get(name ?? "") : undefined;
+
+  return (
+    <Stack spacing={3} sx={{ maxWidth: 1280 }}>
+      <Paper
+        variant="outlined"
+        sx={{
+          p: { xs: 2.5, md: 3.5 },
+          background: (t) =>
+            `linear-gradient(135deg, color-mix(in srgb, ${t.palette.primary.main} 12%, transparent), transparent 60%)`,
+        }}
+      >
+        <Stack direction={{ xs: "column", md: "row" }} spacing={2} sx={{ alignItems: { md: "center" } }}>
+          <Box sx={{ flex: 1 }}>
+            <Typography variant="h4" sx={{ fontWeight: 700 }}>
+              Tools & connectors
+            </Typography>
+            <Typography color="text.secondary" sx={{ mt: 0.5, maxWidth: 720 }}>
+              What your blocs, agents, Telegram and Claude Desktop can use. Install more from the gallery, or connect any web API
+              in a few fields: no code.
+            </Typography>
+            <Stack direction="row" spacing={1} sx={{ mt: 1.5, flexWrap: "wrap", rowGap: 1 }}>
+              <Chip label={`${tools?.length ?? "…"} tools`} />
+              <Chip label={`${actions} actions`} variant="outlined" />
+              {asking > 0 && (
+                <Chip label={`${asking} ask you first`} variant="outlined" color="warning" icon={<ShieldOutlined />} />
+              )}
+            </Stack>
+          </Box>
+          <Stack direction="row" spacing={1}>
+            <Button variant="outlined" startIcon={<StorefrontOutlined />} onClick={() => navigate("/tools/gallery")}>
+              Gallery
+            </Button>
+            <Button variant="contained" disableElevation startIcon={<AddRounded />} onClick={() => navigate("/tools/new")}>
+              New connector
+            </Button>
+          </Stack>
+        </Stack>
+      </Paper>
+
+      <Tabs
+        value={view === "edit" ? "new" : view}
+        onChange={(_, v) => navigate(v === "installed" ? "/tools" : `/tools/${v}`)}
+        sx={{ borderBottom: 1, borderColor: "divider" }}
+      >
+        <Tab
+          value="installed"
+          icon={<ExtensionOutlined />}
+          iconPosition="start"
+          label={`Installed${tools ? ` · ${tools.length}` : ""}`}
+        />
+        <Tab value="gallery" icon={<StorefrontOutlined />} iconPosition="start" label="Gallery" />
+        <Tab
+          value="new"
+          icon={<AddRounded />}
+          iconPosition="start"
+          label={view === "edit" ? "Change a connector" : "Make a connector"}
+        />
+      </Tabs>
+
+      {view === "installed" && (
+        <Stack spacing={2}>
+          <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} sx={{ alignItems: { sm: "center" } }}>
+            <TextField
+              size="small"
+              placeholder="Search tools and actions…"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              sx={{ flex: 1, maxWidth: 420 }}
+              slotProps={{
+                input: {
+                  startAdornment: (
+                    <InputAdornment position="start">
+                      <SearchRounded fontSize="small" />
+                    </InputAdornment>
+                  ),
+                },
+              }}
+            />
+            <ToggleButtonGroup size="small" exclusive value={show} onChange={(_, v) => v && setShow(v)}>
+              <ToggleButton value="all">All</ToggleButton>
+              <ToggleButton value="built-in">Built in</ToggleButton>
+              <ToggleButton value="connector">Connectors</ToggleButton>
+              <ToggleButton value="setup">Needs setup</ToggleButton>
+            </ToggleButtonGroup>
+          </Stack>
+          {broken.map((b) => (
+            <Alert key={b.name} severity="error">
+              data/connectors/{b.name}.json can't be used: {!b.ok && b.error}
+            </Alert>
+          ))}
+          {!tools ? (
+            <CircularProgress />
+          ) : shown.length ? (
+            <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr", xl: "1fr 1fr 1fr" } }}>
+              {shown.map((t) => (
+                <ToolCard key={t.name} t={t} onOpen={() => openTool(t.name)} />
+              ))}
+            </Box>
+          ) : (
+            <Empty text="No tool matches." />
+          )}
+          <Divider />
+          <Typography variant="body2" color="text.secondary">
+            In a bloc: <code>use tool &lt;tool&gt;.&lt;action&gt; with name = value -&gt; result</code>. Open a tool to copy its
+            lines or try it.
+          </Typography>
+        </Stack>
+      )}
+
+      {view === "gallery" && (
+        <Gallery
+          items={gallery}
+          onInstalled={async (n) => {
+            await load();
+            navigate(`/tools?open=${n}`);
+          }}
+        />
+      )}
+
+      {(view === "new" || view === "edit") &&
+        (view === "edit" && !editing ? (
+          tools ? (
+            <Alert severity="warning">No connector called “{name}”.</Alert>
+          ) : (
+            <CircularProgress />
+          )
+        ) : (
+          <Builder
+            key={editing?.name ?? "new"}
+            start={editing ?? blankConnector()}
+            editing={!!editing}
+            onSaved={async (c) => {
+              await load();
+              navigate(`/tools?open=${c.name}`);
+            }}
+            onCancel={() => navigate("/tools")}
+          />
+        ))}
+
+      <Drawer anchor="right" open={!!opened} onClose={() => openTool(null)} sx={{ zIndex: (t) => t.zIndex.modal + 1 }}>
+        {opened && <Details t={opened} spec={specs.get(opened.name)} onClose={() => openTool(null)} onChanged={load} />}
+      </Drawer>
+    </Stack>
+  );
+}

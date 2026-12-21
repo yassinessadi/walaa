@@ -33,7 +33,7 @@ function LiveRun({ name, tick }: { name: string; tick: number }) {
   }, [name, tick]);
   if (!line) return null;
   return (
-    <Alert severity="info" icon={<CircularProgress size={18} />} action={<Button href="/classic#home">Watch</Button>}>
+    <Alert severity="info" icon={<CircularProgress size={18} />} action={<Button href="/app/">Watch</Button>}>
       Running now: {line}
     </Alert>
   );

@@ -183,7 +183,7 @@ def save_find_results(
             "needs": needs,
         },
     )
-    return {"saved": found["id"], "results": len(found["results"]), "open": f"http://localhost:4317/#find/{found['id']}"}
+    return {"saved": found["id"], "results": len(found["results"]), "open": f"http://localhost:4317/app/find/{found['id']}"}
 
 
 def list_finds() -> list:

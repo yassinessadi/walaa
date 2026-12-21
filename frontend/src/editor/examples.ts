@@ -1,4 +1,4 @@
-// Blocs to start from: the same ones the classic dashboard offered.
+// Blocs to start from: ready to open, change and save.
 
 export const EXAMPLES: [label: string, about: string, text: string][] = [
   [

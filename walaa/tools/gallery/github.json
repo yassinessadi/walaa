@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "name": "github",
+  "title": "GitHub",
+  "about": "Public repositories on GitHub: details, the latest release, search (no key, 60 asks an hour)",
+  "base": "https://api.github.com",
+  "auth": {
+    "type": "none"
+  },
+  "actions": [
+    {
+      "name": "repo",
+      "about": "a repository: stars, description, last change",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}",
+      "params": {
+        "owner": "e.g. microsoft",
+        "repo": "e.g. vscode"
+      },
+      "required": [
+        "owner",
+        "repo"
+      ]
+    },
+    {
+      "name": "latest_release",
+      "about": "a repository's latest release",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/releases/latest",
+      "params": {
+        "owner": "e.g. microsoft",
+        "repo": "e.g. vscode"
+      },
+      "required": [
+        "owner",
+        "repo"
+      ]
+    },
+    {
+      "name": "search",
+      "about": "search repositories",
+      "method": "GET",
+      "path": "/search/repositories",
+      "params": {
+        "q": "what to look for",
+        "sort": "stars or updated",
+        "per_page": "how many, e.g. 5"
+      },
+      "required": [
+        "q"
+      ]
+    }
+  ]
+}

@@ -6,7 +6,9 @@ import HistoryOutlined from "@mui/icons-material/HistoryOutlined";
 import HomeOutlined from "@mui/icons-material/HomeOutlined";
 import LightModeOutlined from "@mui/icons-material/LightModeOutlined";
 import MenuOutlined from "@mui/icons-material/MenuOutlined";
-import OpenInNewOutlined from "@mui/icons-material/OpenInNewOutlined";
+import AutoModeOutlined from "@mui/icons-material/AutoModeOutlined";
+import ExtensionOutlined from "@mui/icons-material/ExtensionOutlined";
+import SmartToyOutlined from "@mui/icons-material/SmartToyOutlined";
 import PendingActionsOutlined from "@mui/icons-material/PendingActionsOutlined";
 import SchoolOutlined from "@mui/icons-material/SchoolOutlined";
 import SettingsBrightnessOutlined from "@mui/icons-material/SettingsBrightnessOutlined";
@@ -16,11 +18,13 @@ import {
   AppBar,
   Badge,
   Box,
+  Chip,
   CircularProgress,
   Drawer,
   IconButton,
   List,
   ListItemButton,
+  ListSubheader,
   ListItemIcon,
   ListItemText,
   Toolbar,
@@ -30,12 +34,13 @@ import {
   useMediaQuery,
   useTheme,
 } from "@mui/material";
-import { Suspense, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useState, type ReactNode } from "react";
+import { api, type Health } from "./api";
 import { NavLink, Outlet, useLocation, useOutletContext } from "react-router";
 import { usePending } from "./usePending";
 import WatchOverlay from "./WatchOverlay";
 
-const WIDTH = 220;
+const WIDTH = 248;
 
 type Pending = ReturnType<typeof usePending>;
 
@@ -50,17 +55,99 @@ interface Item {
   icon: ReactNode;
 }
 
-const PAGES: Item[] = [
-  { to: "/", label: "Home", icon: <HomeOutlined /> },
-  { to: "/waiting", label: "Needs you", icon: <PendingActionsOutlined /> },
-  { to: "/editor", label: "Blocs editor", icon: <AccountTreeOutlined /> },
-  { to: "/skills", label: "Skills", icon: <SchoolOutlined /> },
-  { to: "/teach", label: "Teach a task", icon: <AddCircleOutlineOutlined /> },
-  { to: "/find", label: "Find for me", icon: <TravelExploreOutlined /> },
-  { to: "/history", label: "History", icon: <HistoryOutlined /> },
-  { to: "/sites", label: "Connected sites", icon: <PublicOutlined /> },
-  { to: "/settings", label: "Settings", icon: <SettingsOutlined /> },
+/** The menu, in groups: your day, what you build, what runs, and how Walaa connects. */
+const GROUPS: [string, Item[]][] = [
+  [
+    "",
+    [
+      { to: "/", label: "Home", icon: <HomeOutlined /> },
+      { to: "/waiting", label: "Needs you", icon: <PendingActionsOutlined /> },
+    ],
+  ],
+  [
+    "Build",
+    [
+      { to: "/skills", label: "Skills", icon: <SchoolOutlined /> },
+      { to: "/teach", label: "Teach a task", icon: <AddCircleOutlineOutlined /> },
+      { to: "/editor", label: "Blocs editor", icon: <AccountTreeOutlined /> },
+      { to: "/agents", label: "Agents", icon: <SmartToyOutlined /> },
+      { to: "/tools", label: "Tools", icon: <ExtensionOutlined /> },
+    ],
+  ],
+  [
+    "Run",
+    [
+      { to: "/automations", label: "Automations", icon: <AutoModeOutlined /> },
+      { to: "/find", label: "Find for me", icon: <TravelExploreOutlined /> },
+      { to: "/history", label: "History", icon: <HistoryOutlined /> },
+    ],
+  ],
+  [
+    "Connect",
+    [
+      { to: "/sites", label: "Connected sites", icon: <PublicOutlined /> },
+      { to: "/settings", label: "Settings", icon: <SettingsOutlined /> },
+    ],
+  ],
 ];
+const PAGES = GROUPS.flatMap(([, items]) => items);
+
+/** Walaa's mark: a "W" in a rounded square. */
+function Brand() {
+  return (
+    <Box
+      component={NavLink}
+      to="/"
+      sx={{ display: "flex", alignItems: "center", gap: 1.25, textDecoration: "none", color: "text.primary" }}
+    >
+      <Box
+        sx={{
+          width: 30,
+          height: 30,
+          borderRadius: 2,
+          display: "grid",
+          placeItems: "center",
+          color: "#fff",
+          fontWeight: 800,
+          fontFamily: "'Space Grotesk', Inter, sans-serif",
+          background: "linear-gradient(135deg, #6366f1, #8b5cf6 55%, #ec4899)",
+          boxShadow: "0 4px 14px rgba(99, 102, 241, .35)",
+        }}
+      >
+        W
+      </Box>
+      <Typography
+        sx={{ fontWeight: 700, fontSize: 19, fontFamily: "'Space Grotesk', Inter, sans-serif", letterSpacing: "-0.01em" }}
+      >
+        Walaa
+      </Typography>
+    </Box>
+  );
+}
+
+/** Which AI Walaa uses now, in the top bar (a link to Settings). */
+function AiChip() {
+  const [h, setH] = useState<Health | null>(null);
+  useEffect(() => {
+    api
+      .health()
+      .then(setH)
+      .catch(() => setH(null));
+  }, []);
+  if (!h) return null;
+  return (
+    <Chip
+      size="small"
+      component={NavLink}
+      to="/settings"
+      clickable
+      variant="outlined"
+      color={h.aiReady ? "success" : "default"}
+      label={h.aiReady ? `AI: ${h.providerLabel}` : "No AI yet"}
+      sx={{ display: { xs: "none", sm: "inline-flex" } }}
+    />
+  );
+}
 
 const NEXT_MODE = { system: "light", light: "dark", dark: "system" } as const;
 const MODE_ICON = {
@@ -89,38 +176,66 @@ export default function Shell() {
   const { pathname } = useLocation();
   const full = pathname === "/editor"; // the editor uses the whole area, edge to edge
 
+  const page = PAGES.filter((p) => (p.to === "/" ? pathname === "/" : pathname.startsWith(p.to))).pop();
   const nav = (
-    <Box sx={{ width: WIDTH }}>
+    <Box sx={{ width: WIDTH, display: "flex", flexDirection: "column", height: "100%" }}>
       <Toolbar variant="dense" />
-      <List dense>
-        {PAGES.map((p) => (
-          <ListItemButton
-            key={p.to}
-            component={NavLink}
-            to={p.to}
-            end={p.to === "/"}
-            onClick={() => setOpen(false)}
-            sx={{ mx: 1, borderRadius: 1, "&.active": { bgcolor: "action.selected", color: "primary.main" } }}
-          >
-            <ListItemIcon sx={{ minWidth: 36, color: "inherit" }}>
-              {p.to === "/waiting" ? (
-                <Badge color="error" badgeContent={pending.items.length}>
-                  {p.icon}
-                </Badge>
-              ) : (
-                p.icon
-              )}
-            </ListItemIcon>
-            <ListItemText primary={p.label} />
-          </ListItemButton>
+      <List dense sx={{ flex: 1, overflowY: "auto", pt: 1.5 }}>
+        {GROUPS.map(([title, items]) => (
+          <Box key={title || "day"} sx={{ mb: 1 }}>
+            {title && (
+              <ListSubheader
+                disableSticky
+                sx={{
+                  bgcolor: "transparent",
+                  lineHeight: "28px",
+                  fontSize: 11,
+                  fontWeight: 700,
+                  textTransform: "uppercase",
+                  letterSpacing: "0.08em",
+                }}
+              >
+                {title}
+              </ListSubheader>
+            )}
+            {items.map((p) => (
+              <ListItemButton
+                key={p.to}
+                component={NavLink}
+                to={p.to}
+                end={p.to === "/"}
+                onClick={() => setOpen(false)}
+                sx={{
+                  mx: 1.25,
+                  my: 0.25,
+                  borderRadius: 2,
+                  color: "text.secondary",
+                  "&:hover": { color: "text.primary" },
+                  "&.active": {
+                    bgcolor: (t) => `color-mix(in srgb, ${t.palette.primary.main} 12%, transparent)`,
+                    color: "primary.main",
+                    fontWeight: 600,
+                  },
+                }}
+              >
+                <ListItemIcon sx={{ minWidth: 36, color: "inherit" }}>
+                  {p.to === "/waiting" ? (
+                    <Badge color="error" badgeContent={pending.items.length}>
+                      {p.icon}
+                    </Badge>
+                  ) : (
+                    p.icon
+                  )}
+                </ListItemIcon>
+                <ListItemText primary={p.label} slotProps={{ primary: { sx: { fontWeight: "inherit", fontSize: 14 } } }} />
+              </ListItemButton>
+            ))}
+          </Box>
         ))}
-        <ListItemButton component="a" href="/classic" sx={{ mx: 1, borderRadius: 1 }}>
-          <ListItemIcon sx={{ minWidth: 36 }}>
-            <OpenInNewOutlined />
-          </ListItemIcon>
-          <ListItemText primary="Classic dashboard" />
-        </ListItemButton>
       </List>
+      <Typography variant="caption" color="text.secondary" sx={{ px: 2.5, py: 1.5 }}>
+        Runs on this computer. Risky steps always ask you.
+      </Typography>
     </Box>
   );
 
@@ -131,7 +246,13 @@ export default function Shell() {
         position="fixed"
         color="default"
         elevation={0}
-        sx={{ zIndex: (t) => t.zIndex.drawer + 1, borderBottom: 1, borderColor: "divider" }}
+        sx={{
+          zIndex: (t) => t.zIndex.drawer + 1,
+          borderBottom: 1,
+          borderColor: "divider",
+          bgcolor: (t) => `color-mix(in srgb, ${t.palette.background.paper} 82%, transparent)`,
+          backdropFilter: "blur(10px)",
+        }}
       >
         <Toolbar variant="dense" sx={{ gap: 1 }}>
           {!wide && (
@@ -139,15 +260,17 @@ export default function Shell() {
               <MenuOutlined />
             </IconButton>
           )}
-          <Typography
-            variant="h6"
-            component={NavLink}
-            to="/"
-            sx={{ color: "primary.main", fontWeight: 700, textDecoration: "none" }}
-          >
-            Walaa
-          </Typography>
+          <Brand />
+          {page && page.to !== "/" && (
+            <Typography
+              color="text.secondary"
+              sx={{ display: { xs: "none", sm: "block" }, ml: 1, pl: 2, borderLeft: 1, borderColor: "divider" }}
+            >
+              {page.label}
+            </Typography>
+          )}
           <Box sx={{ flex: 1 }} />
+          <AiChip />
           <Tooltip title="Questions waiting for you">
             <IconButton color="inherit" component={NavLink} to="/waiting" aria-label="Needs you">
               <Badge color="error" badgeContent={pending.items.length}>
@@ -162,13 +285,23 @@ export default function Shell() {
         variant={wide ? "permanent" : "temporary"}
         open={wide || open}
         onClose={() => setOpen(false)}
-        sx={{ width: wide ? WIDTH : 0, flexShrink: 0, "& .MuiDrawer-paper": { width: WIDTH, boxSizing: "border-box" } }}
+        sx={{
+          width: wide ? WIDTH : 0,
+          flexShrink: 0,
+          "& .MuiDrawer-paper": {
+            width: WIDTH,
+            boxSizing: "border-box",
+            borderRight: 1,
+            borderColor: "divider",
+            bgcolor: "background.paper",
+          },
+        }}
       >
         {nav}
       </Drawer>
       <Box component="main" sx={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
         <Toolbar variant="dense" />
-        <Box sx={{ flex: 1, minHeight: 0, overflow: full ? "hidden" : "auto", p: full ? 0 : 3 }}>
+        <Box sx={{ flex: 1, minHeight: 0, overflow: full ? "hidden" : "auto", p: full ? 0 : { xs: 2, md: 4 } }}>
           <Suspense
             fallback={
               <Box sx={{ display: "grid", placeItems: "center", height: "100%" }}>

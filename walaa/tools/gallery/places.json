@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "name": "places",
+  "title": "Places",
+  "about": "Find a city or a place: its country, latitude and longitude (Open-Meteo, free, no key)",
+  "base": "https://geocoding-api.open-meteo.com/v1",
+  "auth": {
+    "type": "none"
+  },
+  "actions": [
+    {
+      "name": "find",
+      "about": "find places by name",
+      "method": "GET",
+      "path": "/search",
+      "params": {
+        "name": "a city or place, e.g. Rabat",
+        "count": "how many, e.g. 3",
+        "language": "en, fr, ar…"
+      },
+      "required": [
+        "name"
+      ]
+    }
+  ]
+}

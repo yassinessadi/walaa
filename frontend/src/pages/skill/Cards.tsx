@@ -238,7 +238,7 @@ export function EditInWords({
             `${health?.providerLabel || "The AI"} can rename things, reword steps and add checkpoints. To change what a step does, show me the task again.`
           ) : (
             <>
-              <Link href="/classic#settings">Connect an AI in Settings</Link> to edit skills in words.
+              <Link href="/app/settings">Connect an AI in Settings</Link> to edit skills in words.
             </>
           )}
         </Typography>

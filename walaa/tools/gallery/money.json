@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "name": "money",
+  "title": "Exchange rates",
+  "about": "Today's exchange rates for a currency (open.er-api.com, free, no key)",
+  "base": "https://open.er-api.com/v6",
+  "auth": {
+    "type": "none"
+  },
+  "actions": [
+    {
+      "name": "rates",
+      "about": "what one unit of a currency is worth in every other currency",
+      "method": "GET",
+      "path": "/latest/{currency}",
+      "params": {
+        "currency": "e.g. MAD, EUR, USD"
+      },
+      "required": [
+        "currency"
+      ]
+    }
+  ]
+}

@@ -23,9 +23,9 @@ Chrome extension  ──►  Python server  ──►  data/recordings/*.json
 | Part | File | Job |
 |---|---|---|
 | Recorder | `extension/` | Records clicks, typing and choices on allowed sites only. Never saves passwords or card numbers. (Chrome extensions must be JavaScript; everything else is Python.) |
-| Server | `walaa/web/server.py` | Saves recordings on your computer, serves the app at http://localhost:4317 (the classic dashboard at `/classic`) and a practice page at `/demo`. |
+| Server | `walaa/web/server.py` | Saves recordings on your computer, serves the app at http://localhost:4317 and a practice page at `/demo`. |
 | App | `frontend/` (built into `walaa/web/app/`) | The new web app (React + MUI) at http://localhost:4317/app: home, **Needs you**, and the visual editor that builds blocs by dragging steps, tools and agents (`/app/editor`). |
-| Dashboard | `walaa/web/static/` | Make skills from recordings, run and schedule them, answer "Go ahead?", see the history. |
+| App | `frontend/` (built to `walaa/web/app/`) | Make skills from recordings, run and schedule them, answer "Go ahead?", see the history, add tools and connectors. |
 | Skill writer | `walaa/skills/build.py` | Cleans the recording, finds what changes between two runs, writes `SKILL.md`. |
 | AI skill writer | `walaa/ai/core.py` | Asks Claude to give variables clear names, describe steps in plain words, and suggest extra "asks you first" checkpoints. Optional. |
 | Runner | `walaa/skills/runner.py` | Runs a skill with Playwright, asks before risky steps, refuses other sites, opens “result #1” of lists, reads what you asked it to, asks the AI when a page changed, logs every run in `data/runs/`. |
@@ -45,7 +45,7 @@ walaa/
   ai/              AI: core (asking a model), providers (Claude, ChatGPT, Gemini, local), assistant (Ask Walaa), agents (saved agents)
   find/            Find for me: finder, websearch (SearXNG, Brave), pages (Read this page)
   tools/           one file per tool: registry, youtube, web, sheets, titles, opener
-  web/             server.py (FastAPI), static/ (the classic dashboard), app/ (the built app)
+  web/             server.py (FastAPI), app/ (the built app)
   channels/        telegram, mcp_server (Claude Desktop), claude_desktop (its setup)
 frontend/          the app: React, MUI, React Router, React Flow (the editor), Vite, TypeScript
 extension/         the Chrome extension
@@ -93,7 +93,7 @@ In VS Code, pick the `.venv` interpreter (Ctrl+Shift+P → *Python: Select Inter
 
 Start the server (`python -m walaa server`) and open **http://localhost:4317** in your browser.
 
-Every page is now in the new app (React + MUI). When it is built, http://localhost:4317 opens it (`/app`): **Home** (with **Ask Walaa**), **Needs you** (approve, skip or stop the steps waiting for you; the red count in the top bar), the **Blocs editor**, **Skills** (each skill's page: test run, ask-me-first switches, skip or bring back a step, schedules, change it in words, the time it saves you, start a bloc with it), **Teach a task**, **Find for me**, **History** (skill runs and bloc runs, with filters, pictures, "Go on from step N" and clearing), **Connected sites** and **Settings** (AI, Telegram, Claude Desktop, tools and their keys, trash, appearance, privacy). While the extension records, the app turns dark with a timer and the steps it saw, so you always know it is watching. Light / dark / system colors: the button at the top right, or Settings → Appearance. The **classic dashboard** is still at http://localhost:4317/classic, and if the app isn't built, http://localhost:4317 shows it as before.
+Every page is in the app (React + MUI); http://localhost:4317 opens it (`/app`). The side menu has four groups: **Home** (with **Ask Walaa**) and **Needs you** (approve, skip or stop the steps waiting for you; the red count in the top bar); **Build**: **Skills** (each skill's page: test run, ask-me-first switches, skip or bring back a step, schedules, change it in words, the time it saves you, start a bloc with it), **Teach a task**, the **Blocs editor**, **Agents** (your saved agents, their model and tools; **Use in a bloc** starts a bloc with one) and **Tools** (below); **Run**: **Automations** (every skill schedule and every bloc with a time, by next run, with Stop), **Find for me** and **History** (skill runs and bloc runs, with filters, pictures, "Go on from step N" and clearing); **Connect**: **Connected sites** (each site you allowed, its skills, schedules, recordings and success rate, **Teach a task here**, and **Sign in to a site**) and **Settings** (AI, Telegram, Claude Desktop, trash, appearance, privacy). The top bar shows whether the AI is ready. While the extension records, the app turns dark with a timer and the steps it saw, so you always know it is watching. Light / dark / system colors: the button at the top right, or Settings → Appearance. The old dashboard is gone: `/classic` now opens the app. If the app isn't built, the server says how to build it (`cd frontend && npm install && npm run build`).
 
 - **Home**: what Walaa did for you this week ("I saved you 2 h 10 min", once you tell it how long each task takes you by hand), runs, skills that are on, and mistakes. Below that: anything that needs your OK, your skills with their last and next run, today's log, and **"I noticed something"** cards.
 - **Ask Walaa** (top of Home): say what you want in your own words, in any language ("add an order for Sara, 450 DH", "ابحث لي عن ايفون 13 مستعمل", "every morning check PS5 prices and tell me the cheapest"). Walaa proposes **one** action in a sentence: run a skill (with its values filled in, which you can change), run a bloc, put a skill on a schedule, write a bloc for a bigger job (several steps, conditions, repeating, combining skills), search with Find for me, open a site in your browser ("open youtube lofi"), or teach a new task. **Nothing happens until you press the button**, and a skill still stops at every risky step. Walaa only offers skills, blocs and values that exist: a name the AI made up becomes "I don't have that yet" with **Write a bloc for it** / **Show it once**. Sent to the AI: your words and the names, tasks and value names of your skills and blocs (with a local model, nothing leaves the computer). Tested with `qwen2.5:1.5b`: 8–20 s an answer, and it picked the right action for most requests.
@@ -289,7 +289,7 @@ Skills recorded before this keep working as they were; record a task again (with
 
 ### Tools: YouTube, web, browser, spreadsheets
 
-Walaa has a list of tools that blocs, the small agent, Telegram and Claude Desktop all use. **Settings → Tools** shows each one, whether it's ready, and how to write it in a bloc.
+Walaa has a list of tools that blocs, the small agent, Telegram and Claude Desktop all use. The **Tools** page shows each one, whether it's ready, how to write it in a bloc, and a **Try it** box; it also installs connectors (below).
 
 | Tool | Actions | Needs |
 |---|---|---|
@@ -297,11 +297,44 @@ Walaa has a list of tools that blocs, the small agent, Telegram and Claude Deskt
 | `web` | `search` (query), `read` (url: a public page) | a search engine in Settings → AI |
 | `browser` | `open` (site: “youtube lofi”, “maps café Rabat”, https://…) | nothing |
 | `sheet` | `add_row` (sheet, and every other value becomes a column), `save` (sheet, rows: replaces the whole table), `read`, `list` | nothing: `data/sheets/<name>.csv`, opens in Excel with Arabic |
-| `titles` | `top` (kind, year, count, deep, sheet): the best anime, K-dramas, C-dramas, J-dramas, series or movies of a year | anime: nothing. The others: your free TMDB API key, in **Settings → Tools** |
+| `titles` | `top` (kind, year, count, deep, sheet): the best anime, K-dramas, C-dramas, J-dramas, series or movies of a year | anime: nothing. The others: your free TMDB API key, in **Tools → Top titles** |
 
 In a bloc: `use tool youtube.search with query = topic, count = 10 -> videos`. The values are expressions (`query = topic` is the variable, `title = v.title` its part), a misspelt tool or action is caught when you save, and `try` / `if it fails` work around them. An agent can use them too: `can use tool youtube.search, tell me`. On the Blocs page, **New on YouTube** runs every morning and marks new videos 🆕; **Save to a sheet** keeps them as rows. Ask Telegram `/youtube top 10 anime 2026` (or just “find me the top 10 anime of 2026 on YouTube” and tap **Search**) for the list, with **Every morning, tell me what's new**, which writes that bloc for you.
 
-A sheet cell that starts with `= + - @` gets a `'` in front, so Excel never runs it as a formula. A tool action can be marked **risky** (sends, pays, deletes…): then it runs only after your yes, asked like `ask me`, and never from Claude Desktop or the HTTP API. None of today's tools is risky. To add a tool (Excel, Google Sheets, your mail…), add a file in `walaa/tools/` that calls `register(...)` and list it in `BUILT_IN` in `walaa/tools/registry.py`: it then appears in Settings, the bloc reference the AI writes from, the agent, Telegram `/tools` and Claude Desktop.
+A sheet cell that starts with `= + - @` gets a `'` in front, so Excel never runs it as a formula. A tool action can be marked **risky** (sends, pays, deletes…): then it runs only after your yes, asked like `ask me`, and never from Claude Desktop or the HTTP API. None of today's tools is risky. To add a tool (Excel, Google Sheets, your mail…), add a file in `walaa/tools/` that calls `register(...)` and list it in `BUILT_IN` in `walaa/tools/registry.py`: it then appears on the Tools page, the bloc reference the AI writes from, the agent, Telegram `/tools` and Claude Desktop.
+
+#### Connectors: add any web API as a tool, without code
+
+A **connector** is a tool made from a small JSON file, so Walaa can grow without new Python. On the **Tools** page:
+
+- **Gallery**: ready connectors to install in one click: `weather` and `places` (Open-Meteo), `wikipedia`, `money` (exchange rates, open.er-api.com), `holidays` (Nager.Date), `github` (a repository, its latest release, search), `news` (NewsAPI, needs your free key) and `ntfy` (send a phone notification through ntfy.sh). Installing copies the file; nothing is called until you use it.
+- **New connector**: a form (title, address, key type, actions with their parameters) checked as you type, with the JSON shown beside it. **Import** takes a connector file, **Download** gives one back, so you can share them.
+- Each tool's **Details**: its key, on/off, edit, delete (to the trash), every action with the line to write in a bloc, and **Try it**.
+
+The file is `data/connectors/<name>.json`:
+
+```json
+{
+  "version": 1,
+  "name": "weather",
+  "title": "Weather",
+  "about": "Today's weather anywhere, from Open-Meteo (free, no key)",
+  "base": "https://api.open-meteo.com/v1",
+  "auth": {"type": "none"},
+  "actions": [
+    {"name": "now", "about": "the weather now at a place",
+     "method": "GET", "path": "/forecast",
+     "params": {"latitude": "e.g. 34.02", "longitude": "e.g. -6.83"},
+     "required": ["latitude", "longitude"],
+     "fixed": {"current": "temperature_2m,wind_speed_10m"}}
+  ],
+  "on": true
+}
+```
+
+`params` are the values a bloc gives (name → a hint), `fixed` the ones always sent. `auth.type` is `none`, `header` or `query` (with `name`, the header or `?name` the API wants, like `X-Api-Key`) or `bearer`. A `{name}` in a path is filled from the value of that name. Then in a bloc: `use tool weather.now with latitude = 24.7, longitude = 46.7 -> w`.
+
+The safety rules: the address must be `https://` (or `http://` on localhost only); the key is never in the file, it goes in the vault and is sent only to that address; an action that isn't `GET` always asks you first, like any risky tool action (so never from Claude Desktop or the HTTP API); redirects are not followed, answers stop at 2 MB, and errors name the host, never the key. The endpoints: `GET /connectors`, `GET /connectors/gallery`, `POST /connectors/gallery/{name}`, `POST /connectors/check`, `PUT /connectors/{name}`, `PATCH /connectors/{name}` (`{"on": false}`), `DELETE /connectors/{name}`.
 
 ### Top titles of a year: anime, K-dramas, movies
 
@@ -311,7 +344,7 @@ Ask Telegram **top kdrama in 2026** (or `/top anime 2025`, “best movies of 202
 use tool titles.top with kind = "kdrama", year = 2026, count = 10, deep = "yes", sheet = "top kdrama 2026" -> top
 ```
 
-- **Where the ratings come from:** anime from [AniList](https://anilist.co) (its free public API, no key). K-dramas (`kdrama`), C-dramas (`cdrama`), J-dramas (`jdrama`), `series` and `movie` from [TMDB](https://www.themoviedb.org); make a free account, copy the **API key** (or the longer **read access token**) from themoviedb.org → Settings → API, and paste it in **Settings → Tools → Top titles**. It is kept in the vault like your other keys and never shown again. *This product uses the TMDB API but is not endorsed or certified by TMDB.* No site is scraped and no Google search is automated.
+- **Where the ratings come from:** anime from [AniList](https://anilist.co) (its free public API, no key). K-dramas (`kdrama`), C-dramas (`cdrama`), J-dramas (`jdrama`), `series` and `movie` from [TMDB](https://www.themoviedb.org); make a free account, copy the **API key** (or the longer **read access token**) from themoviedb.org → Settings → API, and paste it in **Tools → Top titles**. It is kept in the vault like your other keys and never shown again. *This product uses the TMDB API but is not endorsed or certified by TMDB.* No site is scraped and no Google search is automated.
 - **How it ranks:** a show rated 9.8 by 3 people shouldn't beat one rated 8.9 by 900. Titles are ranked by a weighted score (like IMDb's top list): the fewer the votes, the more the score is pulled toward the year's average. `min_votes` changes how many votes count fully.
 - **The long search (`deep = "yes"`):** each of the top 10 is also searched on the web for reviews (through your SearXNG or Brave), and the AI in Settings writes one line on what reviewers say, from those snippets only. Slower (about 20 seconds with a local model); a small local model writes plain verdicts.
 - **The table:** rank, title, original title, year, score, votes, genres, episodes, verdict, link, review links, picture, about, source. `sheet = "…"` saves it as `data/sheets/<name>.csv` (opens in Excel, Arabic included, replaced on every run). Google Sheets and `.xlsx` come later.
@@ -321,7 +354,7 @@ use tool titles.top with kind = "kdrama", year = 2026, count = 10, deep = "yes",
 
 - **Go on from step N:** when a run stops or fails (a page didn't load, a step wasn't found, nobody answered), History shows **↻ Go on from step N**, and Telegram sends the same button. Walaa opens the page that step was on (only a site the skill was taught on) and goes on from there, with the same values. Steps that ask you first still ask.
 - **Ask me before each step:** in the Run dialog. Every step (except opening a page) waits for your OK in the dashboard or Telegram, so you go through the task with Walaa step by step and can Skip or Stop at any point.
-- **Sign in once:** skills run in Walaa's own browser (`data/browser-profile`). **Settings → Sign in to a site** (or **Sign in to <site> first** in the Run dialog, or `python -m walaa signin https://…`) opens it on that site: you sign in yourself, then close the window, and skills run signed in after that. Walaa never sees, types or keeps your password; a password field met during a run is still yours to type.
+- **Sign in once:** skills run in Walaa's own browser (`data/browser-profile`). **Connected sites → Sign in to a site** (or **Sign in to <site> first** in the Run dialog, or `python -m walaa signin https://…`) opens it on that site: you sign in yourself, then close the window, and skills run signed in after that. Walaa never sees, types or keeps your password; a password field met during a run is still yours to type.
 
 ### Extension 0.4.0
 
@@ -417,11 +450,7 @@ Every suggestion is checked before it is used. If no AI is connected, the call f
 
 ## For developers: the dashboard code
 
-The app (`frontend/`) is React + MUI: `src/main.tsx` sets the theme (`src/theme.ts`, light and dark as CSS variables) and the routes (`src/App.tsx`, under `/app`), `src/Shell.tsx` the top bar and the side menu, `src/pages/` one file per page (a page's parts in a folder of its own, like `pages/skill/`), `src/api.ts` the typed calls to the server, `src/notify.tsx` the messages at the bottom, `src/editor/` the visual editor (loaded only when opened; its stylesheet uses the theme's colors and only applies inside the editor). New pages go in `src/pages/` and in the menu in `Shell.tsx`.
-
-The classic dashboard has no build step. `walaa/static/index.html` loads `js/theme.js` in `<head>` (so a dark page never flashes white), then plain scripts in order: `js/core.js` (state `S`, `api()`, the DOM helpers `el()` / `add()` / `fill()`, which skip `null` and `false`, dialogs, friendly errors), `js/watch.js`, one file per page in `js/views/` (each adds `VIEWS.<name> = { render(), refresh() }`), and `js/main.js` last (routing and polling). A test checks every script is served and `main.js` comes last.
-
-Colors are CSS variables in `app.css`: `:root` for light and `:root[data-theme="dark"]` for dark. Use a variable, not a color, in new CSS; a test checks every variable exists in both themes.
+The app (`frontend/`) is React + MUI: `src/main.tsx` sets the theme (`src/theme.ts`, light and dark as CSS variables) and the routes (`src/App.tsx`, under `/app`), `src/Shell.tsx` the top bar and the side menu, `src/pages/` one file per page (a page's parts in a folder of its own, like `pages/skill/`), `src/api.ts` the typed calls to the server, `src/notify.tsx` the messages at the bottom, `src/editor/` the visual editor (loaded only when opened; its stylesheet uses the theme's colors and only applies inside the editor). New pages go in `src/pages/` and in a menu group in `Shell.tsx` (the Tools page's parts are in `pages/tools/`: `parts.tsx` and the connector form `Builder.tsx`).
 
 Ask Walaa: `POST /ask {"text": …}` returns a checked proposal (`walaa/ai/assistant.py`); it never runs anything. History endpoints: `GET /runs?skill=&limit=`, `DELETE /runs/{id}`, `POST /runs/clear` (`skill`, `status`, `olderThanDays`), `GET /trash`, `POST /trash/{id}/restore`, `DELETE /trash/{id}`, `POST /trash/empty`, `GET /skills/{name}/stats` (with `lastScore`), `GET /runs/shots/{file}` (failure pictures), `PATCH /skills/{name}` with `{"skips": {"2": false}}` to skip or bring back steps, `POST /blocs/runs/clear`, `DELETE /blocs/runs/{file}`. Pages: `POST /pages` (from the extension), `GET /pages`, `DELETE /pages/{id}`; `POST /finds` with `"page": id` picks from that page. Web search settings: `PUT /settings/ai` with `localSearch`, `searchEngine` (`searxng` or `brave`), `searxngUrl`; `PUT` / `DELETE /settings/search-key` for the Brave key. Editor: `GET /blocs/{name}/graph`, `POST /blocs/graph` (text → nodes), `POST /blocs/code` (nodes → text and check), `PUT /blocs/{name}/graph` (save); each answers `lineNodes`, the node each line of the text belongs to. Saved agents: `GET /agents`, `GET` / `PUT` / `DELETE /agents/{name}` (`{"text": …}`), `POST /agents/check`, `POST /agents/write` (the form → the file's text), `GET /agents/models` (the AIs and local models an agent can use). `GET /blocs/runs/{id}` follows one run: `status`, `line` (running now), `visited`, `lines`, and `waiting` (the question it waits on, answered with `POST /approvals/{id}`). A bloc's run log now also keeps `line` and `visited`, and a bloc's question keeps its `run`. Tools: `GET /tools`, `POST /tools/{tool}/{action}`, `PUT` / `DELETE /tools/{tool}/key` (the answer says only whether a key is set).
 
@@ -464,7 +493,7 @@ The image is `walaa:0.2.0` (Python 3.11 and Playwright's Chromium, about 1.5 GB)
 python -m pytest
 ```
 
-565 tests, about 40 seconds. In `frontend/`, `npm run typecheck` checks the app's TypeScript and `npm run test` runs its Vitest tests. They never touch your own `data/` folder (skills, blocs, searches, memory and trash go to a temporary folder).
+570 tests, about 40 seconds. In `frontend/`, `npm run typecheck` checks the app's TypeScript and `npm run test` runs its Vitest tests. They never touch your own `data/` folder (skills, blocs, searches, memory and trash go to a temporary folder).
 
 ## Code style
 
@@ -476,10 +505,10 @@ ruff format .
 ruff check . --fix
 ```
 
-The dashboard (`walaa/web/static/`) and the Chrome extension (`extension/`) are formatted with [Prettier](https://prettier.io/) (settings in `.prettierrc.json`, same 130 characters; `data/` and the fonts are skipped by `.prettierignore`). It needs Node.js; `npx` downloads Prettier the first time:
+The app (`frontend/src/`) and the Chrome extension (`extension/`) are formatted with [Prettier](https://prettier.io/) (settings in `.prettierrc.json`, same 130 characters; `data/` and the fonts are skipped by `.prettierignore`). It needs Node.js; `npx` downloads Prettier the first time:
 
 ```
-npx prettier@3 --write "walaa/web/static/**/*.{js,css,html}" "extension/**/*.{js,html,json}" "frontend/src/**/*.{ts,tsx,css}"
+npx prettier@3 --write "extension/**/*.{js,html,json}" "frontend/src/**/*.{ts,tsx,css}"
 ```
 
 ## Next steps

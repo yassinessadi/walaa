@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "name": "ntfy",
+  "title": "Phone notifications (ntfy)",
+  "about": "Send a notification to your phone with the free ntfy app: subscribe to a topic name only you know",
+  "base": "https://ntfy.sh",
+  "auth": {
+    "type": "none"
+  },
+  "actions": [
+    {
+      "name": "send",
+      "about": "send a notification to a topic",
+      "method": "POST",
+      "path": "/",
+      "params": {
+        "topic": "your secret topic name",
+        "title": "the title",
+        "message": "the text"
+      },
+      "required": [
+        "topic",
+        "message"
+      ]
+    }
+  ]
+}

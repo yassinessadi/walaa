@@ -4,6 +4,8 @@ const Home = lazy(() => import("./pages/Home"));
 import Shell from "./Shell";
 
 // Each page loads when you first open it, so the app starts fast (the editor's React Flow is the biggest).
+const Agents = lazy(() => import("./pages/Agents"));
+const Automations = lazy(() => import("./pages/Automations"));
 const EditorPage = lazy(() => import("./editor/EditorPage"));
 const Find = lazy(() => import("./pages/Find"));
 const History = lazy(() => import("./pages/History"));
@@ -12,6 +14,7 @@ const Sites = lazy(() => import("./pages/Sites"));
 const Skill = lazy(() => import("./pages/Skill"));
 const Skills = lazy(() => import("./pages/Skills"));
 const Teach = lazy(() => import("./pages/Teach"));
+const Tools = lazy(() => import("./pages/Tools"));
 const Waiting = lazy(() => import("./pages/Waiting"));
 
 /** Every page of the app. */
@@ -30,6 +33,11 @@ export default function App() {
         <Route path="find/:id" element={<Find />} />
         <Route path="history" element={<History />} />
         <Route path="history/:skill" element={<History />} />
+        <Route path="agents" element={<Agents />} />
+        <Route path="automations" element={<Automations />} />
+        <Route path="tools" element={<Tools />} />
+        <Route path="tools/:view" element={<Tools />} />
+        <Route path="tools/:view/:name" element={<Tools />} />
         <Route path="settings" element={<Settings />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>

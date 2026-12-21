@@ -20,7 +20,7 @@ import { messageOf, useNotify } from "../notify";
 import { RUN_STATUS, plural } from "../words";
 import DeleteSkillsDialog from "./skill/DeleteSkillsDialog";
 
-/** On (scheduled), Learning (shown once), or Off: the same rule as the classic dashboard. */
+/** On (scheduled), Learning (shown once), or Off. */
 export function skillStatus(
   s: { name: string; learnedFrom?: number },
   schedules: Schedule[],

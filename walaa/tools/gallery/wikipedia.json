@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "name": "wikipedia",
+  "title": "Wikipedia",
+  "about": "The short summary of a Wikipedia article (free, no key)",
+  "base": "https://en.wikipedia.org/api/rest_v1",
+  "auth": {
+    "type": "none"
+  },
+  "actions": [
+    {
+      "name": "summary",
+      "about": "the summary of an article, by its title",
+      "method": "GET",
+      "path": "/page/summary/{title}",
+      "params": {
+        "title": "e.g. Casablanca"
+      },
+      "required": [
+        "title"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,350 @@
+"""Connectors: your own tools, made from a web API without writing code.
+
+A connector is one small JSON file in data/connectors/<name>.json that a person can read
+and change:
+
+    {
+      "version": 1,
+      "name": "weather",
+      "title": "Weather",
+      "about": "Today's weather anywhere, from Open-Meteo (free, no key)",
+      "base": "https://api.open-meteo.com/v1",
+      "auth": {"type": "none"},
+      "actions": [
+        {"name": "now", "about": "the weather now at a place",
+         "method": "GET", "path": "/forecast",
+         "params": {"latitude": "e.g. 34.02", "longitude": "e.g. -6.83"},
+         "required": ["latitude", "longitude"],
+         "fixed": {"current": "temperature_2m,wind_speed_10m"}}
+      ],
+      "on": true
+    }
+
+Once saved it is a tool like the built-in ones: `use tool weather.now with latitude = …`
+in a bloc, in the editor's list, for agents, Telegram and Claude Desktop.
+
+Safety, the same rules as every tool:
+- An action that isn't GET (it sends, changes or deletes something) is always risky: it
+  runs only after your yes, every time. A GET can be marked risky too, never the other way.
+- A key (auth "header", "query" or "bearer") is kept in the encrypted vault, set in
+  Tools; it is never in the file, never shown again and never in an error message.
+- Only https:// addresses, or http:// on this computer (a local service).
+- Nothing is called when you install or save a connector: only when a bloc, an agent,
+  Telegram, Claude Desktop or "Try it" on the Tools page uses one of its actions.
+"""
+
+import json
+import re
+from pathlib import Path
+from urllib.parse import quote, urlsplit
+
+from walaa import DATA, ROOT
+from walaa.tools.registry import TOOLS, Action, Tool, ToolError, register
+
+CONNECTORS = DATA / "connectors"
+GALLERY = ROOT / "walaa" / "tools" / "gallery"
+VERSION = 1
+
+NAME_RE = re.compile(r"^[a-z][a-z0-9_]{1,29}$")
+ACTION_RE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
+PARAM_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,39}$")
+METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
+AUTH_TYPES = ("none", "header", "query", "bearer")
+LOCAL_HOSTS = ("localhost", "127.0.0.1", "[::1]", "::1")
+MAX_ANSWER = 2_000_000  # bytes read from an answer
+TIMEOUT = 20
+
+MINE: set[str] = set()  # the tools in TOOLS that are connectors
+
+
+class ConnectorError(Exception):
+    """The connector file isn't right; the message says what to change."""
+
+
+# ------------------------------------------------------------------ checking a connector
+
+
+def check(spec) -> dict:
+    """The connector, cleaned, or ConnectorError saying what is wrong (one thing at a time)."""
+    if not isinstance(spec, dict):
+        raise ConnectorError('A connector is a JSON object: { "name": …, "base": …, "actions": [ … ] }')
+    name = str(spec.get("name") or "").strip()
+    if not NAME_RE.match(name):
+        raise ConnectorError("Name: 2 to 30 small letters, digits or _, starting with a letter (like my_shop)")
+    if name in TOOLS and name not in MINE:
+        raise ConnectorError(f"“{name}” is a built-in tool's name: choose another one")
+    title = str(spec.get("title") or name).strip()[:60]
+    about = str(spec.get("about") or "").strip()[:300]
+    base = str(spec.get("base") or "").strip().rstrip("/")
+    parts = urlsplit(base)
+    if parts.scheme == "http" and parts.hostname in LOCAL_HOSTS:
+        pass  # a service on this computer
+    elif parts.scheme != "https" or not parts.hostname:
+        raise ConnectorError("Address: it must start with https:// (or http://localhost for a service on this computer)")
+    if parts.query or parts.fragment or parts.username:
+        raise ConnectorError("Address: just the start of the API (https://api.example.com/v1), without ?, # or a password")
+
+    auth = spec.get("auth") or {"type": "none"}
+    if not isinstance(auth, dict) or auth.get("type", "none") not in AUTH_TYPES:
+        raise ConnectorError(f"Key: the type is one of {', '.join(AUTH_TYPES)}")
+    kind = auth.get("type", "none")
+    clean_auth = {"type": kind}
+    if kind in ("header", "query"):
+        field = str(auth.get("name") or "").strip()
+        if not re.fullmatch(r"[A-Za-z0-9_\-]{1,60}", field):
+            raise ConnectorError("Key: say the header or the ?name the API wants the key in (like X-Api-Key or api_key)")
+        clean_auth["name"] = field
+    if kind != "none":
+        clean_auth["label"] = str(auth.get("label") or "API key").strip()[:60]
+        clean_auth["help"] = str(auth.get("help") or "").strip()[:300]
+        if any(k in auth for k in ("value", "key", "token", "secret")):
+            raise ConnectorError("Key: don't put the key itself in the file. Paste it in Tools: it is kept encrypted")
+
+    actions = spec.get("actions")
+    if not isinstance(actions, list) or not actions:
+        raise ConnectorError("Actions: a connector needs at least one action")
+    if len(actions) > 40:
+        raise ConnectorError("Actions: at most 40")
+    clean_actions, seen = [], set()
+    for i, a in enumerate(actions, 1):
+        if not isinstance(a, dict):
+            raise ConnectorError(f"Action {i}: an object with a name, a method and a path")
+        an = str(a.get("name") or "").strip()
+        if not ACTION_RE.match(an):
+            raise ConnectorError(f"Action {i}: its name is small letters, digits or _ (like search)")
+        if an in seen:
+            raise ConnectorError(f"Action {an}: two actions have this name")
+        seen.add(an)
+        method = str(a.get("method") or "GET").upper()
+        if method not in METHODS:
+            raise ConnectorError(f"Action {an}: the method is one of {', '.join(METHODS)}")
+        path = str(a.get("path") or "").strip()
+        if not path.startswith("/") or "://" in path or ".." in path or "?" in path or "#" in path:
+            raise ConnectorError(f"Action {an}: the path starts with / and stays on the API (like /search or /items/{{id}})")
+        params = a.get("params") or {}
+        if not isinstance(params, dict):
+            raise ConnectorError(f"Action {an}: params are value name → what it is")
+        params = {str(k): str(v or "")[:200] for k, v in params.items()}
+        for p in params:
+            if not PARAM_RE.match(p):
+                raise ConnectorError(f"Action {an}: “{p}” isn't a value name (letters, digits and _)")
+        for p in re.findall(r"\{([^}]*)\}", path):
+            if p not in params:
+                raise ConnectorError(f"Action {an}: the path uses {{{p}}}, so add {p} to its values")
+        required = [str(r) for r in (a.get("required") or [])]
+        for r in required:
+            if r not in params:
+                raise ConnectorError(f"Action {an}: {r} is needed but isn't one of its values")
+        for p in re.findall(r"\{([^}]*)\}", path):
+            if p not in required:
+                required.append(p)  # a value in the path is always needed
+        fixed = a.get("fixed") or {}
+        if not isinstance(fixed, dict) or any(not PARAM_RE.match(str(k)) for k in fixed):
+            raise ConnectorError(f"Action {an}: fixed values are name → value")
+        fixed = {str(k): v for k, v in fixed.items() if isinstance(v, str | int | float | bool)}
+        clean_actions.append(
+            {
+                "name": an,
+                "about": str(a.get("about") or an).strip()[:200],
+                "method": method,
+                "path": path,
+                "params": params,
+                "required": required,
+                "fixed": fixed,
+                # anything that isn't a GET sends, changes or deletes: it always asks you first
+                "risky": method != "GET" or bool(a.get("risky")),
+            }
+        )
+    return {
+        "version": VERSION,
+        "name": name,
+        "title": title,
+        "about": about,
+        "base": base,
+        "auth": clean_auth,
+        "actions": clean_actions,
+        "on": spec.get("on", True) is not False,
+        **({"from": str(spec["from"])[:40]} if spec.get("from") else {}),
+    }
+
+
+# ------------------------------------------------------------------ calling an action
+
+
+def key_name(name: str) -> str:
+    return f"connector:{name}"
+
+
+def call_api(spec: dict, action: dict, values: dict):
+    import httpx
+
+    from walaa.core import vault
+
+    values = {k: v for k, v in values.items() if v not in (None, "")}
+    path = action["path"]
+    for p in re.findall(r"\{([^}]*)\}", path):
+        path = path.replace("{" + p + "}", quote(str(values.pop(p, "")), safe=""))
+    data = {**action.get("fixed", {}), **values}
+    headers = {"Accept": "application/json", "User-Agent": "Walaa"}
+    query: dict = {}
+    auth = spec["auth"]
+    if auth["type"] != "none":
+        secret = vault.get(key_name(spec["name"]))
+        if not secret:
+            raise ToolError(f"{spec['title']} needs its {auth.get('label', 'key')}: paste it in Tools")
+        if auth["type"] == "header":
+            headers[auth["name"]] = secret
+        elif auth["type"] == "bearer":
+            headers["Authorization"] = f"Bearer {secret}"
+        else:
+            query[auth["name"]] = secret
+    method = action["method"]
+    if method in ("GET", "DELETE"):
+        query.update({k: str(v) for k, v in data.items()})
+        body = None
+    else:
+        body = data
+    url = spec["base"] + path
+    try:
+        with httpx.Client(timeout=TIMEOUT, follow_redirects=False) as client:
+            with client.stream(method, url, params=query or None, json=body, headers=headers) as r:
+                raw = b""
+                for chunk in r.iter_bytes():
+                    raw += chunk
+                    if len(raw) > MAX_ANSWER:
+                        raise ToolError(f"{spec['title']} answered with more than 2 MB: ask for less")
+                status, kind = r.status_code, r.headers.get("content-type", "")
+    except httpx.HTTPError as err:
+        # the error names the host, never the address with a key in it
+        raise ToolError(f"couldn't reach {urlsplit(url).hostname}: {type(err).__name__}") from None
+    text = raw.decode("utf-8", errors="replace")
+    if status >= 400:
+        raise ToolError(f"{spec['title']} said {status}: {text[:300].strip() or 'no details'}")
+    if "json" in kind or text[:1] in "[{":
+        try:
+            return json.loads(text)
+        except ValueError:
+            pass
+    return text[:20_000]
+
+
+# ------------------------------------------------------------------ files and the tool list
+
+
+def path_of(name: str) -> Path:
+    if not NAME_RE.match(name or ""):
+        raise ConnectorError("No such connector")
+    return CONNECTORS / f"{name}.json"
+
+
+def to_tool(spec: dict) -> Tool:
+    on = spec.get("on", True)
+    tool = Tool(
+        spec["name"],
+        spec["title"],
+        spec["about"] or f"Your connector to {urlsplit(spec['base']).hostname}",
+        (lambda: (True, "")) if on else (lambda: (False, "it is turned off in Tools")),
+        key=None
+        if spec["auth"]["type"] == "none"
+        else {
+            "name": key_name(spec["name"]),
+            "label": spec["auth"].get("label", "API key"),
+            "help": spec["auth"].get("help", ""),
+        },
+    )
+    for a in spec["actions"]:
+        tool.add(
+            Action(
+                a["name"],
+                a["about"],
+                a["params"],
+                lambda values, a=a: call_api(spec, a, values),
+                tuple(a["required"]),
+                a["risky"],
+            )
+        )
+    return tool
+
+
+def load_all() -> list[dict]:
+    """Every connector file, checked. A broken file is listed with what's wrong, not loaded."""
+    out = []
+    if not CONNECTORS.is_dir():
+        return out
+    for f in sorted(CONNECTORS.glob("*.json")):
+        try:
+            spec = json.loads(f.read_text(encoding="utf-8"))
+            if spec.get("name") != f.stem:
+                raise ConnectorError(f"the file is {f.name} but its name says “{spec.get('name')}”")
+            out.append({"ok": True, **check(spec)})
+        except (ValueError, ConnectorError) as err:
+            out.append({"ok": False, "name": f.stem, "title": f.stem, "error": str(err)})
+    return out
+
+
+def reload() -> list[dict]:
+    """Put the connectors in the tool list again (after one is saved, changed or deleted)."""
+    for name in list(MINE):
+        TOOLS.pop(name, None)
+    MINE.clear()
+    found = load_all()
+    for spec in found:
+        if spec["ok"] and spec["name"] not in TOOLS:
+            register(to_tool(spec))
+            MINE.add(spec["name"])
+    return found
+
+
+def save(spec: dict) -> dict:
+    clean = check(spec)
+    from walaa.core.store import write_json
+
+    write_json(path_of(clean["name"]), clean)
+    reload()
+    return clean
+
+
+def set_on(name: str, on: bool) -> dict:
+    p = path_of(name)
+    if not p.is_file():
+        raise ConnectorError("No such connector")
+    spec = json.loads(p.read_text(encoding="utf-8"))
+    spec["on"] = bool(on)
+    return save(spec)
+
+
+def delete(name: str) -> bool:
+    """To the trash (its key stays in the vault until you remove it, so restoring works)."""
+    from walaa.core.store import to_trash
+
+    p = path_of(name)
+    if not p.is_file():
+        return False
+    to_trash(p, "connector", name)
+    reload()
+    return True
+
+
+# ------------------------------------------------------------------ the gallery
+
+
+def gallery() -> list[dict]:
+    """Ready connectors you can install with one click (walaa/tools/gallery/*.json)."""
+    installed = {c["name"] for c in load_all()}
+    out = []
+    for f in sorted(GALLERY.glob("*.json")):
+        spec = check(json.loads(f.read_text(encoding="utf-8")))
+        spec["installed"] = spec["name"] in installed
+        spec["needsKey"] = spec["auth"]["type"] != "none"
+        out.append(spec)
+    return out
+
+
+def install(name: str) -> dict:
+    f = GALLERY / f"{name}.json"
+    if not NAME_RE.match(name or "") or not f.is_file():
+        raise ConnectorError("No such connector in the gallery")
+    spec = json.loads(f.read_text(encoding="utf-8"))
+    if path_of(name).exists():
+        raise ConnectorError(f"“{name}” is installed already")
+    return save({**spec, "from": "gallery"})

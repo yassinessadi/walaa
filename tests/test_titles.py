@@ -253,7 +253,7 @@ def test_the_daily_top_example_is_a_valid_bloc():
 
     from walaa.blocs import lang as bloc
 
-    js = (Path(bloc.__file__).parent.parent / "web/static/js/views/blocs.js").read_text(encoding="utf-8")
+    js = (Path(bloc.__file__).parent.parent.parent / "frontend" / "src" / "editor" / "examples.ts").read_text(encoding="utf-8")
     code = js[js.index('`bloc "Top K-dramas"') + 1 :]
     info = bloc.check(code[: code.index("`")])
     assert info["ok"] and info["when"] == "daily at 09:00"

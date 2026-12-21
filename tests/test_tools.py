@@ -217,10 +217,10 @@ def test_a_tool_failing_can_be_caught_with_try(monkeypatch):
     assert status == "done" and "turn on your SearXNG" in told[0]
 
 
-def test_the_dashboard_examples_with_tools_are_valid():
+def test_the_editor_examples_with_tools_are_valid():
     from pathlib import Path
 
-    js = (Path(bloc.__file__).parent.parent / "web" / "static/js/views/blocs.js").read_text(encoding="utf-8")
+    js = (Path(bloc.__file__).parent.parent.parent / "frontend" / "src" / "editor" / "examples.ts").read_text(encoding="utf-8")
     for title in ("New on YouTube", "Save to a sheet"):
         code = js[js.index(f'`bloc "{title}"') + 1 :]
         code = code[: code.index("`")]

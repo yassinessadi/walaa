@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "name": "holidays",
+  "title": "Public holidays",
+  "about": "Public holidays of a country (Nager.Date, free, no key)",
+  "base": "https://date.nager.at/api/v3",
+  "auth": {
+    "type": "none"
+  },
+  "actions": [
+    {
+      "name": "year",
+      "about": "the public holidays of a year",
+      "method": "GET",
+      "path": "/PublicHolidays/{year}/{country}",
+      "params": {
+        "year": "e.g. 2027",
+        "country": "a 2-letter code, e.g. MA, FR"
+      },
+      "required": [
+        "year",
+        "country"
+      ]
+    },
+    {
+      "name": "next",
+      "about": "the next public holidays",
+      "method": "GET",
+      "path": "/NextPublicHolidays/{country}",
+      "params": {
+        "country": "a 2-letter code, e.g. MA"
+      },
+      "required": [
+        "country"
+      ]
+    }
+  ]
+}

@@ -1,23 +1,11 @@
-// Settings: tools, signing in to a site, trash, appearance, and what leaves this computer.
-import {
-  Box,
-  Button,
-  Chip,
-  Link,
-  Paper,
-  Stack,
-  TextField,
-  ToggleButton,
-  ToggleButtonGroup,
-  Typography,
-  useColorScheme,
-} from "@mui/material";
+// Settings: trash, appearance, what leaves this computer, and where tools and sign-in went.
+import { Box, Button, Chip, Paper, Stack, ToggleButton, ToggleButtonGroup, Typography, useColorScheme } from "@mui/material";
 import { useCallback, useEffect, useState } from "react";
-import { api, type Tool, type TrashItem } from "../../api";
+import { Link as RouterLink } from "react-router";
+import { api, type TrashItem } from "../../api";
 import { useConfirm } from "../../components/Confirm";
 import { messageOf, useNotify } from "../../notify";
 import { plural, when } from "../../words";
-import { KeyForm } from "./AiCard";
 
 const TRASH_KIND: Record<string, string> = {
   skill: "Skill",
@@ -27,135 +15,27 @@ const TRASH_KIND: Record<string, string> = {
   page: "Page",
   recording: "Recording",
   agent: "Agent",
+  connector: "Connector",
 };
 
-export function ToolsCard() {
-  const say = useNotify();
-  const [tools, setTools] = useState<Tool[] | null>(null);
-  const [error, setError] = useState("");
-  const load = useCallback(
-    () =>
-      api
-        .tools()
-        .then((r) => setTools(r.tools))
-        .catch((err) => setError(messageOf(err))),
-    [],
-  );
-  useEffect(() => {
-    void load();
-  }, [load]);
-  const run = async (job: () => Promise<unknown>, ok?: string) => {
-    try {
-      await job();
-      if (ok) say(ok);
-      void load();
-    } catch (err) {
-      say(messageOf(err), true);
-    }
-  };
+/** Tools and signing in to sites have pages of their own now. */
+export function MovedCard() {
   return (
     <Paper variant="outlined" sx={{ p: 2.5 }}>
       <Typography variant="h6" gutterBottom>
-        Tools
+        Tools and sites
       </Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-        What blocs, the agent and Telegram can use. In a bloc: use tool &lt;tool&gt;.&lt;action&gt; with name = value -&gt;
-        result.
+        Tool keys, the gallery and your own connectors are in Tools. Signing in to a site is in Connected sites.
       </Typography>
-      {error && <Typography color="error">{error}</Typography>}
-      {!tools && !error && <Typography color="text.secondary">Loading…</Typography>}
-      <Stack spacing={2}>
-        {(tools ?? []).map((t) => (
-          <Box key={t.name} sx={{ pb: 1.5, borderBottom: 1, borderColor: "divider" }}>
-            <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
-              <Typography sx={{ fontWeight: 600 }}>{t.title}</Typography>
-              <Chip size="small" color={t.ready ? "success" : "warning"} label={t.ready ? "Ready" : "Not ready"} />
-            </Stack>
-            <Typography variant="body2" color="text.secondary">
-              {t.about}
-            </Typography>
-            {!t.ready && <Typography variant="body2">→ {t.why}</Typography>}
-            {t.key &&
-              (t.key.set ? (
-                <Stack direction="row" spacing={1} sx={{ alignItems: "center", my: 0.5 }}>
-                  <Chip size="small" color="success" label={`${t.key.label}: saved ${t.key.hint ? `(…${t.key.hint})` : ""}`} />
-                  <Button size="small" color="error" onClick={() => run(() => api.removeToolKey(t.name))}>
-                    Remove
-                  </Button>
-                </Stack>
-              ) : (
-                <Box sx={{ my: 1 }}>
-                  <KeyForm
-                    placeholder={t.key.label}
-                    label={t.key.label}
-                    button="Save key"
-                    onSave={(v) => run(() => api.saveToolKey(t.name, v.trim()), "Saved.")}
-                  />
-                  {t.key.help && (
-                    <Link href={t.key.help} target="_blank" rel="noopener" variant="body2">
-                      Get a free key
-                    </Link>
-                  )}
-                </Box>
-              ))}
-            <Box component="ul" sx={{ m: 0, mt: 0.5, pl: 2.5 }}>
-              {t.actions.map((a) => (
-                <Typography component="li" variant="body2" key={a.name} sx={{ mb: 0.5 }}>
-                  <Box component="code" sx={{ fontFamily: "monospace" }}>
-                    {t.name}.{a.name}
-                  </Box>{" "}
-                  {a.about} {a.risky && <Chip size="small" color="warning" variant="outlined" label="asks you first" />}
-                  <Box sx={{ fontFamily: "monospace", color: "text.secondary", fontSize: 12 }}>{a.example}</Box>
-                </Typography>
-              ))}
-            </Box>
-          </Box>
-        ))}
-      </Stack>
-    </Paper>
-  );
-}
-
-/** Sign in to a site once, yourself, in Walaa's own browser: skills then run signed in. */
-export function SignInCard() {
-  const say = useNotify();
-  const [url, setUrl] = useState("");
-  return (
-    <Paper variant="outlined" sx={{ p: 2.5 }}>
-      <Typography variant="h6" gutterBottom>
-        Sign in to a site
-      </Typography>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-        Skills run in Walaa's own browser. Sign in there once and they stay signed in. You type your password yourself: Walaa
-        never sees it or keeps it. Close the window when you're done.
-      </Typography>
-      <Box
-        component="form"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          if (!url.trim()) return;
-          try {
-            await api.signIn(url.trim());
-            say("Walaa's browser is opening: sign in, then close its window.");
-          } catch (err) {
-            say(messageOf(err), true);
-          }
-        }}
-        sx={{ display: "flex", gap: 1 }}
-      >
-        <TextField
-          fullWidth
-          size="small"
-          type="url"
-          placeholder="https://mail.google.com"
-          value={url}
-          onChange={(e) => setUrl(e.target.value)}
-          slotProps={{ htmlInput: { "aria-label": "Site to sign in to" } }}
-        />
-        <Button type="submit" variant="contained" sx={{ flexShrink: 0 }}>
-          Open Walaa's browser
+      <Stack direction="row" spacing={1}>
+        <Button variant="outlined" component={RouterLink} to="/tools">
+          Open Tools
         </Button>
-      </Box>
+        <Button component={RouterLink} to="/sites">
+          Connected sites
+        </Button>
+      </Stack>
     </Paper>
   );
 }

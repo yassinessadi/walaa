@@ -199,12 +199,11 @@ def test_tool_crashes_say_the_line():
         run('tell me "a"\nfind "x" -> offers', Tools(fail_find=1))
 
 
-def test_every_dashboard_example_is_a_valid_bloc():
+def test_every_editor_example_is_a_valid_bloc():
     import re
     from pathlib import Path
 
-    js = (Path(bloc.__file__).parent.parent / "web" / "static/js/views/blocs.js").read_text(encoding="utf-8")
-    block = js[js.index("const BLOC_EXAMPLES") : js.index("const B = {")]
+    block = (Path(bloc.__file__).parent.parent.parent / "frontend" / "src" / "editor" / "examples.ts").read_text(encoding="utf-8")
     examples = re.findall(r'\[\s*"([^"]+)",\s*"[^"]*",\s*`(.*?)`,?\s*\]', block, re.S)
     assert len(examples) >= 8
     for label, code in examples:

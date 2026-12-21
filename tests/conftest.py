@@ -5,6 +5,7 @@ from walaa.blocs import lang as bloc
 from walaa.core import settings, store, vault
 from walaa.find import pages
 from walaa.skills import schedules
+from walaa.tools import connectors
 
 HOST = "localhost:4317"
 DEMO = f"http://{HOST}/demo"
@@ -87,3 +88,7 @@ def private_settings(tmp_path, monkeypatch):
     for p in settings.PROVIDERS.values():
         if p["env"]:
             monkeypatch.delenv(p["env"], raising=False)
+    monkeypatch.setattr(connectors, "CONNECTORS", tmp_path / "connectors")
+    connectors.reload()  # only the test's own connectors are tools
+    yield
+    connectors.reload()  # and they go away after it

@@ -1,4 +1,4 @@
-// Small helpers that turn data into words, shared by the pages (the same wording as the classic dashboard).
+// Small helpers that turn data into words, shared by the pages.
 
 export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 

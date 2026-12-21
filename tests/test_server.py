@@ -1,6 +1,4 @@
 import json
-import re
-from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -69,14 +67,9 @@ def test_cors_only_for_the_extension(client):
 # ------------------------------------------------------------------ pages and lists
 
 
-def test_dashboard_page_and_assets(client):
-    page = client.get("/classic").text
-    assert "Walaa" in page
-    scripts = re.findall(r'<script src="([^"]+)"', page)
-    assert scripts and scripts[-1].endswith("main.js")  # main.js starts the app, so it loads last
-    for src in scripts:
-        assert client.get(src).status_code == 200, src
-    assert client.get("/static/fonts/fonts.css").status_code == 200
+def test_the_old_dashboard_leads_to_the_app(client):
+    assert client.get("/classic", follow_redirects=False).headers["location"] == "/app/"
+    assert client.get("/static/app.css").status_code == 404  # gone: every page is in the app
     assert "aiReady" in client.get("/health").json()
 
 
@@ -290,17 +283,6 @@ def test_finds_api(client, tmp_path, monkeypatch):
     assert client.get("/finds/..%2F..%2Fx").status_code == 404
     assert client.delete(f"/finds/{entry['id']}").status_code == 200
     assert client.get(f"/finds/{entry['id']}").status_code == 404
-
-
-def test_every_color_variable_is_defined_for_light_and_dark():
-    css = (Path(__file__).parent.parent / "walaa" / "web" / "static" / "app.css").read_text(encoding="utf-8")
-    block = lambda start: css[css.index(start) : css.index("}", css.index(start))]
-    light = set(re.findall(r"(--[\w-]+):", block(":root {")))
-    dark = set(re.findall(r"(--[\w-]+):", block(':root[data-theme="dark"]')))
-    used = set(re.findall(r"var\((--[\w-]+)\)", css))
-    assert used <= light, f"used but not defined: {used - light}"
-    assert dark <= light, f"only in dark mode: {dark - light}"
-    assert not re.search(r"(--[\w-]+):\s*var\(\1\)", css), "a variable defined as itself"
 
 
 def test_the_teach_plan_lives_in_the_data_folder(tmp_path):
