@@ -34,15 +34,33 @@ export interface SavedAgent {
   title?: string;
   about?: string;
   role?: string;
+  rules?: string[];
   model?: [string, string] | null;
   tools?: string[];
   max?: number;
+  /** How many notes it has (its knowledge). */
+  notes?: number;
+}
+
+/** One of an agent's notes (data/agents/<name>.knowledge/<file>). */
+export interface AgentNote {
+  file: string;
+  chars: number;
+  start: string;
+}
+
+/** A part of an agent's notes that matches a question. */
+export interface NoteHit {
+  file: string;
+  text: string;
+  score: number;
 }
 
 export interface AgentForm {
   title: string;
   about: string;
   role: string;
+  rules: string[];
   model: [string, string] | null;
   tools: string[];
   max: number | null;
@@ -115,6 +133,16 @@ export interface ToolAction {
   risky: boolean;
   anyValues: boolean;
   example: string;
+  /** Only reads and is quick: may run as you type. */
+  live?: boolean;
+  /** Can say the address it would use before it runs. */
+  preview?: boolean;
+}
+
+export interface ToolPreview {
+  url: string | null;
+  live: boolean;
+  missing: string[];
 }
 
 export interface Tool {
@@ -549,6 +577,17 @@ export const api = {
     call<{ name: string; check: SavedAgent }>("PUT", `/agents/${encodeURIComponent(name)}`, { text }),
   deleteAgent: (name: string) => call<unknown>("DELETE", `/agents/${encodeURIComponent(name)}`),
   models: () => call<Models>("GET", "/agents/models"),
+  agentNotes: (name: string) => call<AgentNote[]>("GET", `/agents/${encodeURIComponent(name)}/notes`),
+  agentNote: (name: string, file: string) =>
+    call<{ file: string; text: string }>("GET", `/agents/${encodeURIComponent(name)}/notes/${encodeURIComponent(file)}`),
+  saveAgentNote: (name: string, file: string, text: string) =>
+    call<AgentNote>("PUT", `/agents/${encodeURIComponent(name)}/notes/${encodeURIComponent(file)}`, { text }),
+  deleteAgentNote: (name: string, file: string) =>
+    call<unknown>("DELETE", `/agents/${encodeURIComponent(name)}/notes/${encodeURIComponent(file)}`),
+  searchAgentNotes: (name: string, question: string) =>
+    call<NoteHit[]>("POST", `/agents/${encodeURIComponent(name)}/notes/search`, { question }),
+  tryAgent: (name: string, task: string) =>
+    call<{ started: boolean; id: string }>("POST", `/agents/${encodeURIComponent(name)}/run`, { task }),
   answer: (approval: string, decision: "approve" | "skip" | "stop") =>
     call<unknown>("POST", `/approvals/${encodeURIComponent(approval)}`, { decision }),
   approvals: (status: "pending" | "all" = "pending") => call<Approval[]>("GET", `/approvals?status=${status}`),
@@ -638,6 +677,8 @@ export const api = {
   removeToolKey: (tool: string) => call<unknown>("DELETE", `/tools/${encodeURIComponent(tool)}/key`),
   tryTool: (tool: string, action: string, values: Record<string, string>) =>
     call<{ result: unknown }>("POST", `/tools/${encodeURIComponent(tool)}/${encodeURIComponent(action)}`, { values }),
+  previewTool: (tool: string, action: string, values: Record<string, string>) =>
+    call<ToolPreview>("POST", `/tools/${encodeURIComponent(tool)}/${encodeURIComponent(action)}/preview`, { values }),
   connectors: () => call<ConnectorFile[]>("GET", "/connectors"),
   gallery: () => call<GalleryConnector[]>("GET", "/connectors/gallery"),
   install: (name: string) => call<Connector>("POST", `/connectors/gallery/${encodeURIComponent(name)}`),

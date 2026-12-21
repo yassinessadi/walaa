@@ -62,6 +62,7 @@ register(
             {"query": "what to look for", "count": "how many (1–30, 10 if left out)"},
             lambda v: youtube_search(v),
             required=("query",),
+            live=True,
         )
     )
 )

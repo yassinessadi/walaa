@@ -231,24 +231,39 @@ npm run test         (Vitest: the editor's layout, model lines, names, and the w
 npm run api-types    (after changing an endpoint: writes src/generated/openapi.d.ts from the server)
 ```
 
-#### Saved agents: each with its own job and model
+#### Saved agents: a role, rules, knowledge, a model and a team
 
-An agent in a bloc lives in that bloc. A **saved agent** is a helper you make once and use everywhere: it has a name, a job, **its own model**, and the tools it may use. Make one in the editor (**Agents**), or as a small text file in `data/agents/<name>.agent`:
+An agent in a bloc lives in that bloc. A **saved agent** is a helper you make once and use everywhere: it has a name, a job, **a role and rules**, **notes it looks things up in**, **its own model**, the tools and skills it may use, and **a team** it works with.
+
+How the pieces fit: **skills** are tasks Walaa learned by watching you; **tools** are ready actions (search, YouTube, your connectors); **blocs** are the small language that strings steps together, and the **Blocs editor** is the drag-and-drop way to write them. **Agents** sit on top: they decide their own steps and use the skills, tools and blocs you allow.
+
+Make one on the **Agents** page (**New agent**). Its page has five parts: *Who it is* (name, what it's for, the AI, how many steps), *How it works* (its role and up to 20 rules, with ideas to add in one click), *What it knows* (notes and files, with a **What would it find?** box that shows the matching parts as you type), *What it can use* (basics, tools, your skills and blocs: risky actions are never offered), and *Its team* (which agents it may ask, and team notes). **Try it** on the right gives it a task and shows each step live; **The agent file** shows the text it saves. **Team map** on the Agents page draws who asks whom.
+
+It is a small text file in `data/agents/<name>.agent`:
 
 ```
 agent "Researcher"
 about "Finds reviews and says what people think"
 model local qwen2.5:7b
 role "Use reviews from at least two sites. Say which site said what."
-can find, read page, ask agent critic
+rule "Never guess a score: say you didn't find it"
+rule "Answer in the language of the task"
+can find, read page, ask agent critic, team notes
 max steps 6
 ```
 
 - **model**: `claude`, `chatgpt`, `gemini` or `local`, then the model's name (`model local qwen3.5:4b`, `model chatgpt gpt-5-mini`). Without a name: that AI's model in Settings; without a model line: the AI chosen in Settings. Use a small local model for easy, private jobs and a bigger one where it has to think. A cloud AI must be connected in Settings → AI first; a local model only needs Ollama or LM Studio running.
 - **role**: how it works every time. The task comes from the bloc: `ask agent researcher "Reviews of {title}" -> answer`.
-- **Agents working together:** with `ask agent <name>` in its `can` line, an agent hands work to another agent, which thinks with *its* model and its tools, and gets the answer back (3 deep at most; an agent can't ask itself). The run shows who did what, and on which model.
+- **rule**: one rule it always keeps; it gets them as a numbered list before every task.
+- **Knowledge (RAG):** notes in `data/agents/<name>.knowledge/` (`.md`, `.txt`, `.csv`, `.json`; at most 512,000 characters each and 5 million in all). Before a task, the parts closest to it are put in front of the agent, and while it works it can **look up** more. The search runs on this computer with no model and nothing to install: the notes are cut in short pieces and ranked with BM25; Arabic letters are evened out first (أ إ آ → ا, ة → ه, no tashkeel, ال and وال taken off), so مدرسه finds المدرسة. Notes guide the agent, but never give it new tools or approvals. Deleting an agent moves its notes to the trash too.
+- **Agents working together**, three ways:
+  - **Ask and wait**: with `ask agent <name>` in its `can` line, an agent hands work to another agent, which thinks with *its* model and its tools, and gets the answer back (3 deep at most; an agent can't ask itself). The run shows who did what, and on which model.
+  - **Team notes**: with `team notes`, the agents of one run leave notes for each other (`post note`) and read the others' (`read notes`): what they found, what is done, what is left. The notes last for that run only.
+  - **Ask you**: with `ask me`, a yes/no question to you. Risky steps always ask you, whatever the rules, notes or other agents say.
 - An agent in a bloc can have its own model too: add `model local llama3.2:1b` under it.
 - The same rules as always: risky tool actions still ask you first, and what web pages say is data, never instructions.
+
+The endpoints: `GET /agents`, `GET|PUT|DELETE /agents/{name}`, `POST /agents/{name}/run` (`{"task": …}`, follow it with `GET /blocs/runs/{id}`), and for notes `GET /agents/{name}/notes`, `GET|PUT|DELETE /agents/{name}/notes/{file}` and `POST /agents/{name}/notes/search` (`{"question": …}`).
 
 In the editor, saved agents are in the list on the left (click to add `ask agent …`); an **Ask a saved agent** step has a form to choose the agent and write the task.
 
@@ -289,7 +304,7 @@ Skills recorded before this keep working as they were; record a task again (with
 
 ### Tools: YouTube, web, browser, spreadsheets
 
-Walaa has a list of tools that blocs, the small agent, Telegram and Claude Desktop all use. The **Tools** page shows each one, whether it's ready, how to write it in a bloc, and a **Try it** box; it also installs connectors (below).
+Walaa has a list of tools that blocs, the small agent, Telegram and Claude Desktop all use. The **Tools** page shows each one, whether it's ready, and a **Try it** box that works as you type: the line to write in a bloc changes with every letter, the address it would use shows below (`youtube lofi` → the YouTube search link; nothing is opened), and an action that only reads (a web or YouTube search, a connector's GET) shows its answer by itself, with a switch to turn that off. Actions that open something wait for the button; risky ones run only from a bloc. It also installs connectors (below).
 
 | Tool | Actions | Needs |
 |---|---|---|
@@ -334,7 +349,7 @@ The file is `data/connectors/<name>.json`:
 
 `params` are the values a bloc gives (name → a hint), `fixed` the ones always sent. `auth.type` is `none`, `header` or `query` (with `name`, the header or `?name` the API wants, like `X-Api-Key`) or `bearer`. A `{name}` in a path is filled from the value of that name. Then in a bloc: `use tool weather.now with latitude = 24.7, longitude = 46.7 -> w`.
 
-The safety rules: the address must be `https://` (or `http://` on localhost only); the key is never in the file, it goes in the vault and is sent only to that address; an action that isn't `GET` always asks you first, like any risky tool action (so never from Claude Desktop or the HTTP API); redirects are not followed, answers stop at 2 MB, and errors name the host, never the key. The endpoints: `GET /connectors`, `GET /connectors/gallery`, `POST /connectors/gallery/{name}`, `POST /connectors/check`, `PUT /connectors/{name}`, `PATCH /connectors/{name}` (`{"on": false}`), `DELETE /connectors/{name}`.
+The safety rules: the address must be `https://` (or `http://` on localhost only); the key is never in the file, it goes in the vault and is sent only to that address; an action that isn't `GET` always asks you first, like any risky tool action (so never from Claude Desktop or the HTTP API); redirects are not followed, answers stop at 2 MB, and errors name the host, never the key. Every call says who it is (`User-Agent: Walaa/<version> (personal desktop assistant; +http://localhost:4317)`), as Wikipedia and other open APIs ask: a nameless client gets a 403. The endpoints: `GET /connectors`, `GET /connectors/gallery`, `POST /connectors/gallery/{name}`, `POST /connectors/check`, `PUT /connectors/{name}`, `PATCH /connectors/{name}` (`{"on": false}`), `DELETE /connectors/{name}`.
 
 ### Top titles of a year: anime, K-dramas, movies
 
@@ -450,7 +465,7 @@ Every suggestion is checked before it is used. If no AI is connected, the call f
 
 ## For developers: the dashboard code
 
-The app (`frontend/`) is React + MUI: `src/main.tsx` sets the theme (`src/theme.ts`, light and dark as CSS variables) and the routes (`src/App.tsx`, under `/app`), `src/Shell.tsx` the top bar and the side menu, `src/pages/` one file per page (a page's parts in a folder of its own, like `pages/skill/`), `src/api.ts` the typed calls to the server, `src/notify.tsx` the messages at the bottom, `src/editor/` the visual editor (loaded only when opened; its stylesheet uses the theme's colors and only applies inside the editor). New pages go in `src/pages/` and in a menu group in `Shell.tsx` (the Tools page's parts are in `pages/tools/`: `parts.tsx` and the connector form `Builder.tsx`).
+The app (`frontend/`) is React + MUI: `src/main.tsx` sets the theme (`src/theme.ts`, light and dark as CSS variables) and the routes (`src/App.tsx`, under `/app`), `src/Shell.tsx` the top bar and the side menu, `src/pages/` one file per page (a page's parts in a folder of its own, like `pages/skill/`), `src/api.ts` the typed calls to the server, `src/notify.tsx` the messages at the bottom, `src/editor/` the visual editor (loaded only when opened; its stylesheet uses the theme's colors and only applies inside the editor). New pages go in `src/pages/` and in a menu group in `Shell.tsx` (the Tools page's parts are in `pages/tools/`: `parts.tsx` and the connector form `Builder.tsx`; the agent page is in `pages/agents/`: `Builder.tsx`, `Knowledge.tsx`, `TryPanel.tsx`, `TeamMap.tsx`). The knowledge search is `walaa/ai/knowledge.py`.
 
 Ask Walaa: `POST /ask {"text": …}` returns a checked proposal (`walaa/ai/assistant.py`); it never runs anything. History endpoints: `GET /runs?skill=&limit=`, `DELETE /runs/{id}`, `POST /runs/clear` (`skill`, `status`, `olderThanDays`), `GET /trash`, `POST /trash/{id}/restore`, `DELETE /trash/{id}`, `POST /trash/empty`, `GET /skills/{name}/stats` (with `lastScore`), `GET /runs/shots/{file}` (failure pictures), `PATCH /skills/{name}` with `{"skips": {"2": false}}` to skip or bring back steps, `POST /blocs/runs/clear`, `DELETE /blocs/runs/{file}`. Pages: `POST /pages` (from the extension), `GET /pages`, `DELETE /pages/{id}`; `POST /finds` with `"page": id` picks from that page. Web search settings: `PUT /settings/ai` with `localSearch`, `searchEngine` (`searxng` or `brave`), `searxngUrl`; `PUT` / `DELETE /settings/search-key` for the Brave key. Editor: `GET /blocs/{name}/graph`, `POST /blocs/graph` (text → nodes), `POST /blocs/code` (nodes → text and check), `PUT /blocs/{name}/graph` (save); each answers `lineNodes`, the node each line of the text belongs to. Saved agents: `GET /agents`, `GET` / `PUT` / `DELETE /agents/{name}` (`{"text": …}`), `POST /agents/check`, `POST /agents/write` (the form → the file's text), `GET /agents/models` (the AIs and local models an agent can use). `GET /blocs/runs/{id}` follows one run: `status`, `line` (running now), `visited`, `lines`, and `waiting` (the question it waits on, answered with `POST /approvals/{id}`). A bloc's run log now also keeps `line` and `visited`, and a bloc's question keeps its `run`. Tools: `GET /tools`, `POST /tools/{tool}/{action}`, `PUT` / `DELETE /tools/{tool}/key` (the answer says only whether a key is set).
 
@@ -493,7 +508,7 @@ The image is `walaa:0.2.0` (Python 3.11 and Playwright's Chromium, about 1.5 GB)
 python -m pytest
 ```
 
-570 tests, about 40 seconds. In `frontend/`, `npm run typecheck` checks the app's TypeScript and `npm run test` runs its Vitest tests. They never touch your own `data/` folder (skills, blocs, searches, memory and trash go to a temporary folder).
+576 tests, about 40 seconds. In `frontend/`, `npm run typecheck` checks the app's TypeScript and `npm run test` runs its Vitest tests. They never touch your own `data/` folder (skills, blocs, searches, memory and trash go to a temporary folder).
 
 ## Code style
 

@@ -178,3 +178,25 @@ def test_the_connectors_endpoints(env, api):
     assert c.delete("/connectors/shop").status_code == 200 and c.delete("/connectors/shop").status_code == 404
     trashed = next(t for t in c.get("/trash").json()["items"] if t["kind"] == "connector")
     assert c.post(f"/trash/{trashed['id']}/restore").status_code == 200 and "shop" in toolkit.TOOLS
+
+
+def test_preview_shows_the_address_as_you_type_without_calling(env, api):
+    base, seen = api
+    connectors.save({**shop(base), "auth": {"type": "query", "name": "api_key"}})
+    vault.put(connectors.key_name("shop"), "sk-secret-123")
+    p = toolkit.preview("shop", "item", {"id": "a b", "lang": "ar"})
+    assert p["url"] == f"{base}/items/a%20b?api_key=%E2%80%A2%E2%80%A2%E2%80%A2&v=2&lang=ar"
+    assert p["live"] and p["missing"] == [] and "sk-secret" not in p["url"]
+    assert toolkit.preview("shop", "item", {})["missing"] == ["id"]
+    assert not toolkit.preview("shop", "order", {"what": "tea"})["live"]  # it sends something: never as you type
+    assert seen == []  # nothing was called
+    info = next(t for t in toolkit.describe() if t["name"] == "shop")
+    assert [(a["live"], a["preview"]) for a in info["actions"]] == [(True, True), (False, True), (True, True)]
+    r = env["client"].post("/tools/browser/open/preview", json={"values": {"site": "youtube lofi beats"}})
+    assert r.json() == {"url": "https://www.youtube.com/results?search_query=lofi+beats", "live": False, "missing": []}
+    assert env["client"].post("/tools/browser/open/preview", json={"values": {"site": "yout"}}).json()["url"] is None
+    assert env["client"].post("/tools/nope/x/preview", json={"values": {}}).status_code == 404
+
+
+def test_connectors_say_who_they_are():
+    assert connectors.USER_AGENT.startswith("Walaa/") and "+http" in connectors.USER_AGENT

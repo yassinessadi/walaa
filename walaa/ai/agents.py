@@ -6,16 +6,23 @@ Each one is a small text file, data/agents/<name>.agent, in the same words as bl
     about "Finds reviews and says what people think"
     model local qwen2.5:7b
     role "Use reviews from at least two sites. Say which site said what."
-    can find, read page, use tool web.search
+    rule "Never guess a score: say you didn't find it"
+    rule "Answer in the language of the task"
+    can find, read page, use tool web.search, ask agent writer, team notes
     max steps 6
 
 - model: claude, chatgpt, gemini or local, then the model's name (left out: that AI's
   model in Settings). No model line: the AI chosen in Settings.
 - role: how it works, every time (its standing instructions); the task comes from the
   bloc that asks it: ask agent researcher "Reviews of {title}" -> answer
-- can: the same tools as an agent in a bloc, and ask agent <name>: agents can hand work
-  to other agents (3 deep at most).
-Agents never send, pay or delete without your yes: a risky tool still asks you.
+- rule: one rule it always keeps (as many rule lines as you like), shown to it as a list.
+- can: the same tools as an agent in a bloc, and how it works with the other agents:
+  - ask agent <name>: hand a task to that agent and wait for its answer (3 deep at most);
+  - team notes: leave notes for, and read the notes of, the other agents in the same run.
+- Knowledge: the notes in data/agents/<name>.knowledge/ (knowledge.py). The parts closest
+  to the task are given to it, and it can look up more.
+Agents never send, pay or delete without your yes: a risky tool still asks you, and no
+note, rule or other agent can change that.
 """
 
 import re
@@ -32,11 +39,13 @@ from walaa.blocs.lang import (
 )
 
 AGENTS = DATA / "agents"
+MAX_RULES = 20
 VERSION = 1
 LINES = [
     ("agent", r"agent\s+(.+)"),
     ("about", r"about\s+(.+)"),
     ("role", r"role\s+(.+)"),
+    ("rule", r"rule\s+(.+)"),
     ("model", r"model\s+(\S+)(?:\s+(\S+))?"),
     ("can", r"can\s+(.+)"),
     ("max steps", r"max\s+steps\s+(\d+)"),
@@ -51,7 +60,7 @@ def parse(text: str, name: str = "") -> dict:
     """Agent text -> {"title", "about", "role", "model", "tools", "max"}. Raises BlocError with the line."""
     if len(text) > 20_000:
         raise BlocError(0, "an agent can be at most 20,000 characters")
-    agent = {"name": name, "title": "", "about": "", "role": "", "model": None, "tools": [], "max": 6}
+    agent = {"name": name, "title": "", "about": "", "role": "", "rules": [], "model": None, "tools": [], "max": 6}
     seen = set()
     for n, indent, line in lines_of(text):
         if indent:
@@ -60,13 +69,17 @@ def parse(text: str, name: str = "") -> dict:
             m = re.fullmatch(pattern, line, re.IGNORECASE)
             if not m:
                 continue
-            if kind in seen and kind != "can":
+            if kind in seen and kind not in ("can", "rule"):
                 raise BlocError(n, f"the agent has two “{kind}” lines")
             seen.add(kind)
             if kind == "agent":
                 agent["title"] = text_of(value(m.group(1), n))
             elif kind in ("about", "role"):
                 agent[kind] = text_of(value(m.group(1), n))
+            elif kind == "rule":
+                if len(agent["rules"]) >= MAX_RULES:
+                    raise BlocError(n, f"an agent can have at most {MAX_RULES} rules")
+                agent["rules"].append(text_of(value(m.group(1), n)))
             elif kind == "model":
                 agent["model"] = agent_model(m.group(1), m.group(2), n)
             elif kind == "max steps":
@@ -76,7 +89,7 @@ def parse(text: str, name: str = "") -> dict:
             break
         else:
             raise BlocError(
-                n, f"I don't understand “{line[:60]}”: an agent has agent, about, role, model, can and max steps lines"
+                n, f"I don't understand “{line[:60]}”: an agent has agent, about, role, rule, model, can and max steps lines"
             )
     if not agent["title"]:
         raise BlocError(1, 'an agent starts with its name, like: agent "Researcher"')
@@ -93,7 +106,7 @@ def check(text: str, name: str = "") -> dict:
         a = parse(text, name)
     except BlocError as err:
         return {"ok": False, "errors": [{"line": err.line, "message": err.message}]}
-    return {"ok": True, "errors": [], **{k: a[k] for k in ("title", "about", "role", "model", "tools", "max")}}
+    return {"ok": True, "errors": [], **{k: a[k] for k in ("title", "about", "role", "rules", "model", "tools", "max")}}
 
 
 def write(a: dict) -> str:
@@ -112,6 +125,9 @@ def write(a: dict) -> str:
         )
     if str(a.get("role") or "").strip():
         lines.append(f"role {q(a['role'])}")
+    for rule in a.get("rules") or []:
+        if str(rule).strip():
+            lines.append(f"rule {q(rule)}")
     tools = [" ".join(str(t).lower().split()) for t in a.get("tools") or [] if str(t).strip()]
     if tools:
         lines.append("can " + ", ".join(dict.fromkeys(tools)))
@@ -164,6 +180,9 @@ def delete(name: str) -> bool:
     p = path_of(name)
     if p.is_file():
         to_trash(p, "agent", name)
+        notes = AGENTS / f"{name}.knowledge"
+        if notes.is_dir():
+            to_trash(notes, "notes", f"{name}'s notes")
         return True
     return False
 
@@ -172,6 +191,8 @@ def list_agents() -> list:
     AGENTS.mkdir(parents=True, exist_ok=True)
     out = []
     for f in sorted(AGENTS.glob("*.agent")):
+        from walaa.ai import knowledge
+
         info = check(f.read_text(encoding="utf-8"), f.stem)
-        out.append({"name": f.stem, **info})
+        out.append({"name": f.stem, **info, "notes": len(knowledge.list_notes(f.stem))})
     return out

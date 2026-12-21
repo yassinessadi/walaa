@@ -14,7 +14,7 @@ interface Props {
   start?: string | null; // open this agent first (null: a new one)
 }
 
-const EMPTY: AgentForm = { title: "", about: "", role: "", model: null, tools: ["find", "read page"], max: null };
+const EMPTY: AgentForm = { title: "", about: "", role: "", rules: [], model: null, tools: ["find", "read page"], max: null };
 
 /** Saved agents: each has a job, its own model and the tools it may use. Blocs ask them; they ask each other. */
 export default function AgentsDialog(props: Props) {
@@ -46,6 +46,7 @@ export default function AgentsDialog(props: Props) {
           title: a.check.title ?? agent,
           about: a.check.about ?? "",
           role: a.check.role ?? "",
+          rules: a.check.rules ?? [],
           model: a.check.model ?? null,
           tools: a.check.tools ?? [],
           max: a.check.max ?? null,

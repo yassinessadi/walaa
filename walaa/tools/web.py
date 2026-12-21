@@ -30,6 +30,13 @@ def web_read(values: dict) -> str:
         raise ToolError(f"couldn't read that page: {err}") from err
 
 
+def where_to(values: dict) -> str | None:
+    """The address browser.open would open, without opening it."""
+    from walaa.tools import opener
+
+    return opener.resolve(str(values.get("site") or ""))
+
+
 def browser_open(values: dict) -> str:
     from walaa.tools import opener
 
@@ -48,9 +55,19 @@ register(
             {"query": "what to look for"},
             web_search,
             ("query",),
+            live=True,
         )
     )
-    .add(Action("read", "read one public page: its title, address and text", {"url": "the https:// address"}, web_read, ("url",)))
+    .add(
+        Action(
+            "read",
+            "read one public page: its title, address and text",
+            {"url": "the https:// address"},
+            web_read,
+            ("url",),
+            preview=lambda v: v.get("url") if str(v.get("url", "")).startswith(("http://", "https://")) else None,
+        )
+    )
 )
 register(
     Tool("browser", "Browser", "Open a site in your browser on this computer.", lambda: (True, "")).add(
@@ -60,6 +77,7 @@ register(
             {"site": "youtube lofi, maps café Rabat, https://…"},
             browser_open,
             ("site",),
+            preview=where_to,
         )
     )
 )

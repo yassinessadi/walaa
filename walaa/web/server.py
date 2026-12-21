@@ -20,6 +20,7 @@ import time
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Annotated
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -580,6 +581,17 @@ def delete_connector(name: str):
 
 class UseTool(BaseModel):
     values: dict = {}
+
+
+@app.post("/tools/{tool}/{action}/preview")
+def preview_tool(tool: str, action: str, body: UseTool):
+    """What an action would do with these values (the address it would use), without doing it."""
+    from walaa.tools import registry as toolkit
+
+    try:
+        return toolkit.preview(tool, action, body.values)
+    except toolkit.ToolError as err:
+        raise HTTPException(404, str(err)) from None
 
 
 @app.post("/tools/{tool}/{action}")
@@ -1639,6 +1651,7 @@ class AgentForm(BaseModel):
     title: str = Field(min_length=1, max_length=80)
     about: str = Field("", max_length=300)
     role: str = Field("", max_length=4000)
+    rules: list[Annotated[str, Field(max_length=300)]] = Field([], max_length=20)
     model: list[str] | None = Field(None, max_length=2)
     tools: list[str] = Field(max_length=60)
     max: int | None = Field(None, ge=1, le=10)
@@ -1687,6 +1700,97 @@ def write_agent(body: AgentForm):
 
     text = agents.write(body.model_dump())
     return {"text": text, "check": agents.check(text)}
+
+
+class NoteText(BaseModel):
+    text: str = Field(max_length=512_000)
+
+
+class NoteQuestion(BaseModel):
+    question: str = Field("", max_length=500)
+    count: int = Field(4, ge=1, le=10)
+
+
+class AgentTask(BaseModel):
+    task: str = Field(min_length=1, max_length=4000)
+
+
+def notes_call(fn, *args):
+    from walaa.ai.knowledge import KnowledgeError
+    from walaa.blocs.lang import BlocError
+
+    try:
+        return fn(*args)
+    except KnowledgeError as err:
+        raise HTTPException(400, str(err)) from None
+    except BlocError as err:
+        raise agent_error(err) from None
+
+
+@app.get("/agents/{name}/notes")
+def agent_notes(name: str):
+    """The agent's knowledge: the notes it looks things up in."""
+    from walaa.ai import knowledge
+
+    return notes_call(knowledge.list_notes, name)
+
+
+@app.post("/agents/{name}/notes/search")
+def search_agent_notes(name: str, body: NoteQuestion):
+    """What the agent would find in its notes for a question (the Agents page asks as you type)."""
+    from walaa.ai import knowledge
+
+    return notes_call(knowledge.search, name, body.question, body.count)
+
+
+@app.get("/agents/{name}/notes/{file}")
+def agent_note(name: str, file: str):
+    from walaa.ai import knowledge
+
+    return {"file": file, "text": notes_call(knowledge.read_note, name, file)}
+
+
+@app.put("/agents/{name}/notes/{file}")
+def save_agent_note(name: str, file: str, body: NoteText):
+    from walaa.ai import agents, knowledge
+
+    if agents.load_text(name) is None:
+        raise HTTPException(404, f'Save the agent "{name}" first')
+    return notes_call(knowledge.save_note, name, file, body.text)
+
+
+@app.delete("/agents/{name}/notes/{file}")
+def delete_agent_note(name: str, file: str):
+    from walaa.ai import knowledge
+
+    if not notes_call(knowledge.delete_note, name, file):
+        raise HTTPException(404, f"No note called {file}")
+    return {"deleted": file}
+
+
+@app.post("/agents/{name}/run")
+def try_agent(name: str, body: AgentTask):
+    """Give a saved agent a task now: it runs like a small bloc (follow it with GET /blocs/runs/{id};
+    its risky steps still wait for you in Needs you)."""
+    from walaa.ai import agents
+    from walaa.blocs import lang as bloc
+
+    text = agents.load_text(name)
+    if text is None:
+        raise HTTPException(404, f'No agent called "{name}"')
+    info = agents.check(text, name)
+    if not info["ok"]:
+        e = info["errors"][0]
+        raise HTTPException(400, f"Fix line {e['line']} of the agent first: {e['message']}")
+    program = f'bloc "Try {info["title"]}"\ninput task = ""\nask agent {name} "{{task}}" -> answer\ntell me "{{answer}}"\n'
+    run_id = secrets.token_hex(4)
+    threading.Thread(
+        target=bloc.execute,
+        args=(f"agent-{name}", {"task": body.task}, "dashboard"),
+        kwargs={"text": program, "run_id": run_id},
+        daemon=True,
+    ).start()
+    return {"started": True, "id": run_id}
 
 
 @app.get("/agents/{name}")

@@ -49,6 +49,7 @@ def test_an_agent_file_reads_like_a_bloc():
         "title": "Researcher",
         "about": "Finds reviews and says what people think",
         "role": "Use reviews from at least two sites.",
+        "rules": [],
         "model": ["local", "qwen2.5:7b"],
         "tools": ["find", "read page", "ask agent critic"],
         "max": 4,

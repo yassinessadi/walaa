@@ -34,6 +34,7 @@ export default function App() {
         <Route path="history" element={<History />} />
         <Route path="history/:skill" element={<History />} />
         <Route path="agents" element={<Agents />} />
+        <Route path="agents/:name" element={<Agents />} />
         <Route path="automations" element={<Automations />} />
         <Route path="tools" element={<Tools />} />
         <Route path="tools/:view" element={<Tools />} />

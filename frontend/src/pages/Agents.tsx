@@ -1,64 +1,57 @@
+import AccountTreeOutlined from "@mui/icons-material/AccountTreeOutlined";
 import AddRounded from "@mui/icons-material/AddRounded";
 import BuildOutlined from "@mui/icons-material/BuildOutlined";
+import DescriptionOutlined from "@mui/icons-material/DescriptionOutlined";
+import GavelOutlined from "@mui/icons-material/GavelOutlined";
+import GridViewOutlined from "@mui/icons-material/GridViewOutlined";
 import MemoryOutlined from "@mui/icons-material/MemoryOutlined";
 import PlayArrowRounded from "@mui/icons-material/PlayArrowRounded";
 import SmartToyOutlined from "@mui/icons-material/SmartToyOutlined";
-import { Alert, Box, Button, Card, CardActionArea, Chip, CircularProgress, Paper, Stack, Typography } from "@mui/material";
-import { useCallback, useEffect, useState } from "react";
-import { useNavigate } from "react-router";
-import { api, type BlocInfo, type Models, type SavedAgent, type Tool } from "../api";
-import AgentsDialog from "../editor/AgentsDialog";
-import "../editor/styles.css";
+import {
+  Alert,
+  Box,
+  Button,
+  Card,
+  CardActionArea,
+  Chip,
+  CircularProgress,
+  Paper,
+  Stack,
+  ToggleButton,
+  ToggleButtonGroup,
+  Typography,
+} from "@mui/material";
+import { lazy, Suspense, useEffect, useState } from "react";
+import { useNavigate, useParams } from "react-router";
+import { api, type SavedAgent } from "../api";
 import { messageOf } from "../notify";
-import { hueOf } from "./tools/parts";
+import Builder, { blocFor } from "./agents/Builder";
+import { AgentAvatar } from "./agents/parts";
 
-/** A bloc that asks one agent, to start from in the editor. */
-const blocFor = (a: SavedAgent) => `bloc "Ask ${a.title || a.name}"
-about "Gives ${a.title || a.name} a task and tells me the answer"
-input task = "…"
+const TeamMap = lazy(() => import("./agents/TeamMap"));
 
-ask agent ${a.name} "{task}" -> answer
-tell me "{answer}"
-`;
-
-/** Saved agents: helpers with a job, their own model and the tools they may use. Blocs (and other agents) ask them. */
+/** Agents: helpers with a role, rules, their own notes, their own model, the tools they may use and a team. */
 export default function Agents() {
+  const { name } = useParams();
+  if (name) return <Builder key={name} name={name === "new" ? null : name} />;
+  return <AgentList />;
+}
+
+function AgentList() {
   const navigate = useNavigate();
   const [agents, setAgents] = useState<SavedAgent[] | null>(null);
-  const [tools, setTools] = useState<Tool[]>([]);
-  const [skills, setSkills] = useState<string[]>([]);
-  const [blocs, setBlocs] = useState<BlocInfo[]>([]);
-  const [models, setModels] = useState<Models | null>(null);
-  const [open, setOpen] = useState<string | null | undefined>(undefined); // undefined: closed, null: a new one
+  const [view, setView] = useState<"cards" | "map">("cards");
   const [error, setError] = useState("");
 
-  const load = useCallback(() => {
+  useEffect(() => {
     api
       .agents()
       .then(setAgents)
       .catch((err) => setError(messageOf(err)));
   }, []);
-  useEffect(() => {
-    load();
-    api
-      .tools()
-      .then((t) => setTools(t.tools))
-      .catch(() => {});
-    api
-      .skillList()
-      .then((s) => setSkills(s.map((x) => x.name)))
-      .catch(() => {});
-    api
-      .blocs()
-      .then((b) => setBlocs(Array.isArray(b) ? b : b.blocs))
-      .catch(() => {});
-    api
-      .models()
-      .then(setModels)
-      .catch(() => {});
-  }, [load]);
 
   if (error) return <Alert severity="error">{error}</Alert>;
+  const links = (agents ?? []).reduce((n, a) => n + (a.tools ?? []).filter((t) => t.startsWith("ask agent ")).length, 0);
   return (
     <Stack spacing={3} sx={{ maxWidth: 1280 }}>
       <Paper
@@ -73,23 +66,62 @@ export default function Agents() {
             <Typography variant="h4" sx={{ fontWeight: 700 }}>
               Agents
             </Typography>
-            <Typography color="text.secondary" sx={{ mt: 0.5, maxWidth: 760 }}>
-              Helpers you make once and use everywhere: each has a job, its own model (a cloud AI or one on this computer) and the
-              tools it may use. Blocs ask them, and they can ask each other. They never send, pay or delete: those steps ask you.
+            <Typography color="text.secondary" sx={{ mt: 0.5, maxWidth: 780 }}>
+              Helpers you make once and use everywhere. Each has a role and rules, notes it looks things up in, its own model, the
+              tools and skills it may use, and a team it works with. They never send, pay or delete: those steps ask you.
             </Typography>
+            {!!agents?.length && (
+              <Stack direction="row" spacing={1} sx={{ mt: 1.5 }}>
+                <Chip size="small" label={`${agents.length} agent${agents.length > 1 ? "s" : ""}`} />
+                {links > 0 && <Chip size="small" variant="outlined" label={`${links} team link${links > 1 ? "s" : ""}`} />}
+              </Stack>
+            )}
           </Box>
-          <Button variant="contained" disableElevation startIcon={<AddRounded />} onClick={() => setOpen(null)}>
-            New agent
-          </Button>
+          <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+            {!!agents?.length && (
+              <ToggleButtonGroup size="small" exclusive value={view} onChange={(_, v) => v && setView(v)}>
+                <ToggleButton value="cards" aria-label="Cards">
+                  <GridViewOutlined fontSize="small" />
+                </ToggleButton>
+                <ToggleButton value="map" aria-label="Team map">
+                  <AccountTreeOutlined fontSize="small" />
+                </ToggleButton>
+              </ToggleButtonGroup>
+            )}
+            <Button variant="contained" disableElevation startIcon={<AddRounded />} onClick={() => navigate("/agents/new")}>
+              New agent
+            </Button>
+          </Stack>
         </Stack>
       </Paper>
 
       {!agents ? (
         <CircularProgress />
-      ) : agents.length ? (
+      ) : !agents.length ? (
+        <Paper variant="outlined" sx={{ p: 5, textAlign: "center", borderStyle: "dashed" }}>
+          <SmartToyOutlined sx={{ fontSize: 44, color: "text.disabled" }} />
+          <Typography sx={{ fontWeight: 600, mt: 1 }}>No agent yet</Typography>
+          <Typography color="text.secondary" sx={{ mb: 2 }}>
+            Make a researcher that finds and reads pages, a checker that looks for mistakes, a shop helper that knows your prices…
+          </Typography>
+          <Button variant="contained" startIcon={<AddRounded />} onClick={() => navigate("/agents/new")}>
+            Make your first agent
+          </Button>
+        </Paper>
+      ) : view === "map" ? (
+        <Paper variant="outlined">
+          <Suspense fallback={<CircularProgress sx={{ m: 3 }} />}>
+            <TeamMap agents={agents} />
+          </Suspense>
+          <Typography variant="caption" color="text.secondary" sx={{ display: "block", p: 1.5 }}>
+            An arrow goes from the agent that asks to the one it asks. Click an agent to open it.
+          </Typography>
+        </Paper>
+      ) : (
         <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr", xl: "1fr 1fr 1fr" } }}>
           {agents.map((a) => {
-            const c = hueOf(a.name);
+            const team = (a.tools ?? []).filter((t) => t.startsWith("ask agent ")).map((t) => t.slice(10));
+            const tools = (a.tools ?? []).filter((t) => !t.startsWith("ask agent ") && t !== "team notes");
             return (
               <Card
                 key={a.name}
@@ -97,7 +129,7 @@ export default function Agents() {
                 sx={{ display: "flex", flexDirection: "column", "&:hover": { borderColor: "primary.main" } }}
               >
                 <CardActionArea
-                  onClick={() => setOpen(a.name)}
+                  onClick={() => navigate(`/agents/${a.name}`)}
                   sx={{
                     p: 2,
                     flex: 1,
@@ -108,21 +140,9 @@ export default function Agents() {
                   }}
                 >
                   <Stack direction="row" spacing={1.5} sx={{ alignItems: "center", mb: 1 }}>
-                    <Box
-                      sx={{
-                        width: 44,
-                        height: 44,
-                        borderRadius: "50%",
-                        display: "grid",
-                        placeItems: "center",
-                        color: c,
-                        bgcolor: `color-mix(in srgb, ${c} 14%, transparent)`,
-                      }}
-                    >
-                      <SmartToyOutlined />
-                    </Box>
+                    <AgentAvatar name={a.name} />
                     <Box sx={{ minWidth: 0 }}>
-                      <Typography sx={{ fontWeight: 700 }} noWrap>
+                      <Typography sx={{ fontWeight: 700 }} noWrap dir="auto">
                         {a.title || a.name}
                       </Typography>
                       <Typography variant="caption" color="text.secondary" sx={{ fontFamily: "'JetBrains Mono', monospace" }}>
@@ -135,21 +155,37 @@ export default function Agents() {
                       Line {a.errors[0]?.line}: {a.errors[0]?.message}
                     </Alert>
                   )}
-                  <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }}>
+                  <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }} dir="auto">
                     {a.about || a.role || "No job written yet."}
                   </Typography>
                   <Stack direction="row" spacing={0.75} sx={{ mt: 1.5, flexWrap: "wrap", rowGap: 0.75 }}>
                     <Chip
                       size="small"
                       icon={<MemoryOutlined />}
-                      label={a.model ? `${a.model[0]} · ${a.model[1]}` : "the AI in Settings"}
+                      label={a.model ? `${a.model[0]}${a.model[1] ? ` · ${a.model[1]}` : ""}` : "the AI in Settings"}
                       variant="outlined"
                     />
-                    {(a.tools ?? []).slice(0, 4).map((t) => (
-                      <Chip key={t} size="small" icon={<BuildOutlined />} label={t} variant="outlined" />
-                    ))}
-                    {(a.tools?.length ?? 0) > 4 && <Chip size="small" label={`+${(a.tools?.length ?? 0) - 4}`} />}
+                    {!!a.rules?.length && (
+                      <Chip size="small" icon={<GavelOutlined />} label={`${a.rules.length} rules`} variant="outlined" />
+                    )}
+                    {!!a.notes && (
+                      <Chip size="small" icon={<DescriptionOutlined />} label={`${a.notes} notes`} variant="outlined" />
+                    )}
+                    <Chip size="small" icon={<BuildOutlined />} label={`${tools.length} tools`} variant="outlined" />
                   </Stack>
+                  {team.length > 0 && (
+                    <Stack direction="row" spacing={0.75} sx={{ mt: 1, alignItems: "center" }}>
+                      <Typography variant="caption" color="text.secondary">
+                        Asks
+                      </Typography>
+                      {team.map((t) => (
+                        <AgentAvatar key={t} name={t} size={22} />
+                      ))}
+                      <Typography variant="caption" color="text.secondary" noWrap>
+                        {team.join(", ")}
+                      </Typography>
+                    </Stack>
+                  )}
                 </CardActionArea>
                 <Box sx={{ px: 2, pb: 1.5 }}>
                   <Button
@@ -165,36 +201,6 @@ export default function Agents() {
             );
           })}
         </Box>
-      ) : (
-        <Paper variant="outlined" sx={{ p: 5, textAlign: "center", borderStyle: "dashed" }}>
-          <SmartToyOutlined sx={{ fontSize: 44, color: "text.disabled" }} />
-          <Typography sx={{ fontWeight: 600, mt: 1 }}>No agent yet</Typography>
-          <Typography color="text.secondary" sx={{ mb: 2 }}>
-            Make a researcher that finds and reads pages, a writer that summarizes, a price checker…
-          </Typography>
-          <Button variant="contained" startIcon={<AddRounded />} onClick={() => setOpen(null)}>
-            Make your first agent
-          </Button>
-        </Paper>
-      )}
-
-      {open !== undefined && (
-        <div className="editor" style={{ display: "contents" }}>
-          <AgentsDialog
-            agents={agents ?? []}
-            tools={tools}
-            skills={skills}
-            blocs={blocs}
-            models={models}
-            start={open}
-            onClose={() => setOpen(undefined)}
-            onChanged={load}
-            onUse={(name) => {
-              const a = (agents ?? []).find((x) => x.name === name);
-              if (a) navigate("/editor", { state: { draft: blocFor(a) } });
-            }}
-          />
-        </div>
       )}
     </Stack>
   );

@@ -36,9 +36,9 @@ Safety, the same rules as every tool:
 import json
 import re
 from pathlib import Path
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, urlencode, urlsplit
 
-from walaa import DATA, ROOT
+from walaa import DATA, ROOT, __version__
 from walaa.tools.registry import TOOLS, Action, Tool, ToolError, register
 
 CONNECTORS = DATA / "connectors"
@@ -53,6 +53,9 @@ AUTH_TYPES = ("none", "header", "query", "bearer")
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "[::1]", "::1")
 MAX_ANSWER = 2_000_000  # bytes read from an answer
 TIMEOUT = 20
+# Wikimedia and other open APIs ask every client to say what it is and where it comes from:
+# a generic name gets a 403. This says it truthfully: Walaa, a personal assistant on this computer.
+USER_AGENT = f"Walaa/{__version__} (personal desktop assistant; +http://localhost:4317)"
 
 MINE: set[str] = set()  # the tools in TOOLS that are connectors
 
@@ -175,29 +178,23 @@ def key_name(name: str) -> str:
     return f"connector:{name}"
 
 
-def call_api(spec: dict, action: dict, values: dict):
-    import httpx
-
-    from walaa.core import vault
-
+def request_of(spec: dict, action: dict, values: dict, secret: str | None) -> dict:
+    """The request an action makes: method, url, query, body, headers, and "shown", the
+    address as you may see it (a key in the address is shown as •••, never its value)."""
     values = {k: v for k, v in values.items() if v not in (None, "")}
     path = action["path"]
     for p in re.findall(r"\{([^}]*)\}", path):
         path = path.replace("{" + p + "}", quote(str(values.pop(p, "")), safe=""))
     data = {**action.get("fixed", {}), **values}
-    headers = {"Accept": "application/json", "User-Agent": "Walaa"}
+    headers = {"Accept": "application/json", "User-Agent": USER_AGENT}
     query: dict = {}
     auth = spec["auth"]
-    if auth["type"] != "none":
-        secret = vault.get(key_name(spec["name"]))
-        if not secret:
-            raise ToolError(f"{spec['title']} needs its {auth.get('label', 'key')}: paste it in Tools")
-        if auth["type"] == "header":
-            headers[auth["name"]] = secret
-        elif auth["type"] == "bearer":
-            headers["Authorization"] = f"Bearer {secret}"
-        else:
-            query[auth["name"]] = secret
+    if auth["type"] == "header":
+        headers[auth["name"]] = secret or ""
+    elif auth["type"] == "bearer":
+        headers["Authorization"] = f"Bearer {secret or ''}"
+    elif auth["type"] == "query":
+        query[auth["name"]] = secret or ""
     method = action["method"]
     if method in ("GET", "DELETE"):
         query.update({k: str(v) for k, v in data.items()})
@@ -205,6 +202,24 @@ def call_api(spec: dict, action: dict, values: dict):
     else:
         body = data
     url = spec["base"] + path
+    shown_query = {k: ("•••" if auth["type"] == "query" and k == auth["name"] else v) for k, v in query.items()}
+    shown = url + ("?" + urlencode(shown_query) if shown_query else "")
+    return {"method": method, "url": url, "query": query, "body": body, "headers": headers, "shown": shown}
+
+
+def call_api(spec: dict, action: dict, values: dict):
+    import httpx
+
+    from walaa.core import vault
+
+    auth = spec["auth"]
+    secret = None
+    if auth["type"] != "none":
+        secret = vault.get(key_name(spec["name"]))
+        if not secret:
+            raise ToolError(f"{spec['title']} needs its {auth.get('label', 'key')}: paste it in Tools")
+    req = request_of(spec, action, values, secret)
+    method, url, query, body, headers = req["method"], req["url"], req["query"], req["body"], req["headers"]
     try:
         with httpx.Client(timeout=TIMEOUT, follow_redirects=False) as client:
             with client.stream(method, url, params=query or None, json=body, headers=headers) as r:
@@ -261,6 +276,8 @@ def to_tool(spec: dict) -> Tool:
                 lambda values, a=a: call_api(spec, a, values),
                 tuple(a["required"]),
                 a["risky"],
+                preview=lambda values, a=a: request_of(spec, a, values, None)["shown"],
+                live=a["method"] == "GET" and not a["risky"],
             )
         )
     return tool

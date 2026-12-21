@@ -1,13 +1,28 @@
 import ApiOutlined from "@mui/icons-material/ApiOutlined";
 import ContentCopyOutlined from "@mui/icons-material/ContentCopyOutlined";
+import LinkOutlined from "@mui/icons-material/LinkOutlined";
 import LanguageOutlined from "@mui/icons-material/LanguageOutlined";
 import MovieOutlined from "@mui/icons-material/MovieOutlined";
 import OpenInBrowserOutlined from "@mui/icons-material/OpenInBrowserOutlined";
 import PlayArrowRounded from "@mui/icons-material/PlayArrowRounded";
 import TableChartOutlined from "@mui/icons-material/TableChartOutlined";
 import YouTube from "@mui/icons-material/YouTube";
-import { Alert, Box, Button, Chip, CircularProgress, IconButton, Stack, TextField, Tooltip, Typography } from "@mui/material";
-import { useState, type ComponentType } from "react";
+import {
+  Alert,
+  Box,
+  Button,
+  Chip,
+  CircularProgress,
+  FormControlLabel,
+  IconButton,
+  Link,
+  Stack,
+  Switch,
+  TextField,
+  Tooltip,
+  Typography,
+} from "@mui/material";
+import { useCallback, useEffect, useRef, useState, type ComponentType } from "react";
 import { api, type ToolAction } from "../../api";
 import { messageOf, useNotify } from "../../notify";
 
@@ -85,59 +100,138 @@ export function CopyLine({ text }: { text: string }) {
   );
 }
 
-/** Try one action with values you type, and see what it gives back. Risky actions only run from a bloc. */
+/** The bloc line for these values: use tool youtube.search with query = "lofi" -> result */
+export function lineOf(tool: string, action: ToolAction, values: Record<string, string>): string {
+  const filled = Object.entries(values).filter(([, v]) => v.trim());
+  const shown = filled.length
+    ? filled
+    : (action.required.length ? action.required : Object.keys(action.params).slice(0, 1)).map((n) => [n, "…"]);
+  const args = shown.map(([n, v]) => `${n} = "${v.replace(/"/g, "'")}"`).join(", ");
+  return `use tool ${tool}.${action.name}${args ? ` with ${args}` : ""} -> result`;
+}
+
+/** Wait until the person stops typing for `ms`. */
+function useSettled<T>(value: T, ms: number): T {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const id = setTimeout(() => setSettled(value), ms);
+    return () => clearTimeout(id);
+  }, [value, ms]);
+  return settled;
+}
+
+/** Try one action as you type: the bloc line and the address it would use change with every
+ *  letter, and an action that only reads (a search, a GET) shows its answer by itself.
+ *  An action that opens something waits for the button; a risky one only runs from a bloc. */
 export function TryAction({ tool, action }: { tool: string; action: ToolAction }) {
   const [values, setValues] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [out, setOut] = useState<{ ok: boolean; text: string } | null>(null);
-  if (action.risky)
-    return (
-      <Alert severity="warning" variant="outlined" sx={{ py: 0 }}>
-        This one sends, changes or deletes something, so it asks you first every time. Use it in a bloc: Walaa asks before it
-        runs.
-      </Alert>
-    );
+  const [url, setUrl] = useState<string | null>(null);
+  const [auto, setAuto] = useState(Boolean(action.live));
+  const asked = useRef(0);
   const names = Object.keys(action.params);
-  const run = async () => {
-    setBusy(true);
-    try {
-      const r = await api.tryTool(tool, action.name, Object.fromEntries(Object.entries(values).filter(([, v]) => v.trim())));
-      setOut({ ok: true, text: typeof r.result === "string" ? r.result : JSON.stringify(r.result, null, 2) });
-    } catch (err) {
-      setOut({ ok: false, text: messageOf(err) });
-    } finally {
-      setBusy(false);
-    }
-  };
+  const filled = Object.fromEntries(Object.entries(values).filter(([, v]) => v.trim()));
+  const ready = action.required.every((n) => filled[n]);
+  const settled = useSettled(JSON.stringify(filled), 250);
+  const slow = useSettled(JSON.stringify(filled), 700);
+
+  const run = useCallback(
+    async (input: Record<string, string>) => {
+      const mine = ++asked.current;
+      setBusy(true);
+      try {
+        const r = await api.tryTool(tool, action.name, input);
+        if (mine === asked.current)
+          setOut({ ok: true, text: typeof r.result === "string" ? r.result : JSON.stringify(r.result, null, 2) });
+      } catch (err) {
+        if (mine === asked.current) setOut({ ok: false, text: messageOf(err) });
+      } finally {
+        if (mine === asked.current) setBusy(false);
+      }
+    },
+    [tool, action.name],
+  );
+
+  // the address, as you type
+  useEffect(() => {
+    if (!action.preview) return;
+    let gone = false;
+    api
+      .previewTool(tool, action.name, JSON.parse(settled))
+      .then((p) => !gone && setUrl(p.missing.length ? null : p.url))
+      .catch(() => !gone && setUrl(null));
+    return () => {
+      gone = true;
+    };
+  }, [settled, tool, action.name, action.preview]);
+
+  // the answer, as you type (read-only actions only)
+  useEffect(() => {
+    if (!auto || action.risky || !action.live) return;
+    const input = JSON.parse(slow) as Record<string, string>;
+    if (!action.required.every((n) => input[n])) return;
+    void run(input);
+  }, [slow, auto, action.live, action.risky, action.required, run]);
+
   return (
     <Stack spacing={1.25}>
+      <CopyLine text={lineOf(tool, action, values)} />
       {names.length > 0 && (
-        <Box sx={{ display: "grid", gap: 1, gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" } }}>
+        <Box sx={{ display: "grid", gap: 1, gridTemplateColumns: { xs: "1fr", sm: names.length > 1 ? "1fr 1fr" : "1fr" } }}>
           {names.map((n) => (
             <TextField
               key={n}
               size="small"
               label={`${n}${action.required.includes(n) ? " *" : ""}`}
               placeholder={action.params[n]}
+              helperText={action.params[n] || undefined}
               value={values[n] ?? ""}
-              onChange={(e) => setValues({ ...values, [n]: e.target.value })}
-              onKeyDown={(e) => e.key === "Enter" && run()}
+              onChange={(e) => setValues((v) => ({ ...v, [n]: e.target.value }))}
+              onKeyDown={(e) => e.key === "Enter" && !action.risky && ready && run(filled)}
               slotProps={{ htmlInput: { dir: "auto" } }}
             />
           ))}
         </Box>
       )}
-      <Box>
-        <Button
-          size="small"
-          variant="outlined"
-          startIcon={busy ? <CircularProgress size={14} /> : <PlayArrowRounded />}
-          onClick={run}
-          disabled={busy}
-        >
-          Try it
-        </Button>
-      </Box>
+      {action.preview && (
+        <Stack direction="row" spacing={1} sx={{ alignItems: "center", minWidth: 0 }}>
+          <LinkOutlined sx={{ fontSize: 18, color: "text.secondary" }} />
+          {url ? (
+            <Link href={url} target="_blank" rel="noopener noreferrer" variant="body2" noWrap dir="ltr" sx={{ minWidth: 0 }}>
+              {url}
+            </Link>
+          ) : (
+            <Typography variant="body2" color="text.secondary">
+              {Object.keys(filled).length ? "Not an address yet: keep typing" : "The address shows here as you type"}
+            </Typography>
+          )}
+        </Stack>
+      )}
+      {action.risky ? (
+        <Alert severity="warning" variant="outlined" sx={{ py: 0 }}>
+          This one sends, changes or deletes something, so it asks you first every time. Use it in a bloc: Walaa asks before it
+          runs.
+        </Alert>
+      ) : (
+        <Stack direction="row" spacing={1.5} sx={{ alignItems: "center", flexWrap: "wrap" }}>
+          <Button
+            size="small"
+            variant={action.live && auto ? "text" : "outlined"}
+            startIcon={busy ? <CircularProgress size={14} /> : <PlayArrowRounded />}
+            onClick={() => run(filled)}
+            disabled={busy || !ready}
+          >
+            {tool === "browser" ? "Open it" : "Try it"}
+          </Button>
+          {action.live && (
+            <FormControlLabel
+              control={<Switch size="small" checked={auto} onChange={(e) => setAuto(e.target.checked)} />}
+              label={<Typography variant="body2">Show results as I type</Typography>}
+            />
+          )}
+        </Stack>
+      )}
       {out && (
         <Box
           component="pre"
@@ -145,7 +239,7 @@ export function TryAction({ tool, action }: { tool: string; action: ToolAction }
           sx={{
             m: 0,
             p: 1.25,
-            maxHeight: 260,
+            maxHeight: 300,
             overflow: "auto",
             borderRadius: 1.5,
             fontSize: 12,
@@ -153,6 +247,8 @@ export function TryAction({ tool, action }: { tool: string; action: ToolAction }
             bgcolor: out.ok ? "action.hover" : "error.main",
             color: out.ok ? "text.primary" : "error.contrastText",
             whiteSpace: "pre-wrap",
+            opacity: busy ? 0.6 : 1,
+            transition: "opacity .15s",
           }}
         >
           {out.text.length > 6000 ? `${out.text.slice(0, 6000)}\n…` : out.text}

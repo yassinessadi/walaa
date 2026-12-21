@@ -287,19 +287,24 @@ function Details(props: { t: Tool; spec?: Connector; onClose: () => void; onChan
                     </CardActionArea>
                     {on && (
                       <Stack spacing={1.5} sx={{ p: 1.5, pt: 0 }}>
-                        <CopyLine text={a.example} />
-                        {Object.keys(a.params).length > 0 && (
-                          <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
-                            {Object.entries(a.params).map(([k, v]) => (
-                              <Typography component="li" variant="body2" key={k}>
-                                <b>{k}</b>
-                                {a.required.includes(k) ? " (needed)" : ""}
-                                {v ? `: ${v}` : ""}
-                              </Typography>
-                            ))}
-                          </Box>
+                        {t.ready ? (
+                          <TryAction tool={t.name} action={a} />
+                        ) : (
+                          <>
+                            <CopyLine text={a.example} />
+                            {Object.keys(a.params).length > 0 && (
+                              <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
+                                {Object.entries(a.params).map(([k, v]) => (
+                                  <Typography component="li" variant="body2" key={k}>
+                                    <b>{k}</b>
+                                    {a.required.includes(k) ? " (needed)" : ""}
+                                    {v ? `: ${v}` : ""}
+                                  </Typography>
+                                ))}
+                              </Box>
+                            )}
+                          </>
                         )}
-                        {t.ready && <TryAction tool={t.name} action={a} />}
                       </Stack>
                     )}
                   </Paper>

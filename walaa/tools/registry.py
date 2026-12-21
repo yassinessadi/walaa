@@ -28,6 +28,9 @@ class Action:
     required: tuple = ()
     risky: bool = False  # sends, pays, deletes, publishes…: needs your yes every time
     any_values: str = ""  # when other values are welcome too, what they become ("columns")
+    # The address it would use for these values, worked out without calling anything (shown as you type).
+    preview: Callable[[dict], str | None] | None = None
+    live: bool = False  # only reads and is quick: the Tools page may run it as you type
 
 
 @dataclass
@@ -80,6 +83,19 @@ def call(tool: str, action: str, values: dict, approve: Callable[[str], bool] | 
     return a.run(values)
 
 
+def preview(tool: str, action: str, values: dict) -> dict:
+    """What an action would do with these values, without doing it: {"url", "live", "missing"}."""
+    a = get(tool, action)
+    values = {str(k): v for k, v in (values or {}).items() if v not in (None, "")}
+    url = None
+    if a.preview:
+        try:
+            url = a.preview(values)
+        except (ToolError, ValueError, KeyError):
+            url = None
+    return {"url": url, "live": a.live and not a.risky, "missing": [p for p in a.required if p not in values]}
+
+
 def describe() -> list:
     """For the dashboard, Telegram and the AI: every tool, whether it's ready, and its actions."""
     out = []
@@ -102,6 +118,8 @@ def describe() -> list:
                         "required": list(a.required),
                         "risky": a.risky,
                         "anyValues": a.any_values,
+                        "live": a.live and not a.risky,
+                        "preview": a.preview is not None,
                         "example": example(t.name, a),
                     }
                     for a in t.actions.values()
