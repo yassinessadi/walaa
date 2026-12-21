@@ -1,6 +1,43 @@
+import AutoFixHighOutlined from "@mui/icons-material/AutoFixHighOutlined";
+import CheckCircleOutlineRounded from "@mui/icons-material/CheckCircleOutlineRounded";
+import ContentPasteOutlined from "@mui/icons-material/ContentPasteOutlined";
+import DeleteOutlineOutlined from "@mui/icons-material/DeleteOutlineOutlined";
+import ErrorOutlineRounded from "@mui/icons-material/ErrorOutlineRounded";
+import FitScreenOutlined from "@mui/icons-material/FitScreenOutlined";
+import MoreVertRounded from "@mui/icons-material/MoreVertRounded";
+import NoteAddOutlined from "@mui/icons-material/NoteAddOutlined";
+import PlayArrowRounded from "@mui/icons-material/PlayArrowRounded";
+import SaveOutlined from "@mui/icons-material/SaveOutlined";
+import SmartToyOutlined from "@mui/icons-material/SmartToyOutlined";
+import ViewSidebarOutlined from "@mui/icons-material/ViewSidebarOutlined";
+import {
+  Box,
+  Button,
+  Chip,
+  CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogContentText,
+  DialogTitle,
+  Divider,
+  IconButton,
+  InputBase,
+  ListItemIcon,
+  Menu,
+  MenuItem,
+  Stack,
+  TextField,
+  Tooltip,
+  Typography,
+  useColorScheme,
+} from "@mui/material";
 import {
   Background,
+  BackgroundVariant,
+  ConnectionLineType,
   Controls,
+  MarkerType,
   MiniMap,
   ReactFlow,
   addEdge,
@@ -10,7 +47,6 @@ import {
   type Connection,
   type Edge,
 } from "@xyflow/react";
-import { useColorScheme } from "@mui/material";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { useLocation, useSearchParams } from "react-router";
 import {
@@ -21,30 +57,31 @@ import {
   type CodeResult,
   type Graph,
   type GraphNode,
+  type Models,
+  type RunState,
+  type SavedAgent,
   type StartFields,
   type Tool,
   type ToolFields,
-  type RunState,
-  type Models,
-  type SavedAgent,
 } from "../api";
-import Inspector from "./Inspector";
+import { useNotify } from "../notify";
+import { ActionsContext, type EditorActions } from "./actions";
 import AgentsDialog from "./AgentsDialog";
-import RunPanel from "./RunPanel";
-import { autoLayout } from "./layout";
+import BottomPanel, { type PanelTab } from "./BottomPanel";
+import Inspector from "./Inspector";
+import { COL, ROW, autoLayout } from "./layout";
+import Palette from "./Palette";
+import QuickAdd from "./QuickAdd";
+import StepEdge from "./StepEdge";
 import StepNode, { type StepData, type StepNodeType } from "./StepNode";
-import { GROUPS, STEPS, colorOf } from "./steps";
+import { colorOf, handlesOf } from "./steps";
+import { itemsOf, type Item, type Template } from "./templates";
 
 const nodeTypes = { step: StepNode };
+const edgeTypes = { step: StepEdge };
 const EMPTY_START: StartFields = { name: "", about: "", when: "", inputs: [] };
 let counter = 0;
 const newId = () => `n${Date.now().toString(36)}${(counter++).toString(36)}`;
-
-interface Template {
-  kind: string;
-  text?: string;
-  fields?: StepData["fields"];
-}
 
 function edgeOf(e: { id: string; source: string; sourceHandle?: string | null; target: string }): Edge {
   const h = e.sourceHandle || "next";
@@ -53,8 +90,9 @@ function edgeOf(e: { id: string; source: string; sourceHandle?: string | null; t
     source: e.source,
     sourceHandle: h,
     target: e.target,
-    type: "smoothstep",
+    type: "step",
     className: `edge-${h}`,
+    markerEnd: { type: MarkerType.ArrowClosed, width: 18, height: 18 },
   };
 }
 
@@ -97,8 +135,15 @@ const blank = (): Graph => ({
   endNote: [],
 });
 
+/** Typing in a field: keys like Tab or Escape are the field's, not the canvas's. */
+const typing = () => {
+  const el = document.activeElement as HTMLElement | null;
+  return !!el && (["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName) || el.isContentEditable);
+};
+
 /** The visual editor: a bloc as steps you drag and join, saved as bloc text. */
 export default function Editor() {
+  const notify = useNotify();
   const [params, setParams] = useSearchParams();
   const { mode, systemMode } = useColorScheme();
   const dark = (mode === "system" ? systemMode : mode) === "dark";
@@ -130,9 +175,16 @@ export default function Editor() {
   const [result, setResult] = useState<CodeResult | null>(null);
   const [dirty, setDirty] = useState(false);
   const [status, setStatus] = useState("");
-  const [showCode, setShowCode] = useState(true);
+  const [palette, setPalette] = useState(true);
+  const [panelOpen, setPanelOpen] = useState(true);
+  const [panelTab, setPanelTab] = useState<PanelTab>("text");
+  const [panelHeight, setPanelHeight] = useState(220);
   const [paste, setPaste] = useState<string | null>(null);
-  const [tab, setTab] = useState<"text" | "run">("text");
+  const [more, setMore] = useState<HTMLElement | null>(null);
+  const [quick, setQuick] = useState<{ anchor: HTMLElement; source: string; handle: string; before?: string } | null>(null);
+  const [asking, setAsking] = useState<null | { title: string; text: string; label: string; resolve: (ok: boolean) => void }>(
+    null,
+  );
   // line number in the saved bloc -> its node: what a run of the saved bloc is on
   const [savedLines, setSavedLines] = useState<Record<string, string>>({});
   const [runId, setRunId] = useState<string | null>(null);
@@ -140,9 +192,24 @@ export default function Editor() {
   const [runLines, setRunLines] = useState<Record<string, string>>({});
   const [askInputs, setAskInputs] = useState<[string, string][] | null>(null);
   const flow = useReactFlow<StepNodeType, Edge>();
-  const wrapper = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
 
   const selected = nodes.find((n) => n.selected) ?? null;
+  const items = useMemo(() => itemsOf(tools, agents), [tools, agents]);
+
+  /** "Are you sure?" as a promise: true when you press the button. */
+  const confirm = useCallback(
+    (title: string, text: string, label: string) => new Promise<boolean>((resolve) => setAsking({ title, text, label, resolve })),
+    [],
+  );
+  const answerAsk = (ok: boolean) => {
+    asking?.resolve(ok);
+    setAsking(null);
+  };
+  const leaveOk = useCallback(
+    async () => !dirty || confirm("Leave without saving?", "Your changes to this bloc aren't saved.", "Leave"),
+    [dirty, confirm],
+  );
 
   // ------------------------------------------------------------------ loading
 
@@ -153,6 +220,13 @@ export default function Editor() {
     } catch (err) {
       setStatus(String((err as Error).message));
     }
+  }, []);
+
+  const refreshAgents = useCallback(() => {
+    api
+      .agents()
+      .then(setAgents)
+      .catch(() => setAgents([]));
   }, []);
 
   useEffect(() => {
@@ -170,15 +244,23 @@ export default function Editor() {
       .models()
       .then(setModels)
       .catch(() => setModels(null));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [refreshLists]);
+  }, [refreshLists, refreshAgents]);
 
-  const refreshAgents = useCallback(() => {
-    api
-      .agents()
-      .then(setAgents)
-      .catch(() => setAgents([]));
-  }, []);
+  const canvas = useRef<HTMLDivElement>(null);
+  /** The whole bloc on screen; a long one starts at the top, big enough to read. */
+  const fit = useCallback(
+    () =>
+      setTimeout(async () => {
+        await flow.fitView({ padding: 0.25, maxZoom: 1 });
+        const s = flow.getNode("start");
+        const width = canvas.current?.clientWidth ?? 800;
+        if (s && flow.getZoom() < 0.6) {
+          const zoom = 0.8;
+          flow.setViewport({ x: width / 2 - (s.position.x + 130) * zoom, y: 40 - s.position.y * zoom, zoom }, { duration: 200 });
+        }
+      }, 60),
+    [flow],
+  );
 
   const show = useCallback(
     (graph: Graph, as: string | null) => {
@@ -194,23 +276,39 @@ export default function Editor() {
       setRunId(null);
       setRun(null);
       remember(as);
-      setTimeout(() => flow.fitView({ padding: 0.2, maxZoom: 1 }), 50);
+      fit();
     },
-    [setNodes, setEdges, flow, remember],
+    [setNodes, setEdges, fit, remember],
   );
 
   const open = useCallback(
-    async (bloc: string) => {
-      if (dirty && !window.confirm("Leave without saving your changes?")) return;
+    async (bloc: string, ask = true) => {
+      if (ask && !(await leaveOk())) return;
       try {
         const { graph } = await api.graphOf(bloc);
         show(graph, bloc);
-        setStatus(`Opened “${bloc}”`);
+        setStatus("");
       } catch (err) {
         setStatus((err as Error).message);
       }
     },
-    [dirty, show],
+    [leaveOk, show],
+  );
+
+  /** Bloc text (pasted, written by you or by the AI) opens as steps, not saved yet. */
+  const openText = useCallback(
+    async (text: string, keep: boolean): Promise<boolean> => {
+      try {
+        const { graph } = await api.graphOfText(text);
+        show(graph, keep ? name : null);
+        setDirty(true);
+        return true;
+      } catch (err) {
+        notify((err as Error).message, true);
+        return false;
+      }
+    },
+    [show, name, notify],
   );
 
   const draft = (useLocation().state as { draft?: string } | null)?.draft;
@@ -229,7 +327,7 @@ export default function Editor() {
           show(blank(), null);
           setStatus(err.message);
         });
-    } else if (wanted && NAME_RE.test(wanted)) open(wanted);
+    } else if (wanted && NAME_RE.test(wanted)) open(wanted, false);
     else show(blank(), null);
     // only on first load
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -289,22 +387,23 @@ export default function Editor() {
     return { now, done };
   }, [run, runLines]);
 
-  // Risky tool actions get an "asks you" badge.
+  // What the canvas shows besides the step itself: "asks you", the run marks, the free dots.
   const risky = useMemo(() => {
     const out = new Set<string>();
     for (const t of tools) for (const a of t.actions) if (a.risky) out.add(`${t.name}.${a.name}`);
     return out;
   }, [tools]);
-  const shown = useMemo(
-    () =>
-      nodes.map((n) => {
-        const f = n.data.fields as ToolFields | undefined;
-        const r = n.data.kind === "ask me" || (n.data.kind === "use tool" && !!f && risky.has(`${f.tool}.${f.action}`));
-        const mark: StepData["run"] = n.id === marks.now ? "now" : marks.done.has(n.id) ? "done" : undefined;
-        return r === !!n.data.risky && mark === n.data.run ? n : { ...n, data: { ...n.data, risky: r, run: mark } };
-      }),
-    [nodes, risky, marks],
-  );
+  const shown = useMemo(() => {
+    const taken = new Set(edges.map((e) => `${e.source}|${e.sourceHandle || "next"}`));
+    return nodes.map((n) => {
+      const f = n.data.fields as ToolFields | undefined;
+      const r = n.data.kind === "ask me" || (n.data.kind === "use tool" && !!f && risky.has(`${f.tool}.${f.action}`));
+      const mark: StepData["run"] = n.id === marks.now ? "now" : marks.done.has(n.id) ? "done" : undefined;
+      const free = handlesOf(n.data.kind).filter((h) => !taken.has(`${n.id}|${h}`));
+      const same = r === !!n.data.risky && mark === n.data.run && free.join() === (n.data.free ?? []).join();
+      return same ? n : { ...n, data: { ...n.data, risky: r, run: mark, free } };
+    });
+  }, [nodes, edges, risky, marks]);
 
   // ------------------------------------------------------------------ editing
 
@@ -335,32 +434,60 @@ export default function Editor() {
     [setEdges],
   );
 
-  const add = useCallback(
-    (t: Template, at?: { x: number; y: number }) => {
-      const id = newId();
-      const after = selected;
-      const position = at ?? (after ? { x: after.position.x, y: after.position.y + 130 } : { x: 0, y: 130 * nodes.length });
-      const node: StepNodeType = {
-        id,
-        type: "step",
-        position,
-        selected: true,
-        data: { kind: t.kind, text: t.text, note: [], fields: t.fields ? structuredClone(t.fields) : undefined },
-      };
-      setNodes((all) => [...all.map((n) => ({ ...n, selected: false })), node]);
-      // Clicked (not dropped) after a selected step whose "next" is free: join them.
-      if (!at && after && t.kind !== "define" && !["else if", "else", "if it fails"].includes(after.data.kind)) {
+  const fresh = (t: Template, position: { x: number; y: number }): StepNodeType => ({
+    id: newId(),
+    type: "step",
+    position,
+    selected: true,
+    data: { kind: t.kind, text: t.text, note: [], fields: t.fields ? structuredClone(t.fields) : undefined },
+  });
+
+  /** A new step hanging from a dot (`handle` of `source`), put before `before` when given. Steps below move down to make room. */
+  const addFrom = useCallback(
+    (t: Template, source: string, handle: string, before?: string) => {
+      const src = nodes.find((n) => n.id === source);
+      if (!src) return;
+      const tgt = before ? nodes.find((n) => n.id === before) : undefined;
+      const at = tgt
+        ? { ...tgt.position }
+        : handle === "body"
+          ? { x: src.position.x + COL, y: src.position.y + ROW }
+          : { x: src.position.x, y: src.position.y + ROW };
+      const node = fresh(t, at);
+      const room = (n: StepNodeType) => Math.abs(n.position.x - at.x) < COL / 2 && n.position.y >= at.y - ROW / 3;
+      setNodes((all) => [
+        ...all.map((n) => ({ ...n, selected: false, position: room(n) ? { ...n.position, y: n.position.y + ROW } : n.position })),
+        node,
+      ]);
+      if (t.kind !== "define") {
+        const hasNext = handlesOf(t.kind).includes("next");
         setEdges((all) => {
-          const old = all.find((e) => e.source === after.id && (e.sourceHandle || "next") === "next");
-          const rest = all.filter((e) => e !== old);
-          const out = [...rest, edgeOf({ id: newId(), source: after.id, sourceHandle: "next", target: id })];
-          if (old) out.push(edgeOf({ id: newId(), source: id, sourceHandle: "next", target: old.target })); // insert in between
+          const rest = all.filter((e) => !(e.source === source && (e.sourceHandle || "next") === handle));
+          const out = [...rest, edgeOf({ id: newId(), source, sourceHandle: handle, target: node.id })];
+          const old = all.find((e) => e.source === source && (e.sourceHandle || "next") === handle);
+          if (old && hasNext) out.push(edgeOf({ id: newId(), source: node.id, sourceHandle: "next", target: old.target }));
           return out;
         });
       }
       setDirty(true);
     },
-    [selected, nodes.length, setNodes, setEdges],
+    [nodes, setNodes, setEdges],
+  );
+
+  /** Clicked in the list: after the selected step (in between, if it had a next); dropped: where it fell. */
+  const add = useCallback(
+    (t: Template, at?: { x: number; y: number }) => {
+      const after = selected;
+      if (!at && after && t.kind !== "define" && handlesOf(after.data.kind).includes("next")) {
+        addFrom(t, after.id, "next");
+        return;
+      }
+      const lowest = Math.max(0, ...nodes.map((n) => n.position.y));
+      const node = fresh(t, at ?? { x: nodes[0]?.position.x ?? 0, y: lowest + ROW });
+      setNodes((all) => [...all.map((n) => ({ ...n, selected: false })), node]);
+      setDirty(true);
+    },
+    [selected, nodes, setNodes, addFrom],
   );
 
   const onDrop = useCallback(
@@ -368,16 +495,58 @@ export default function Editor() {
       e.preventDefault();
       const raw = e.dataTransfer.getData("application/walaa");
       if (!raw) return;
-      add(JSON.parse(raw) as Template, flow.screenToFlowPosition({ x: e.clientX, y: e.clientY }));
+      const p = flow.screenToFlowPosition({ x: e.clientX, y: e.clientY });
+      add(JSON.parse(raw) as Template, { x: p.x - 130, y: p.y - 30 });
     },
     [add, flow],
   );
 
-  const remove = useCallback(() => {
-    if (!selected || selected.id === "start") return;
-    flow.deleteElements({ nodes: [{ id: selected.id }] });
-    setDirty(true);
-  }, [selected, flow]);
+  const remove = useCallback(
+    (id: string) => {
+      if (id === "start") return;
+      flow.deleteElements({ nodes: [{ id }] });
+      setDirty(true);
+    },
+    [flow],
+  );
+
+  const duplicate = useCallback(
+    (id: string) => {
+      const n = nodes.find((x) => x.id === id);
+      if (!n || id === "start") return;
+      const { kind, text, note, fields } = n.data;
+      const copy: StepNodeType = {
+        id: newId(),
+        type: "step",
+        position: { x: n.position.x + 40, y: n.position.y + 40 },
+        selected: true,
+        data: { kind, text, note: [...note], fields: fields ? structuredClone(fields) : undefined },
+      };
+      setNodes((all) => [...all.map((x) => ({ ...x, selected: false })), copy]);
+      setDirty(true);
+    },
+    [nodes, setNodes],
+  );
+
+  const actions = useMemo<EditorActions>(
+    () => ({
+      quickAdd: (source, handle, anchor, before) => setQuick({ source, handle, anchor, before }),
+      duplicate,
+      remove,
+      removeEdge: (id) => {
+        setEdges((all) => all.filter((e) => e.id !== id));
+        setDirty(true);
+      },
+    }),
+    [duplicate, remove, setEdges],
+  );
+
+  const pickQuick = (item: Item) => {
+    if (quick) addFrom(item.template, quick.source, quick.handle, quick.before);
+    setQuick(null);
+  };
+
+  const deselect = () => setNodes((all) => all.map((n) => (n.selected ? { ...n, selected: false } : n)));
 
   // ------------------------------------------------------------------ saving
 
@@ -387,10 +556,15 @@ export default function Editor() {
   /** Saves; returns the saved bloc's line -> node map, or null when it couldn't. */
   const save = useCallback(async (): Promise<Record<string, string> | null> => {
     if (!NAME_RE.test(target)) {
-      setStatus("Give the bloc a name first (Start → Name), with letters or digits.");
+      setStatus("Give the bloc a name first (click Start → Name), with letters or digits.");
+      setNodes((all) => all.map((n) => ({ ...n, selected: n.id === "start" })));
       return null;
     }
-    if (!name && blocs.some((b) => b.name === target) && !window.confirm(`A bloc called “${target}” exists. Replace it?`))
+    if (
+      !name &&
+      blocs.some((b) => b.name === target) &&
+      !(await confirm(`Replace “${target}”?`, "A bloc with this name exists. Saving puts this one in its place.", "Replace"))
+    )
       return null;
     try {
       const r = await api.save(target, toGraph(nodes, edges, endNote));
@@ -402,7 +576,8 @@ export default function Editor() {
       setName(target);
       setDirty(false);
       remember(target);
-      setStatus(r.check.ok ? `Saved “${target}”` : `Saved “${target}”, but it has a mistake: line ${r.check.errors[0]?.line}`);
+      setStatus(r.check.ok ? "" : `Saved, but it has a mistake: line ${r.check.errors[0]?.line}`);
+      notify(`Saved “${target}”.`);
       refreshLists();
       return r.check.ok ? lines : null;
     } catch (err) {
@@ -411,7 +586,31 @@ export default function Editor() {
       if (e.node) setNodes((all) => all.map((n) => ({ ...n, selected: n.id === e.node })));
       return null;
     }
-  }, [target, name, blocs, nodes, edges, endNote, refreshLists, setNodes, remember]);
+  }, [target, name, blocs, nodes, edges, endNote, refreshLists, setNodes, remember, confirm, notify]);
+
+  const newBloc = async () => {
+    if (await leaveOk()) show(blank(), null);
+  };
+
+  const loadExample = async (label: string, text: string) => {
+    if (dirty && !(await confirm(`Open “${label}”?`, "Your changes to this bloc aren't saved and will be replaced.", "Open")))
+      return;
+    if (await openText(text, false)) setStatus(`The “${label}” example: change it, then Save`);
+  };
+
+  const deleteBloc = async () => {
+    if (!name) return;
+    if (!(await confirm(`Delete “${name}”?`, "It goes to the trash: you can bring it back from Settings → Trash.", "Delete")))
+      return;
+    try {
+      await api.deleteBloc(name);
+      notify(`“${name}” is in the trash.`);
+      show(blank(), null);
+      refreshLists();
+    } catch (err) {
+      notify((err as Error).message, true);
+    }
+  };
 
   // ------------------------------------------------------------------ running
 
@@ -427,8 +626,8 @@ export default function Editor() {
         setRunLines(lines);
         setRun({ id: r.id, status: "running", lines: [], waiting: null });
         setRunId(r.id);
-        setTab("run");
-        setShowCode(true);
+        setPanelTab("output");
+        setPanelOpen(true);
       } catch (err) {
         setStatus((err as Error).message);
       }
@@ -436,14 +635,17 @@ export default function Editor() {
     [dirty, name, target, save, savedLines],
   );
 
+  const showError = () => {
+    if (result?.node) setNodes((all) => all.map((n) => ({ ...n, selected: n.id === result.node })));
+  };
+
   const runIt = () => {
     if (result && !result.ok) {
-      setStatus("Fix the step outlined in red first.");
+      setStatus("Fix the step marked in red first.");
       showError();
       return;
     }
-    const inputs = (nodes.find((n) => n.id === "start")?.data.fields as StartFields | undefined)?.inputs ?? [];
-    const named = inputs.filter(([k]) => k.trim());
+    const named = (start?.inputs ?? []).filter(([k]) => k.trim());
     if (named.length) setAskInputs(named.map(([k, v]) => [k.trim(), unquote(v)]));
     else startRun({});
   };
@@ -493,7 +695,7 @@ export default function Editor() {
   const showRunning = () => {
     if (!marks.now) return;
     const n = nodes.find((x) => x.id === marks.now);
-    if (n) flow.setCenter(n.position.x + 120, n.position.y + 40, { zoom: 1, duration: 300 });
+    if (n) flow.setCenter(n.position.x + 130, n.position.y + 40, { zoom: 1, duration: 300 });
   };
 
   useEffect(() => {
@@ -501,304 +703,334 @@ export default function Editor() {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
         e.preventDefault();
         save();
-      }
+      } else if (typing()) return;
+      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "d" && selected) {
+        e.preventDefault();
+        duplicate(selected.id);
+      } else if (e.key === "Tab" && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        setPalette(true);
+        setTimeout(() => searchRef.current?.focus(), 30);
+      } else if (e.key === "Escape") deselect();
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [save]);
-
-  const importText = async () => {
-    if (paste === null) return;
-    try {
-      const { graph } = await api.graphOfText(paste);
-      show(graph, null);
-      setDirty(true);
-      setPaste(null);
-    } catch (err) {
-      setStatus((err as Error).message);
-    }
-  };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [save, selected, duplicate]);
 
   const tidy = () => {
     const g = toGraph(nodes, edges, endNote);
     const at = autoLayout(g.nodes, g.edges);
     setNodes((all) => all.map((n) => ({ ...n, position: at[n.id] ?? n.position })));
     setDirty(true);
-    setTimeout(() => flow.fitView({ padding: 0.2, maxZoom: 1 }), 50);
-  };
-
-  const showError = () => {
-    if (result?.node) setNodes((all) => all.map((n) => ({ ...n, selected: n.id === result.node })));
+    fit();
   };
 
   // ------------------------------------------------------------------ the page
 
   const errors = result?.error ? [{ line: 0, message: result.error }] : (result?.check?.errors ?? []);
-  const groups = Object.entries(GROUPS) as [keyof typeof GROUPS, string][];
-  const drag = (t: Template) => (e: DragEvent) => {
-    e.dataTransfer.setData("application/walaa", JSON.stringify(t));
-    e.dataTransfer.effectAllowed = "move";
-  };
+  const running = run?.status === "running";
+  const columns = [palette && "280px", "minmax(0, 1fr)", selected && "minmax(320px, 360px)"].filter(Boolean).join(" ");
 
   return (
-    <div className="editor">
-      <header className="bar">
-        <select value={name ?? ""} onChange={(e) => (e.target.value ? open(e.target.value) : null)}>
-          <option value="">{name ? "Open a bloc…" : "New bloc (not saved)"}</option>
-          {blocs.map((b) => (
-            <option key={b.name} value={b.name}>
-              {b.title || b.name}
-              {b.ok ? "" : " ⚠"}
-            </option>
-          ))}
-        </select>
-        {!name && (
-          <input
-            className="name"
-            value={newName}
-            placeholder={slug(start?.name ?? "") || "file-name"}
-            title="The file name: lowercase letters, digits and dashes"
-            onChange={(e) => setNewName(slug(e.target.value))}
+    <ActionsContext.Provider value={actions}>
+      <div className="editor">
+        <Stack
+          component="header"
+          direction="row"
+          spacing={1}
+          sx={{ alignItems: "center", px: 1.5, py: 0.75, borderBottom: 1, borderColor: "divider", bgcolor: "background.paper" }}
+        >
+          <Tooltip title={palette ? "Hide the steps" : "Show the steps (Tab)"}>
+            <IconButton size="small" onClick={() => setPalette(!palette)} color={palette ? "primary" : "default"}>
+              <ViewSidebarOutlined sx={{ transform: "scaleX(-1)" }} />
+            </IconButton>
+          </Tooltip>
+          <Box sx={{ minWidth: 0, pl: 0.5 }}>
+            <Typography variant="subtitle1" sx={{ fontWeight: 700, lineHeight: 1.2 }} noWrap dir="auto">
+              {start?.name || "Untitled bloc"}
+            </Typography>
+            {name ? (
+              <Typography variant="caption" color="text.secondary" className="mono">
+                {name}.bloc
+              </Typography>
+            ) : (
+              <InputBase
+                value={newName}
+                placeholder={slug(start?.name ?? "") || "file-name"}
+                title="The file name: lowercase letters, digits and dashes"
+                onChange={(e) => setNewName(slug(e.target.value))}
+                inputProps={{ className: "mono", "aria-label": "File name" }}
+                sx={{ fontSize: 12, color: "text.secondary", height: 18, width: 200 }}
+              />
+            )}
+          </Box>
+          {dirty ? (
+            <Chip size="small" variant="outlined" color="warning" label="Not saved" />
+          ) : name ? (
+            <Chip size="small" variant="outlined" label="Saved" />
+          ) : null}
+          {result ? (
+            result.ok ? (
+              <Chip size="small" color="success" variant="outlined" icon={<CheckCircleOutlineRounded />} label="Looks right" />
+            ) : (
+              <Chip size="small" color="error" icon={<ErrorOutlineRounded />} label="Something to fix" onClick={showError} />
+            )
+          ) : (
+            <Chip size="small" variant="outlined" label="Checking…" />
+          )}
+          <Typography variant="body2" color="text.secondary" noWrap sx={{ flex: 1, minWidth: 0 }} dir="auto">
+            {status}
+          </Typography>
+          <Tooltip title="Tidy up: line the steps up again">
+            <IconButton size="small" onClick={tidy}>
+              <AutoFixHighOutlined fontSize="small" />
+            </IconButton>
+          </Tooltip>
+          <Tooltip title="Fit to the screen">
+            <IconButton size="small" onClick={fit}>
+              <FitScreenOutlined fontSize="small" />
+            </IconButton>
+          </Tooltip>
+          <Tooltip title="Saved agents: a job, their own model, the tools they may use">
+            <IconButton size="small" onClick={() => setShowAgents(true)}>
+              <SmartToyOutlined fontSize="small" />
+            </IconButton>
+          </Tooltip>
+          <IconButton size="small" onClick={(e) => setMore(e.currentTarget)} aria-label="More">
+            <MoreVertRounded fontSize="small" />
+          </IconButton>
+          <Menu anchorEl={more} open={!!more} onClose={() => setMore(null)}>
+            <MenuItem onClick={() => (setMore(null), newBloc())}>
+              <ListItemIcon>
+                <NoteAddOutlined fontSize="small" />
+              </ListItemIcon>
+              New bloc
+            </MenuItem>
+            <MenuItem onClick={() => (setMore(null), setPaste(""))}>
+              <ListItemIcon>
+                <ContentPasteOutlined fontSize="small" />
+              </ListItemIcon>
+              Paste bloc text…
+            </MenuItem>
+            {name && <Divider />}
+            {name && (
+              <MenuItem onClick={() => (setMore(null), deleteBloc())} sx={{ color: "error.main" }}>
+                <ListItemIcon sx={{ color: "inherit" }}>
+                  <DeleteOutlineOutlined fontSize="small" />
+                </ListItemIcon>
+                Delete this bloc
+              </MenuItem>
+            )}
+          </Menu>
+          <Button variant="outlined" size="small" startIcon={<SaveOutlined />} onClick={() => save()} title="Ctrl+S">
+            Save
+          </Button>
+          <Button
+            variant="contained"
+            size="small"
+            disableElevation
+            startIcon={running ? <CircularProgress size={14} color="inherit" /> : <PlayArrowRounded />}
+            onClick={runIt}
+            disabled={running}
+            title="Saves, then runs the bloc and lights up each step as it runs"
+          >
+            {running ? "Running…" : "Run"}
+          </Button>
+        </Stack>
+
+        <div className="main" style={{ gridTemplateColumns: columns }}>
+          {palette && (
+            <Palette
+              ref={searchRef}
+              items={items}
+              blocs={blocs}
+              current={name}
+              onAdd={(i) => add(i.template)}
+              onOpen={(b) => b !== name && open(b)}
+              onExample={loadExample}
+              onNew={newBloc}
+              onAgents={() => setShowAgents(true)}
+            />
+          )}
+
+          <div className="canvas" ref={canvas} onDrop={onDrop} onDragOver={(e) => e.preventDefault()}>
+            <ReactFlow
+              forceColorMode={dark ? "dark" : "light"}
+              nodes={shown}
+              edges={edges}
+              nodeTypes={nodeTypes}
+              edgeTypes={edgeTypes}
+              onNodesChange={(c) => {
+                onNodesChange(c);
+                if (c.toArray().some((x) => x.type === "remove" || (x.type === "position" && !x.dragging))) setDirty(true);
+              }}
+              onEdgesChange={(c) => {
+                onEdgesChange(c);
+                if (c.toArray().some((x) => x.type === "remove")) setDirty(true);
+              }}
+              onConnect={onConnect}
+              onPaneClick={() => setQuick(null)}
+              connectionLineType={ConnectionLineType.SmoothStep}
+              deleteKeyCode={["Delete"]}
+              snapToGrid
+              snapGrid={[20, 20]}
+              minZoom={0.2}
+              maxZoom={1.6}
+              proOptions={{ hideAttribution: true }}
+              fitView
+            >
+              <Background variant={BackgroundVariant.Dots} gap={22} size={1.6} />
+              <Controls showInteractive={false} position="bottom-left" />
+              {!selected && nodes.length > 4 && (
+                <MiniMap
+                  pannable
+                  zoomable
+                  position="bottom-right"
+                  nodeColor={(n) => colorOf((n.data as StepData).kind)}
+                  nodeBorderRadius={8}
+                  style={{ width: 160, height: 100 }}
+                />
+              )}
+            </ReactFlow>
+            {nodes.length === 1 && (
+              <div className="canvas-hint">
+                Press <b>+</b> under Start, drag a step from the left, or open an example in <b>Blocs</b>.
+              </div>
+            )}
+          </div>
+
+          {selected && (
+            <Inspector
+              node={selected}
+              tools={tools}
+              skills={skills}
+              blocs={blocs}
+              agents={agents}
+              models={models}
+              onChange={(patch) => change(selected.id, patch)}
+              onDelete={() => remove(selected.id)}
+              onClose={deselect}
+            />
+          )}
+        </div>
+
+        <BottomPanel
+          open={panelOpen}
+          onOpen={setPanelOpen}
+          tab={panelTab}
+          onTab={setPanelTab}
+          height={panelHeight}
+          onHeight={setPanelHeight}
+          run={run}
+          onStop={stopRun}
+          onAnswer={answer}
+          onShowStep={showRunning}
+          code={result?.code ?? ""}
+          errors={errors}
+          onShowError={showError}
+          bloc={name}
+          onText={openText}
+        />
+
+        <QuickAdd anchor={quick?.anchor ?? null} items={items} onPick={pickQuick} onClose={() => setQuick(null)} />
+
+        {showAgents && (
+          <AgentsDialog
+            agents={agents}
+            tools={tools}
+            skills={skills}
+            blocs={blocs}
+            models={models}
+            onClose={() => setShowAgents(false)}
+            onChanged={refreshAgents}
+            onUse={(agent) => {
+              setShowAgents(false);
+              add({ kind: "ask agent", text: `ask agent ${agent} "…" -> answer` });
+            }}
           />
         )}
-        <button onClick={() => (dirty && !window.confirm("Leave without saving your changes?") ? null : show(blank(), null))}>
-          New
-        </button>
-        <button onClick={() => setPaste("")}>Paste text</button>
-        <button onClick={() => setShowAgents(true)} title="Saved agents: a job, their own model, the tools they may use">
-          Agents
-        </button>
-        <button onClick={tidy}>Tidy up</button>
-        <span className={`state ${result ? (result.ok ? "ok" : "bad") : ""}`}>
-          {result ? (result.ok ? "✓ Looks right" : "⚠ Something to fix") : "…"}
-        </span>
-        <span className="status" dir="auto">
-          {dirty ? "● not saved · " : ""}
-          {status}
-        </span>
-        <button onClick={() => save()} title="Ctrl+S">
-          Save
-        </button>
-        <button
-          className="primary"
-          onClick={runIt}
-          disabled={run?.status === "running"}
-          title="Saves, then runs the bloc and shows each step as it runs"
-        >
-          {run?.status === "running" ? "Running…" : "▶ Run"}
-        </button>
-      </header>
 
-      <div className="main">
-        <nav className="palette">
-          {groups.map(([g, title]) => (
-            <section key={g}>
-              <h3>{title}</h3>
-              {STEPS.filter((s) => s.group === g).map((s) => {
-                const t: Template =
-                  s.kind === "agent"
-                    ? { kind: "agent", fields: { name: "helper", goal: "", can: ["find", "read page"], max: "", into: "answer" } }
-                    : { kind: s.kind, text: s.template };
-                return (
-                  <button
-                    key={s.kind}
-                    className="item"
-                    draggable
-                    onDragStart={drag(t)}
-                    onClick={() => add(t)}
-                    title={s.hint}
-                    style={{ borderLeftColor: colorOf(s.kind) }}
-                  >
-                    {s.label}
-                  </button>
-                );
-              })}
-            </section>
-          ))}
-          <section>
-            <h3>Saved agents</h3>
-            {agents.map((a) => {
-              const t: Template = { kind: "ask agent", text: `ask agent ${a.name} "…" -> answer` };
-              return (
-                <button
-                  key={a.name}
-                  className="item"
-                  draggable
-                  onDragStart={drag(t)}
-                  onClick={() => add(t)}
-                  title={`${a.about ?? ""}${a.model ? `\nModel: ${a.model[0]} ${a.model[1]}` : ""}`}
-                  style={{ borderLeftColor: colorOf("agent") }}
-                >
-                  {a.title || a.name}
-                </button>
-              );
-            })}
-            <button className="item manage" onClick={() => setShowAgents(true)}>
-              {agents.length ? "Manage agents…" : "+ Make an agent"}
-            </button>
-          </section>
-          <section>
-            <h3>Tools</h3>
-            {tools.map((tool) =>
-              tool.actions.map((a) => {
-                const t: Template = {
-                  kind: "use tool",
-                  fields: { tool: tool.name, action: a.name, values: Object.keys(a.params).map((k) => [k, ""]), into: "" },
-                };
-                return (
-                  <button
-                    key={`${tool.name}.${a.name}`}
-                    className={`item${tool.ready ? "" : " not-ready"}`}
-                    draggable
-                    onDragStart={drag(t)}
-                    onClick={() => add(t)}
-                    title={`${a.about}${tool.ready ? "" : `\nNot ready: ${tool.why}`}`}
-                    style={{ borderLeftColor: colorOf("use tool") }}
-                  >
-                    {tool.name}.{a.name}
-                  </button>
-                );
-              }),
-            )}
-          </section>
-        </nav>
-
-        <div className="canvas" ref={wrapper} onDrop={onDrop} onDragOver={(e) => e.preventDefault()}>
-          <ReactFlow
-            forceColorMode={dark ? "dark" : "light"}
-            nodes={shown}
-            edges={edges}
-            nodeTypes={nodeTypes}
-            onNodesChange={(c) => {
-              onNodesChange(c);
-              if (c.toArray().some((x) => x.type === "remove" || (x.type === "position" && !x.dragging))) setDirty(true);
-            }}
-            onEdgesChange={(c) => {
-              onEdgesChange(c);
-              if (c.toArray().some((x) => x.type === "remove")) setDirty(true);
-            }}
-            onConnect={onConnect}
-            deleteKeyCode={["Delete"]}
-            minZoom={0.2}
-            fitView
-          >
-            <Background gap={20} />
-            <Controls />
-            <MiniMap pannable zoomable />
-          </ReactFlow>
-        </div>
-
-        <Inspector
-          node={selected}
-          tools={tools}
-          skills={skills}
-          blocs={blocs}
-          agents={agents}
-          models={models}
-          onChange={(patch) => selected && change(selected.id, patch)}
-          onDelete={remove}
-        />
-      </div>
-
-      <footer className={`code${showCode ? "" : " closed"}`}>
-        <div className="code-head">
-          <button className="small" onClick={() => setShowCode(!showCode)} title={showCode ? "Hide" : "Show"}>
-            {showCode ? "▾" : "▸"}
-          </button>
-          <button className={`tab${tab === "text" ? " on" : ""}`} onClick={() => (setTab("text"), setShowCode(true))}>
-            The bloc as text
-          </button>
-          <button className={`tab${tab === "run" ? " on" : ""}`} onClick={() => (setTab("run"), setShowCode(true))}>
-            Run{run?.status === "running" ? " ●" : ""}
-            {run?.waiting ? " · waiting for you" : ""}
-          </button>
-          {errors.map((e, i) => (
-            <button key={i} className="err" dir="auto" onClick={showError}>
-              {e.line ? `line ${e.line}: ` : ""}
-              {e.message}
-            </button>
-          ))}
-        </div>
-        {showCode && tab === "run" && <RunPanel run={run} onStop={stopRun} onAnswer={answer} onShowStep={showRunning} />}
-        {showCode && tab === "text" && (
-          <pre dir="auto">
-            {(result?.code ?? "").split("\n").map((l, i) => (
-              <div key={i} className={errors.some((e) => e.line === i + 1) ? "bad-line" : ""}>
-                <span className="ln">{i + 1}</span>
-                {l}
-              </div>
-            ))}
-          </pre>
-        )}
-      </footer>
-
-      {showAgents && (
-        <AgentsDialog
-          agents={agents}
-          tools={tools}
-          skills={skills}
-          blocs={blocs}
-          models={models}
-          onClose={() => setShowAgents(false)}
-          onChanged={refreshAgents}
-          onUse={(agent) => {
-            setShowAgents(false);
-            add({ kind: "ask agent", text: `ask agent ${agent} "…" -> answer` });
-          }}
-        />
-      )}
-
-      {askInputs !== null && (
-        <div className="modal" onClick={() => setAskInputs(null)}>
-          <div className="dialog" onClick={(e) => e.stopPropagation()}>
-            <h2>Run with</h2>
-            {askInputs.map(([k, v], i) => (
-              <label className="field" key={k}>
-                <span className="field-label">{k}</span>
-                <input
-                  dir="auto"
+        <Dialog open={askInputs !== null} onClose={() => setAskInputs(null)} fullWidth maxWidth="xs">
+          <DialogTitle>Run with</DialogTitle>
+          <DialogContent>
+            <Stack spacing={2} sx={{ pt: 1 }}>
+              {(askInputs ?? []).map(([k, v], i) => (
+                <TextField
+                  key={k}
+                  label={k}
                   value={v}
                   autoFocus={i === 0}
-                  onChange={(e) => setAskInputs(askInputs.map((p, j) => (j === i ? [p[0], e.target.value] : p)))}
+                  slotProps={{ htmlInput: { dir: "auto" } }}
+                  onChange={(e) => setAskInputs((all) => (all ?? []).map((p, j) => (j === i ? [p[0], e.target.value] : p)))}
                 />
-              </label>
-            ))}
-            <div className="row">
-              <button onClick={() => setAskInputs(null)}>Cancel</button>
-              <button
-                className="primary"
-                onClick={() => {
-                  // only the values you changed: the others keep their own defaults (numbers stay numbers)
-                  const defaults = new Map(
-                    ((nodes.find((n) => n.id === "start")?.data.fields as StartFields | undefined)?.inputs ?? []).map(
-                      ([k, d]) => [k.trim(), unquote(d)],
-                    ),
-                  );
-                  startRun(Object.fromEntries(askInputs.filter(([k, v]) => defaults.get(k) !== v)));
-                }}
-              >
-                ▶ Run
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+              ))}
+            </Stack>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setAskInputs(null)}>Cancel</Button>
+            <Button
+              variant="contained"
+              startIcon={<PlayArrowRounded />}
+              onClick={() => {
+                // only the values you changed: the others keep their own defaults (numbers stay numbers)
+                const defaults = new Map((start?.inputs ?? []).map(([k, d]) => [k.trim(), unquote(d)]));
+                startRun(Object.fromEntries((askInputs ?? []).filter(([k, v]) => defaults.get(k) !== v)));
+              }}
+            >
+              Run
+            </Button>
+          </DialogActions>
+        </Dialog>
 
-      {paste !== null && (
-        <div className="modal" onClick={() => setPaste(null)}>
-          <div className="dialog" onClick={(e) => e.stopPropagation()}>
-            <h2>Paste a bloc</h2>
-            <p>From a file, a friend, or the AI. It opens as steps you can change.</p>
-            <textarea dir="auto" className="mono" rows={14} value={paste} onChange={(e) => setPaste(e.target.value)} autoFocus />
-            <div className="row">
-              <button onClick={() => setPaste(null)}>Cancel</button>
-              <button className="primary" onClick={importText} disabled={!paste.trim()}>
-                Open as steps
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
+        <Dialog open={paste !== null} onClose={() => setPaste(null)} fullWidth maxWidth="md">
+          <DialogTitle>Paste a bloc</DialogTitle>
+          <DialogContent>
+            <DialogContentText sx={{ mb: 1.5 }}>
+              From a file, a friend, or the AI. It opens as steps you can change.
+            </DialogContentText>
+            <TextField
+              multiline
+              fullWidth
+              minRows={12}
+              value={paste ?? ""}
+              onChange={(e) => setPaste(e.target.value)}
+              autoFocus
+              slotProps={{ htmlInput: { dir: "auto", className: "mono", spellCheck: false } }}
+            />
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setPaste(null)}>Cancel</Button>
+            <Button
+              variant="contained"
+              disabled={!paste?.trim()}
+              onClick={async () => {
+                if (paste !== null && (await openText(paste, false))) setPaste(null);
+              }}
+            >
+              Open as steps
+            </Button>
+          </DialogActions>
+        </Dialog>
+
+        <Dialog open={!!asking} onClose={() => answerAsk(false)}>
+          <DialogTitle>{asking?.title}</DialogTitle>
+          <DialogContent>
+            <DialogContentText>{asking?.text}</DialogContentText>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => answerAsk(false)}>Cancel</Button>
+            <Button
+              variant="contained"
+              color={asking?.label === "Delete" ? "error" : "primary"}
+              onClick={() => answerAsk(true)}
+              autoFocus
+            >
+              {asking?.label}
+            </Button>
+          </DialogActions>
+        </Dialog>
+      </div>
+    </ActionsContext.Provider>
   );
 }

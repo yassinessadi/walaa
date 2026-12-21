@@ -7,11 +7,6 @@ import {
   Box,
   Button,
   Checkbox,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogContentText,
-  DialogTitle,
   FormControlLabel,
   Link,
   Paper,
@@ -26,6 +21,7 @@ import { Link as RouterLink } from "react-router";
 import { api, type Health, type RunStats, type Schedule, type Skill } from "../../api";
 import { messageOf, useNotify } from "../../notify";
 import { TZ_CITY, cronOf, cronText, nextText, plural, when } from "../../words";
+import ClearRunsDialog from "../../components/ClearRunsDialog";
 import { useValues } from "./RunDialog";
 
 function Stat({ value, label, title }: { value: string | number; label: string; title?: string }) {
@@ -43,7 +39,6 @@ function Stat({ value, label, title }: { value: string | number; label: string; 
 
 /** How this skill's runs went, with a way to clear them. */
 export function TrackRecord({ skill, stats, onCleared }: { skill: Skill; stats: RunStats; onCleared: () => void }) {
-  const say = useNotify();
   const [open, setOpen] = useState(false);
   if (!stats.total)
     return (
@@ -51,18 +46,6 @@ export function TrackRecord({ skill, stats, onCleared }: { skill: Skill; stats: 
         It hasn't run yet. Press Test run to try it with the browser visible.
       </Typography>
     );
-
-  async function clear(filter: { status?: "failed"; olderThanDays?: number }, what: string) {
-    setOpen(false);
-    try {
-      const r = await api.clearRuns(skill.name, filter);
-      say(`Removed ${plural(r.removed, "run")}${what}.`);
-      onCleared();
-    } catch (err) {
-      say(messageOf(err), true);
-    }
-  }
-
   return (
     <Paper variant="outlined" sx={{ p: 2, display: "flex", flexWrap: "wrap", gap: 4, alignItems: "center" }}>
       <Stat value={stats.total} label={stats.total === 1 ? "run" : "runs"} />
@@ -77,36 +60,21 @@ export function TrackRecord({ skill, stats, onCleared }: { skill: Skill; stats: 
         />
       ) : null}
       <Stack direction="row" spacing={1} sx={{ ml: "auto" }}>
-        <Button variant="outlined" href={`/classic#history/${encodeURIComponent(skill.name)}`}>
+        <Button variant="outlined" component={RouterLink} to={`/history/${encodeURIComponent(skill.name)}`}>
           See runs
         </Button>
         <Button color="error" onClick={() => setOpen(true)}>
           Clear history
         </Button>
       </Stack>
-      <Dialog open={open} onClose={() => setOpen(false)}>
-        <DialogTitle>Clear history of “{skill.task}”</DialogTitle>
-        <DialogContent>
-          <DialogContentText sx={{ mb: 2 }}>
-            Only run logs are removed. Skills, schedules and recordings stay. “I saved you…” on Home counts only the runs that are
-            left.
-          </DialogContentText>
-          <Stack spacing={1}>
-            <Button variant="outlined" onClick={() => clear({ status: "failed" }, " that failed")}>
-              Failed runs
-            </Button>
-            <Button variant="outlined" onClick={() => clear({ olderThanDays: 30 }, " older than 30 days")}>
-              Runs older than 30 days
-            </Button>
-            <Button variant="outlined" color="error" onClick={() => clear({}, "")}>
-              Every run of this skill
-            </Button>
-          </Stack>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setOpen(false)}>Cancel</Button>
-        </DialogActions>
-      </Dialog>
+      <ClearRunsDialog
+        open={open}
+        kind="skills"
+        skill={skill.name}
+        title={skill.task}
+        onClose={() => setOpen(false)}
+        onCleared={onCleared}
+      />
     </Paper>
   );
 }

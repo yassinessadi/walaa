@@ -301,3 +301,22 @@ def test_every_color_variable_is_defined_for_light_and_dark():
     assert used <= light, f"used but not defined: {used - light}"
     assert dark <= light, f"only in dark mode: {dark - light}"
     assert not re.search(r"(--[\w-]+):\s*var\(\1\)", css), "a variable defined as itself"
+
+
+def test_the_teach_plan_lives_in_the_data_folder(tmp_path):
+    """WALAA_DATA (and Docker's /data) moves the plan too, like everything else Walaa keeps."""
+    import os
+    import subprocess
+    import sys
+
+    from walaa import ROOT
+
+    out = subprocess.run(
+        [sys.executable, "-c", "from walaa.web import server; print(server.TEACH_FILE)"],
+        cwd=ROOT,
+        env={**os.environ, "WALAA_DATA": str(tmp_path), "PYTHONIOENCODING": "utf-8"},
+        capture_output=True,
+        text=True,
+        timeout=120,
+    ).stdout.strip()
+    assert out == str(tmp_path.resolve() / "teach.json")

@@ -1,16 +1,20 @@
 import { lazy } from "react";
 import { Navigate, Route, Routes } from "react-router";
-import Classic from "./pages/Classic";
-import Home from "./pages/Home";
+const Home = lazy(() => import("./pages/Home"));
 import Shell from "./Shell";
 
 // Each page loads when you first open it, so the app starts fast (the editor's React Flow is the biggest).
 const EditorPage = lazy(() => import("./editor/EditorPage"));
+const Find = lazy(() => import("./pages/Find"));
+const History = lazy(() => import("./pages/History"));
+const Settings = lazy(() => import("./pages/Settings"));
+const Sites = lazy(() => import("./pages/Sites"));
 const Skill = lazy(() => import("./pages/Skill"));
 const Skills = lazy(() => import("./pages/Skills"));
+const Teach = lazy(() => import("./pages/Teach"));
 const Waiting = lazy(() => import("./pages/Waiting"));
 
-/** Every page of the app. Pages not moved yet open the classic dashboard. */
+/** Every page of the app. */
 export default function App() {
   return (
     <Routes>
@@ -20,9 +24,13 @@ export default function App() {
         <Route path="editor" element={<EditorPage />} />
         <Route path="skills" element={<Skills />} />
         <Route path="skills/:name" element={<Skill />} />
-        <Route path="find" element={<Classic view="find" title="Find for me" />} />
-        <Route path="history" element={<Classic view="history" title="History" />} />
-        <Route path="settings" element={<Classic view="settings" title="Settings" />} />
+        <Route path="teach" element={<Teach />} />
+        <Route path="sites" element={<Sites />} />
+        <Route path="find" element={<Find />} />
+        <Route path="find/:id" element={<Find />} />
+        <Route path="history" element={<History />} />
+        <Route path="history/:skill" element={<History />} />
+        <Route path="settings" element={<Settings />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

@@ -1,3 +1,6 @@
+import CenterFocusStrongOutlined from "@mui/icons-material/CenterFocusStrongOutlined";
+import StopRounded from "@mui/icons-material/StopRounded";
+import { Alert, Box, Button, Chip, CircularProgress, Stack, Typography } from "@mui/material";
 import type { RunState } from "../api";
 
 interface Props {
@@ -7,63 +10,82 @@ interface Props {
   onShowStep: () => void;
 }
 
-const STATUS: Record<string, string> = {
-  running: "Running…",
-  done: "✓ Done",
-  failed: "✗ Failed",
-  stopped: "■ Stopped",
-  expired: "Nobody answered",
+const STATUS: Record<string, [string, "default" | "success" | "error" | "warning" | "info"]> = {
+  running: ["Running", "info"],
+  done: ["Done", "success"],
+  failed: ["Failed", "error"],
+  stopped: ["Stopped", "warning"],
+  expired: ["Nobody answered", "warning"],
 };
 
 /** What a run says while it runs: its messages, the question it waits on, and how it ended. */
 export default function RunPanel({ run, onStop, onAnswer, onShowStep }: Props) {
   if (!run)
-    return <p className="run-empty">Press ▶ Run: the step that is running lights up, and what the bloc says shows here.</p>;
+    return (
+      <Typography color="text.secondary" sx={{ p: 2 }}>
+        Press <b>Run</b>: the step that is running lights up on the canvas, and what the bloc says shows here.
+      </Typography>
+    );
   const running = run.status === "running";
+  const [label, color] = STATUS[run.status] ?? [run.status, "default"];
   return (
-    <div className="run">
-      <div className="run-head">
-        <span className={`run-status s-${run.status}`}>{STATUS[run.status] ?? run.status}</span>
+    <Box sx={{ p: 1.5 }}>
+      <Stack direction="row" spacing={1} sx={{ alignItems: "center", mb: 1 }}>
+        <Chip
+          size="small"
+          color={color}
+          label={label}
+          icon={running ? <CircularProgress size={12} color="inherit" sx={{ ml: "6px !important" }} /> : undefined}
+        />
         {running && (
-          <button className="small" onClick={onShowStep}>
+          <Button size="small" startIcon={<CenterFocusStrongOutlined />} onClick={onShowStep}>
             Show the step
-          </button>
+          </Button>
         )}
         {running && (
-          <button className="small danger" onClick={onStop}>
-            ■ Stop
-          </button>
+          <Button size="small" color="error" startIcon={<StopRounded />} onClick={onStop}>
+            Stop
+          </Button>
         )}
-      </div>
+      </Stack>
       {run.waiting && (
-        <div className="waiting" dir="auto">
-          <b>{run.waiting.question}?</b>
-          <div className="row">
-            <button className="primary" onClick={() => onAnswer("approve")}>
-              Yes
-            </button>
-            <button onClick={() => onAnswer("skip")}>No</button>
-            <button className="danger" onClick={() => onAnswer("stop")}>
-              Stop the bloc
-            </button>
-          </div>
-        </div>
+        <Alert
+          severity="info"
+          variant="outlined"
+          sx={{ mb: 1 }}
+          action={
+            <Stack direction="row" spacing={1}>
+              <Button size="small" variant="contained" onClick={() => onAnswer("approve")}>
+                Yes
+              </Button>
+              <Button size="small" onClick={() => onAnswer("skip")}>
+                No
+              </Button>
+              <Button size="small" color="error" onClick={() => onAnswer("stop")}>
+                Stop the bloc
+              </Button>
+            </Stack>
+          }
+        >
+          <b dir="auto">{run.waiting.question}?</b>
+        </Alert>
       )}
-      <ol className="run-lines" dir="auto">
+      <Box component="ol" className="log" dir="auto">
         {run.lines.map((l, i) => (
           <li key={i}>{l}</li>
         ))}
-      </ol>
+      </Box>
       {run.error && (
-        <p className="error" dir="auto">
-          {run.error}
-        </p>
+        <Alert severity="error" sx={{ mt: 1 }}>
+          <span dir="auto">{run.error}</span>
+        </Alert>
       )}
       {run.result && (
-        <p className="run-result" dir="auto">
-          Result: {run.result}
-        </p>
+        <Alert severity="success" icon={false} sx={{ mt: 1 }}>
+          <b>Result: </b>
+          <span dir="auto">{run.result}</span>
+        </Alert>
       )}
-    </div>
+    </Box>
   );
 }

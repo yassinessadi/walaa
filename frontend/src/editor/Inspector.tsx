@@ -1,7 +1,11 @@
+import CloseRounded from "@mui/icons-material/CloseRounded";
+import DeleteOutlineOutlined from "@mui/icons-material/DeleteOutlineOutlined";
+import { Button, IconButton, Tooltip } from "@mui/material";
 import type { ReactNode } from "react";
 import type { AgentFields, BlocInfo, Pair, StartFields, Tool, ToolFields, Models, SavedAgent } from "../api";
 import type { StepData, StepNodeType } from "./StepNode";
 import { CanChecklist, ModelPicker, canOptions, modelFromLine, modelToLine } from "./agentParts";
+import { IconTile } from "./QuickAdd";
 import { STEPS, labelOf } from "./steps";
 
 interface Props {
@@ -13,6 +17,7 @@ interface Props {
   models: Models | null;
   onChange: (patch: Partial<StepData>) => void;
   onDelete: () => void;
+  onClose: () => void;
 }
 
 const WHEN = ["", "daily at 09:00", "every 30 minutes", "every hour", "weekdays at 08:00", "mondays at 10:00"];
@@ -232,67 +237,73 @@ function AskAgentForm(props: { text: string; agents: SavedAgent[]; onChange: (te
   );
 }
 
-export default function Inspector({ node, tools, skills, blocs, agents, models, onChange, onDelete }: Props) {
-  if (!node) {
-    return (
-      <aside className="inspector empty">
-        <p>Click a step to change it.</p>
-        <p>Drag steps and tools from the left. Join the dots: the bottom dot is the next step, “do” the steps inside.</p>
-      </aside>
-    );
-  }
+export default function Inspector({ node, tools, skills, blocs, agents, models, onChange, onDelete, onClose }: Props) {
+  if (!node) return null;
   const d = node.data;
   const step = STEPS.find((s) => s.kind === d.kind);
   return (
     <aside className="inspector">
-      <h2>{labelOf(d.kind)}</h2>
-      {step && <p className="about">{step.hint}</p>}
-      {d.error && <p className="error">{d.error}</p>}
-      {d.kind === "start" && <StartForm f={d.fields as StartFields} onChange={(fields) => onChange({ fields })} />}
-      {d.kind === "use tool" && d.fields && (
-        <ToolForm f={d.fields as ToolFields} tools={tools} onChange={(fields) => onChange({ fields })} />
-      )}
-      {d.kind === "agent" && (
-        <AgentForm
-          f={d.fields as AgentFields}
-          tools={tools}
-          skills={skills}
-          blocs={blocs}
-          agents={agents}
-          models={models}
-          onChange={(fields) => onChange({ fields })}
-        />
-      )}
-      {d.kind === "ask agent" && <AskAgentForm text={d.text ?? ""} agents={agents} onChange={(text) => onChange({ text })} />}
-      {d.kind !== "start" && d.kind !== "agent" && !(d.kind === "use tool" && d.fields) && (
-        <Field label="The line" hint="As you would write it in the bloc. The panel below shows the whole bloc.">
+      <header className="inspector-head">
+        <IconTile kind={d.kind} size={36} />
+        <div>
+          <h2>{labelOf(d.kind)}</h2>
+          {step && <p className="about">{step.hint}</p>}
+          {d.kind === "start" && <p className="about">Where the bloc starts: its name, when it runs, what you give it.</p>}
+        </div>
+        <Tooltip title="Close (Esc)">
+          <IconButton size="small" onClick={onClose} sx={{ ml: "auto", alignSelf: "flex-start" }}>
+            <CloseRounded fontSize="small" />
+          </IconButton>
+        </Tooltip>
+      </header>
+      <div className="inspector-body">
+        {d.error && <p className="error">{d.error}</p>}
+        {d.kind === "start" && <StartForm f={d.fields as StartFields} onChange={(fields) => onChange({ fields })} />}
+        {d.kind === "use tool" && d.fields && (
+          <ToolForm f={d.fields as ToolFields} tools={tools} onChange={(fields) => onChange({ fields })} />
+        )}
+        {d.kind === "agent" && (
+          <AgentForm
+            f={d.fields as AgentFields}
+            tools={tools}
+            skills={skills}
+            blocs={blocs}
+            agents={agents}
+            models={models}
+            onChange={(fields) => onChange({ fields })}
+          />
+        )}
+        {d.kind === "ask agent" && <AskAgentForm text={d.text ?? ""} agents={agents} onChange={(text) => onChange({ text })} />}
+        {d.kind !== "start" && d.kind !== "agent" && !(d.kind === "use tool" && d.fields) && (
+          <Field label="The line" hint="As you would write it in the bloc. The panel below shows the whole bloc.">
+            <textarea
+              dir="auto"
+              rows={3}
+              className="mono"
+              value={d.text ?? ""}
+              onChange={(e) => onChange({ text: e.target.value })}
+            />
+          </Field>
+        )}
+        {d.kind === "use tool" && d.fields && (
+          <button className="small" onClick={() => onChange({ fields: undefined })}>
+            Edit as text
+          </button>
+        )}
+        <Field label="Note" hint="A comment for people; Walaa doesn't run it.">
           <textarea
             dir="auto"
-            rows={3}
-            className="mono"
-            value={d.text ?? ""}
-            onChange={(e) => onChange({ text: e.target.value })}
+            rows={2}
+            value={d.note.join("\n")}
+            onChange={(e) => onChange({ note: e.target.value ? e.target.value.split("\n") : [] })}
           />
         </Field>
-      )}
-      {d.kind === "use tool" && d.fields && (
-        <button className="small" onClick={() => onChange({ fields: undefined })}>
-          Edit as text
-        </button>
-      )}
-      <Field label="Note" hint="A comment for people; Walaa doesn't run it.">
-        <textarea
-          dir="auto"
-          rows={2}
-          value={d.note.join("\n")}
-          onChange={(e) => onChange({ note: e.target.value ? e.target.value.split("\n") : [] })}
-        />
-      </Field>
-      {d.kind !== "start" && (
-        <button className="danger" onClick={onDelete}>
-          Delete this step
-        </button>
-      )}
+        {d.kind !== "start" && (
+          <Button color="error" size="small" startIcon={<DeleteOutlineOutlined />} onClick={onDelete} sx={{ mt: 1 }}>
+            Delete this step
+          </Button>
+        )}
+      </div>
     </aside>
   );
 }

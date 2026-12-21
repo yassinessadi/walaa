@@ -124,6 +124,8 @@ export interface Tool {
   ready: boolean;
   why: string;
   actions: ToolAction[];
+  /** A tool's own key (like TMDB's): saved encrypted, only its last 4 characters shown. */
+  key?: { set: boolean; label: string; hint?: string; help?: string } | null;
 }
 
 export interface BlocInfo {
@@ -131,6 +133,19 @@ export interface BlocInfo {
   title: string;
   about: string;
   ok: boolean;
+  when?: string | null;
+  cron?: string | null;
+  nextRun?: string | null;
+  lastRun?: { status: string; startedAt: string } | null;
+}
+
+/** A page, extension or file a "make …" line made (GET /blocs/made). */
+export interface Made {
+  id: string;
+  kind: "page" | "extension" | "file" | string;
+  files: string[];
+  folder: string;
+  url: string | null;
 }
 
 /** A question a run asks before a risky step (data/approvals/<id>.json). */
@@ -238,6 +253,226 @@ export interface Health {
   providerLabel: string;
 }
 
+/** One skill run (GET /runs). */
+export interface SkillRun {
+  id: string;
+  skill: string;
+  source: string;
+  status: string;
+  startedAt: string;
+  endedAt?: string;
+  stepsDone: number;
+  stoppedAt: { n: number; description: string; result?: string; screenshot?: string } | null;
+  score: { done: number; total: number } | null;
+  error?: string | null;
+  read: Record<string, string>;
+  page?: { title?: string; url?: string } | null;
+  endShot?: string | null;
+  foundByAi: { n: number; description: string; how: string }[];
+}
+
+/** One bloc run (GET /blocs/runs). */
+export interface BlocRun {
+  file: string;
+  id?: string;
+  bloc: string;
+  source: string;
+  status: string;
+  startedAt: string;
+  endedAt?: string;
+  lines?: string[];
+  result?: string;
+  error?: string;
+}
+
+export interface Overview {
+  savedMinutesWeek: number;
+  timeKnown: boolean;
+  runsWeek: number;
+  doneWeek: number;
+  skillsOn: number;
+  mistakesWeek: number;
+  today: { at: string; skill: string; status: string; stepsDone?: number; source?: string }[];
+}
+
+/** "I noticed something": a suggestion from what Walaa saw (GET /insights). */
+export interface Insight {
+  kind: string;
+  title: string;
+  text: string;
+  action?: {
+    type: "schedule" | "review" | "make" | "teach" | string;
+    skill?: string;
+    task?: string;
+    hosts?: string[];
+    recordings?: string[];
+    label?: string;
+  };
+}
+
+/** What "Ask Walaa" proposes for a wish. Nothing runs until you press its button. */
+export interface Proposal {
+  action: "run_skill" | "run_bloc" | "schedule_skill" | "write_bloc" | "find" | "open" | "teach" | "answer" | "unclear" | string;
+  say: string;
+  name?: string;
+  title?: string;
+  values?: Record<string, string>;
+  when?: string;
+  cron?: string;
+  text?: string;
+  place?: string;
+  url?: string;
+  suggest?: ("teach" | "write_bloc")[];
+  wish?: string;
+}
+
+export interface AppSettings {
+  ai: AiSettings;
+  telegram: TelegramStatus;
+  claudeDesktop: DesktopStatus;
+}
+
+export interface Recording {
+  id: string;
+  task: string;
+  steps: number;
+  typed: number;
+  clicks: number;
+  hosts: string[];
+  recordedAt: string;
+}
+
+/** What the person is about to show (POST /teach), and what the AI understood (POST /understand). */
+export interface TeachPlan {
+  task: string;
+  sites: string[];
+  minutes?: number | null;
+  when?: string;
+  cron?: string | null;
+  reads?: string;
+  writes?: string;
+  sends?: string;
+  risky?: string;
+  question?: string;
+  showTip?: string;
+}
+
+/** What the extension is recording right now (GET /watch). */
+export interface WatchSession {
+  task: string;
+  allowedHosts: string[];
+  startedAt: string;
+  steps: { text: string; value?: string; private?: boolean }[];
+}
+
+export interface FindRequest {
+  query: string;
+  budget?: string;
+  location?: string;
+  needs?: string;
+  sort?: string;
+  page?: string;
+}
+
+export interface FindItem {
+  title: string;
+  url?: string;
+  site?: string;
+  kind?: string;
+  image?: string;
+  price?: number | null;
+  price_text?: string;
+  currency?: string;
+  location?: string;
+  address?: string;
+  rating?: number | null;
+  reviews?: number | null;
+  seller?: string;
+  condition?: string;
+  description?: string;
+  fits?: string;
+  hours?: string;
+  phone?: string;
+  channel?: string;
+  duration?: string;
+  review?: string;
+  pros?: string[];
+  cons?: string[];
+  notes?: string;
+  picked?: boolean;
+}
+
+/** A saved search and what it found (data/finds/<id>.json). */
+export interface Find {
+  id: string;
+  at: string;
+  kind?: string;
+  request: FindRequest;
+  summary?: string;
+  bestPick?: string;
+  bestPickWhy?: string;
+  notice?: string;
+  verdict?: string;
+  tips?: string[];
+  results: FindItem[];
+}
+
+/** A page the person gave Walaa from the extension (Read this page for Walaa). */
+export interface GivenPage {
+  id: string;
+  title: string;
+  url: string;
+  links: number;
+  at: number;
+}
+
+export interface ProviderInfo {
+  label: string;
+  maker: string;
+  keysUrl: string;
+  model: string;
+  defaultModel: string;
+  key: { set: boolean; source: string | null; hint: string; at?: string | null };
+}
+
+/** Settings → AI (GET /settings, "ai"). */
+export interface AiSettings {
+  provider: string;
+  providers: Record<string, ProviderInfo>;
+  encrypted: boolean;
+  localUrl: string;
+  localIsThisComputer: boolean;
+  localSearch: boolean;
+  search: { engine: string | null; ready: boolean; searxngUrl: string; braveKey: { set: boolean; hint: string } };
+}
+
+export interface TelegramStatus {
+  connected: boolean;
+  botName?: string | null;
+  paired: boolean;
+  chatName?: string | null;
+  pairCode?: string | null;
+  pairLink?: string | null;
+  pairExpires?: string | null;
+  running: boolean;
+  webhook?: string | null;
+  problem?: string | null;
+}
+
+export interface DesktopStatus {
+  installed: boolean;
+  connected: boolean;
+  configs: string[];
+  snippet: unknown;
+}
+
+export interface TrashItem {
+  id: string;
+  kind: string;
+  label: string;
+  at: string;
+}
+
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(path, {
     method,
@@ -298,7 +533,7 @@ export const api = {
   runSkill: (skill: string, values: Record<string, string>, show: boolean, askEach: boolean) =>
     call<{ started: boolean; id: string }>("POST", "/runs", { skill, values, show, ask_each: askEach }),
   activeRun: () => call<{ skill: string; source: string; lines: string[]; startedAt: string } | null>("GET", "/runs/active"),
-  clearRuns: (skill: string, filter: { status?: "failed"; olderThanDays?: number }) =>
+  clearRuns: (skill: string | null, filter: { status?: "failed"; olderThanDays?: number }) =>
     call<{ removed: number }>("POST", "/runs/clear", { skill, ...filter }),
   signIn: (url: string) => call<unknown>("POST", "/signin", { url }),
   schedules: () => call<{ running: boolean; schedules: Schedule[] }>("GET", "/schedules"),
@@ -306,6 +541,72 @@ export const api = {
     call<Schedule>("POST", "/schedules", { skill, cron, values, show }),
   removeSchedule: (id: string) => call<unknown>("DELETE", `/schedules/${encodeURIComponent(id)}`),
   health: () => call<Health>("GET", "/health"),
+  runs: (skill?: string, limit = 200) =>
+    call<SkillRun[]>("GET", `/runs?limit=${limit}${skill ? `&skill=${encodeURIComponent(skill)}` : ""}`),
+  deleteRun: (id: string) => call<unknown>("DELETE", `/runs/${encodeURIComponent(id)}`),
+  resumeRun: (id: string) =>
+    call<{ from: number; description: string }>("POST", `/runs/${encodeURIComponent(id)}/resume`, { show: true }),
+  blocRuns: (limit = 100) => call<BlocRun[]>("GET", `/blocs/runs?limit=${limit}`),
+  deleteBloc: (name: string) => call<unknown>("DELETE", `/blocs/${encodeURIComponent(name)}`),
+  checkBloc: (text: string) => call<CheckResult>("POST", "/blocs/check", { text }),
+  blocReference: () => call<{ reference: string }>("GET", "/blocs/reference"),
+  made: () => call<Made[]>("GET", "/blocs/made"),
+  deleteBlocRun: (file: string) => call<unknown>("DELETE", `/blocs/runs/${encodeURIComponent(file)}`),
+  clearBlocRuns: (filter: { olderThanDays?: number; bloc?: string }) =>
+    call<{ removed: number }>("POST", "/blocs/runs/clear", filter),
+  overview: () => call<Overview>("GET", "/overview"),
+  insights: () => call<Insight[]>("GET", "/insights"),
+  settings: () => call<AppSettings>("GET", "/settings"),
+  ask: (text: string) => call<Proposal>("POST", "/ask", { text }),
+  runBloc: (name: string, inputs: Record<string, string>) =>
+    call<{ started: boolean; id: string }>("POST", `/blocs/${encodeURIComponent(name)}/run`, { inputs }),
+  addScheduleCron: (skill: string, cron: string, values: Record<string, string>) =>
+    call<Schedule>("POST", "/schedules", { skill, cron, values }),
+  writeBloc: (description: string, current?: string) =>
+    call<{ text: string; note?: string; check?: { ok: boolean } }>("POST", "/blocs/write", { description, current }),
+  recordings: () => call<Recording[]>("GET", "/recordings"),
+  deleteRecording: (id: string) => call<unknown>("DELETE", `/recordings/${encodeURIComponent(id)}`),
+  makeSkill: (recordings: string[], name: string | null, ai: boolean, minutesSaved: number | null) =>
+    call<Skill>("POST", "/skills", { recordings, name, ai, minutesSaved }),
+  understand: (description: string) => call<TeachPlan>("POST", "/understand", { description }),
+  teachPlan: () => call<TeachPlan | null>("GET", "/teach"),
+  setTeachPlan: (plan: { task: string; sites: string[]; minutes: number | null; when: string; cron: string | null }) =>
+    call<TeachPlan>("POST", "/teach", plan),
+  clearTeachPlan: () => call<unknown>("DELETE", "/teach"),
+  watch: () => call<WatchSession | null>("GET", "/watch"),
+  find: (request: FindRequest) => call<Find>("POST", "/finds", request),
+  finds: () => call<{ id: string; query: string; count: number; at: string }[]>("GET", "/finds"),
+  findOne: (id: string) => call<Find>("GET", `/finds/${encodeURIComponent(id)}`),
+  reviewFind: (id: string) => call<Find>("POST", `/finds/${encodeURIComponent(id)}/review`),
+  deleteFind: (id: string) => call<unknown>("DELETE", `/finds/${encodeURIComponent(id)}`),
+  clearFinds: () => call<unknown>("POST", "/finds/clear"),
+  pages: () => call<GivenPage[]>("GET", "/pages"),
+  deletePage: (id: string) => call<unknown>("DELETE", `/pages/${encodeURIComponent(id)}`),
+  setAi: (body: {
+    provider: string;
+    model?: string;
+    localUrl?: string;
+    localSearch?: boolean;
+    searchEngine?: string;
+    searxngUrl?: string;
+  }) => call<unknown>("PUT", "/settings/ai", body),
+  saveKey: (provider: string, value: string) => call<unknown>("PUT", `/settings/keys/${provider}`, { value }),
+  removeKey: (provider: string) => call<unknown>("DELETE", `/settings/keys/${provider}`),
+  saveSearchKey: (value: string) => call<unknown>("PUT", "/settings/search-key", { value }),
+  removeSearchKey: () => call<unknown>("DELETE", "/settings/search-key"),
+  localModels: () => call<{ models: string[] }>("GET", "/settings/local-models"),
+  testAi: () => call<{ model: string; asked?: string }>("POST", "/settings/ai/test"),
+  connectTelegram: (value: string) => call<unknown>("PUT", "/settings/telegram", { value }),
+  newPairCode: () => call<unknown>("POST", "/settings/telegram/pair"),
+  takeOverBot: () => call<unknown>("POST", "/settings/telegram/take-over"),
+  disconnectTelegram: () => call<unknown>("DELETE", "/settings/telegram"),
+  addToDesktop: () => call<unknown>("POST", "/settings/claude-desktop"),
+  removeFromDesktop: () => call<unknown>("DELETE", "/settings/claude-desktop"),
+  saveToolKey: (tool: string, value: string) => call<unknown>("PUT", `/tools/${encodeURIComponent(tool)}/key`, { value }),
+  removeToolKey: (tool: string) => call<unknown>("DELETE", `/tools/${encodeURIComponent(tool)}/key`),
+  trash: () => call<{ items: TrashItem[]; days: number }>("GET", "/trash"),
+  restore: (id: string) => call<unknown>("POST", `/trash/${encodeURIComponent(id)}/restore`),
+  emptyTrash: () => call<unknown>("POST", "/trash/empty"),
   tools: () => call<{ tools: Tool[] }>("GET", "/tools"),
   skills: () => call<{ name: string }[] | { skills: { name: string }[] }>("GET", "/skills"),
 };

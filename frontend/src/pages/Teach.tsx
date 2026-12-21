@@ -1,0 +1,529 @@
+import CloseOutlined from "@mui/icons-material/CloseOutlined";
+import LockOutlined from "@mui/icons-material/LockOutlined";
+import {
+  Alert,
+  Box,
+  Button,
+  Checkbox,
+  Chip,
+  FormControlLabel,
+  IconButton,
+  Paper,
+  Stack,
+  Step,
+  StepLabel,
+  Stepper,
+  TextField,
+  Typography,
+} from "@mui/material";
+import { useCallback, useEffect, useState } from "react";
+import { useLocation, useNavigate } from "react-router";
+import { api, type Health, type Recording, type TeachPlan } from "../api";
+import { messageOf, useNotify } from "../notify";
+import { when } from "../words";
+
+const SUGGESTIONS = [
+  "Every morning I search YouTube for new anime episodes and open the first result",
+  "Every Monday I copy unpaid invoices from my sheet and email each client a reminder",
+  "When a lead fills my contact form, I add them to a Google Sheet",
+];
+
+interface Message {
+  who: "you" | "walaa";
+  text: string;
+  sites?: string[];
+  extra?: string;
+}
+
+const firstWords = (text: string) => text.split(/\s+/).slice(0, 6).join(" ");
+
+/** What I understood: the task, the sites to watch and the time it takes, before anything is recorded. */
+function Understood({
+  plan,
+  showing,
+  onShow,
+  onReset,
+}: {
+  plan: TeachPlan | null;
+  showing: boolean;
+  onShow: (p: TeachPlan) => void;
+  onReset: () => void;
+}) {
+  const say = useNotify();
+  const [task, setTask] = useState(plan?.task ?? "");
+  const [sites, setSites] = useState((plan?.sites ?? []).join(", "));
+  const [minutes, setMinutes] = useState(plan?.minutes ? String(plan.minutes) : "");
+  useEffect(() => {
+    setTask(plan?.task ?? "");
+    setSites((plan?.sites ?? []).join(", "));
+    setMinutes(plan?.minutes ? String(plan.minutes) : "");
+  }, [plan]);
+
+  if (!plan)
+    return (
+      <Paper variant="outlined" sx={{ p: 2.5 }}>
+        <Typography variant="h6" gutterBottom>
+          What I understood
+        </Typography>
+        <Typography color="text.secondary">
+          Tell me the task, and I'll show you here what I'll watch before anything starts.
+        </Typography>
+      </Paper>
+    );
+
+  async function show() {
+    try {
+      const m = parseFloat(minutes);
+      const saved = await api.setTeachPlan({
+        task: task.trim(),
+        sites: sites
+          .split(",")
+          .map((x) => x.trim())
+          .filter(Boolean),
+        minutes: m > 0 ? m : null,
+        when: plan?.when ?? "",
+        cron: plan?.cron ?? null,
+      });
+      onShow({ ...plan, ...saved });
+    } catch (err) {
+      say(messageOf(err), true);
+    }
+  }
+
+  const row = (label: string, value?: string) =>
+    value ? (
+      <Box sx={{ display: "contents" }}>
+        <Typography color="text.secondary">{label}</Typography>
+        <Typography>{value}</Typography>
+      </Box>
+    ) : null;
+  const first = plan.sites[0];
+
+  return (
+    <Paper variant="outlined" sx={{ p: 2.5 }}>
+      <Typography variant="h6" gutterBottom>
+        What I understood
+      </Typography>
+      <Box sx={{ display: "grid", gridTemplateColumns: "max-content 1fr", gap: 1.5, alignItems: "center", mb: 2 }}>
+        <Typography color="text.secondary">Task</Typography>
+        <TextField
+          size="small"
+          value={task}
+          onChange={(e) => setTask(e.target.value)}
+          slotProps={{ htmlInput: { maxLength: 80, "aria-label": "Task name" } }}
+        />
+        {row("When", plan.when)}
+        <Typography color="text.secondary">Watches</Typography>
+        <TextField
+          size="small"
+          value={sites}
+          onChange={(e) => setSites(e.target.value)}
+          placeholder="www.youtube.com, mail.google.com"
+          slotProps={{ htmlInput: { "aria-label": "Sites" } }}
+        />
+        {row("Reads", plan.reads)}
+        {row("Writes", plan.writes)}
+        {row("Sends", plan.sends)}
+        <Typography color="text.secondary">Time</Typography>
+        <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+          <TextField
+            size="small"
+            type="number"
+            value={minutes}
+            onChange={(e) => setMinutes(e.target.value)}
+            placeholder="min"
+            sx={{ width: 100 }}
+            slotProps={{ htmlInput: { min: 1, max: 600, "aria-label": "Minutes" } }}
+          />
+          <Typography variant="body2" color="text.secondary">
+            min each time, your estimate
+          </Typography>
+        </Stack>
+      </Box>
+      {plan.risky && (
+        <Alert severity="warning" icon={<LockOutlined />} sx={{ mb: 1.5 }}>
+          I'll always ask you before: {plan.risky}.
+        </Alert>
+      )}
+      <Typography variant="body2" sx={{ mb: 1.5 }}>
+        {plan.showTip || "Do the task once, then once more changing only what changes, so I learn which parts vary."}
+      </Typography>
+      <Button variant="contained" onClick={show}>
+        {showing ? "Update" : "Show me once"}
+      </Button>
+      {showing && (
+        <Paper sx={{ p: 2, mt: 2, bgcolor: "action.hover" }} elevation={0}>
+          <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
+            Now show me
+          </Typography>
+          <Box component="ol" sx={{ pl: 2.5, my: 1, "& li": { mb: 0.5 } }}>
+            <li>
+              In Chrome, open <b>{first || "the site"}</b> where the task starts.
+            </li>
+            <li>
+              Click the Walaa icon. I've filled in the task and sites; press <b>Start watching</b>.
+            </li>
+            <li>
+              Do the task, then press <b>Done, I finished</b>.
+            </li>
+            <li>
+              Do it <b>once more</b> with different values (another search, another order).
+            </li>
+          </Box>
+          <Typography variant="body2" color="text.secondary">
+            This page turns dark while I watch, so you always know I'm recording.
+          </Typography>
+          <Button size="small" onClick={onReset} sx={{ mt: 1, px: 0 }}>
+            Start over
+          </Button>
+        </Paper>
+      )}
+    </Paper>
+  );
+}
+
+/** Pick one or two recordings of the same task, and make a skill from them. */
+function Recordings({ health, plan, picked: initial }: { health: Health | null; plan: TeachPlan | null; picked: string[] }) {
+  const say = useNotify();
+  const navigate = useNavigate();
+  const [recs, setRecs] = useState<Recording[]>([]);
+  const [picked, setPicked] = useState<string[]>(initial);
+  const [confirm, setConfirm] = useState<string | null>(null);
+  const [name, setName] = useState("");
+  const [useAi, setUseAi] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const aiReady = !!health?.aiReady;
+
+  const load = useCallback(
+    () =>
+      api
+        .recordings()
+        .then(setRecs)
+        .catch(() => {}),
+    [],
+  );
+  useEffect(() => {
+    void load();
+    const timer = window.setInterval(() => document.visibilityState === "visible" && void load(), 4000);
+    return () => window.clearInterval(timer);
+  }, [load]);
+  useEffect(() => setPicked((p) => p.filter((id) => recs.some((r) => r.id === id))), [recs]);
+
+  const toggle = (id: string) =>
+    setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...(p.length >= 2 ? p.slice(1) : p), id]));
+
+  async function make() {
+    setBusy(true);
+    try {
+      const s = await api.makeSkill(picked, name.trim() || null, aiReady && useAi, plan?.minutes || null);
+      await api.clearTeachPlan().catch(() => {});
+      say(`Learned “${s.task}”. Review it before it runs on its own.`);
+      navigate(`/skills/${encodeURIComponent(s.name)}`);
+    } catch (err) {
+      say(messageOf(err), true);
+      setBusy(false);
+    }
+  }
+
+  async function remove(id: string) {
+    try {
+      await api.deleteRecording(id);
+      setConfirm(null);
+      void load();
+    } catch (err) {
+      say(messageOf(err), true);
+    }
+  }
+
+  return (
+    <Paper variant="outlined" sx={{ p: 2.5 }}>
+      <Stack direction="row" sx={{ justifyContent: "space-between", alignItems: "baseline", mb: 1.5 }}>
+        <Typography variant="h6">Your recordings</Typography>
+        <Typography variant="caption" color="text.secondary">
+          pick one or two of the same task
+        </Typography>
+      </Stack>
+      {recs.length === 0 && <Typography color="text.secondary">No recordings yet.</Typography>}
+      <Stack spacing={1}>
+        {recs.map((r) => {
+          const sel = picked.includes(r.id);
+          const empty = r.typed + r.clicks === 0;
+          return (
+            <Paper
+              key={r.id}
+              variant="outlined"
+              onClick={() => toggle(r.id)}
+              sx={{
+                p: 1.25,
+                display: "flex",
+                gap: 1,
+                alignItems: "flex-start",
+                cursor: "pointer",
+                borderColor: sel ? "primary.main" : undefined,
+                bgcolor: sel ? "action.selected" : undefined,
+              }}
+            >
+              <Checkbox
+                size="small"
+                checked={sel}
+                tabIndex={-1}
+                sx={{ p: 0.25 }}
+                slotProps={{ input: { "aria-label": `Pick ${r.task}` } }}
+              />
+              <Box sx={{ flex: 1, minWidth: 0 }}>
+                <Typography sx={{ fontWeight: 500 }}>{r.task}</Typography>
+                <Typography variant="body2" color="text.secondary">
+                  {when(r.recordedAt)} · {r.typed} typed · {r.clicks} clicks · {r.hosts.join(", ")}
+                </Typography>
+                {empty && (
+                  <Typography variant="body2" color="warning.main">
+                    Nothing was recorded. Reload the extension and the tab, then try again.
+                  </Typography>
+                )}
+              </Box>
+              {confirm === r.id ? (
+                <Stack direction="row" onClick={(e) => e.stopPropagation()}>
+                  <Button size="small" color="error" onClick={() => remove(r.id)}>
+                    Delete
+                  </Button>
+                  <Button size="small" onClick={() => setConfirm(null)}>
+                    Keep
+                  </Button>
+                </Stack>
+              ) : (
+                <IconButton
+                  size="small"
+                  aria-label="Delete"
+                  title="Delete this recording"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setConfirm(r.id);
+                  }}
+                >
+                  <CloseOutlined fontSize="small" />
+                </IconButton>
+              )}
+            </Paper>
+          );
+        })}
+      </Stack>
+      {picked.length > 0 && (
+        <Stack spacing={1.5} sx={{ mt: 2 }}>
+          <TextField
+            size="small"
+            label="Skill name (optional)"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            slotProps={{ htmlInput: { maxLength: 40 } }}
+          />
+          <FormControlLabel
+            control={<Checkbox checked={aiReady && useAi} disabled={!aiReady} onChange={(e) => setUseAi(e.target.checked)} />}
+            label={
+              aiReady ? `Let ${health?.providerLabel} name things and check risky steps` : "AI is off (connect one in Settings)"
+            }
+          />
+          <Box>
+            <Button variant="contained" disabled={busy} onClick={make}>
+              {busy
+                ? aiReady && useAi
+                  ? `Learning… (asking ${health?.providerLabel})`
+                  : "Learning…"
+                : picked.length === 2
+                  ? "Make skill from both"
+                  : "Make skill from 1 recording"}
+            </Button>
+          </Box>
+        </Stack>
+      )}
+    </Paper>
+  );
+}
+
+/** Teach a new task: tell it, show it once or twice in Chrome, then make it a skill. */
+export default function Teach() {
+  const state = (useLocation().state ?? {}) as { task?: string; hosts?: string[]; recordings?: string[] };
+  const [health, setHealth] = useState<Health | null>(null);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [text, setText] = useState(state.task ?? "");
+  const [busy, setBusy] = useState(false);
+  const [plan, setPlan] = useState<TeachPlan | null>(state.task && state.hosts ? { task: state.task, sites: state.hosts } : null);
+  const [showing, setShowing] = useState(false);
+
+  useEffect(() => {
+    api
+      .health()
+      .then(setHealth)
+      .catch(() => {});
+    // A task you were in the middle of showing (the extension reads the same plan).
+    api
+      .teachPlan()
+      .then((p) => {
+        if (p && !state.task) {
+          setPlan(p);
+          setShowing(true);
+        }
+      })
+      .catch(() => {});
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function send() {
+    const t = text.trim();
+    if (!t) return;
+    const mine: Message = { who: "you", text: t };
+    setText("");
+    if (!health?.aiReady) {
+      setPlan({ task: firstWords(t), sites: [] });
+      setMessages((m) => [
+        ...m,
+        mine,
+        {
+          who: "walaa",
+          text: "Check the card on the right: give the task a short name and tell me which sites it uses. (Connect an AI in Settings and I'll work this out myself.)",
+        },
+      ]);
+      return;
+    }
+    setMessages((m) => [...m, mine]);
+    setBusy(true);
+    try {
+      const u = await api.understand(t);
+      setPlan(u);
+      setMessages((m) => [
+        ...m,
+        {
+          who: "walaa",
+          text: u.sites.length
+            ? `I'll watch only ${u.sites.join(" and ")}. Everything else stays hidden.`
+            : "Which sites does this task use? Add them on the right.",
+          sites: u.sites,
+          extra: u.question,
+        },
+      ]);
+    } catch (err) {
+      setMessages((m) => [
+        ...m,
+        { who: "walaa", text: `I couldn't work it out (${messageOf(err)}). Fill in the card on the right.` },
+      ]);
+      setPlan((p) => p ?? { task: firstWords(t), sites: [] });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function reset() {
+    await api.clearTeachPlan().catch(() => {});
+    setMessages([]);
+    setPlan(null);
+    setShowing(false);
+  }
+
+  const bubble = (m: Message, i: number) => (
+    <Box
+      key={i}
+      sx={{
+        alignSelf: m.who === "you" ? "flex-end" : "flex-start",
+        maxWidth: "85%",
+        px: 1.75,
+        py: 1.25,
+        borderRadius: 2,
+        bgcolor: m.who === "you" ? "primary.main" : "action.hover",
+        color: m.who === "you" ? "primary.contrastText" : "text.primary",
+      }}
+    >
+      <Typography dir="auto">{m.text}</Typography>
+      {m.sites && m.sites.length > 0 && (
+        <Stack direction="row" sx={{ gap: 0.5, flexWrap: "wrap", mt: 1 }}>
+          {m.sites.map((h) => (
+            <Chip key={h} size="small" color="secondary" label={`${h} · connected`} />
+          ))}
+        </Stack>
+      )}
+      {m.extra && (
+        <Typography variant="body2" sx={{ opacity: 0.8, mt: 0.5 }}>
+          {m.extra}
+        </Typography>
+      )}
+    </Box>
+  );
+
+  return (
+    <Stack spacing={3} sx={{ maxWidth: 1200 }}>
+      <Stack direction="row" sx={{ justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 2 }}>
+        <Stepper activeStep={showing ? 1 : 0} sx={{ flex: 1, minWidth: 320, maxWidth: 560 }}>
+          {["Tell", "Show", "Review", "Relax"].map((l) => (
+            <Step key={l}>
+              <StepLabel>{l}</StepLabel>
+            </Step>
+          ))}
+        </Stepper>
+        <Chip icon={<LockOutlined />} color="success" variant="outlined" label="Private · runs on this computer" />
+      </Stack>
+      <Typography variant="h4" sx={{ fontWeight: 700 }}>
+        What do you do every week that you wish you didn't?
+      </Typography>
+      <Box sx={{ display: "grid", gap: 2.5, gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" }, alignItems: "start" }}>
+        <Paper variant="outlined" sx={{ p: 2.5 }}>
+          <Stack spacing={1.5} sx={{ mb: 2, minHeight: 120 }}>
+            {messages.length === 0 && (
+              <>
+                <Typography variant="body2" color="text.secondary">
+                  For example:
+                </Typography>
+                {SUGGESTIONS.map((s) => (
+                  <Chip
+                    key={s}
+                    label={s}
+                    onClick={() => setText(s)}
+                    sx={{ height: "auto", py: 0.75, justifyContent: "flex-start", "& .MuiChip-label": { whiteSpace: "normal" } }}
+                  />
+                ))}
+              </>
+            )}
+            {messages.map(bubble)}
+            {busy && bubble({ who: "walaa", text: "Thinking…" }, -1)}
+          </Stack>
+          <Box
+            component="form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void send();
+            }}
+            sx={{ display: "flex", gap: 1, alignItems: "flex-start" }}
+          >
+            <TextField
+              fullWidth
+              multiline
+              maxRows={6}
+              size="small"
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  void send();
+                }
+              }}
+              placeholder="Describe the task in your own words…"
+              slotProps={{ htmlInput: { maxLength: 2000, dir: "auto", "aria-label": "Describe the task" } }}
+            />
+            <Button type="submit" variant="contained" disabled={busy}>
+              Send
+            </Button>
+          </Box>
+        </Paper>
+        <Stack spacing={2.5}>
+          <Understood
+            plan={plan}
+            showing={showing}
+            onShow={(p) => {
+              setPlan(p);
+              setShowing(true);
+            }}
+            onReset={reset}
+          />
+          <Recordings health={health} plan={plan} picked={state.recordings ?? []} />
+        </Stack>
+      </Box>
+    </Stack>
+  );
+}

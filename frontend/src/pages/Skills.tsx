@@ -133,7 +133,7 @@ export default function Skills() {
               {picking ? "Done" : "Select"}
             </Button>
           )}
-          <Button variant="contained" startIcon={<AddOutlined />} href="/classic#teach">
+          <Button variant="contained" startIcon={<AddOutlined />} component={Link} to="/teach">
             Teach a new task
           </Button>
         </Stack>
@@ -148,7 +148,7 @@ export default function Skills() {
           <Typography color="text.secondary" sx={{ mb: 2 }}>
             Show Walaa a task once in Chrome and it becomes a skill you can run any time.
           </Typography>
-          <Button variant="contained" href="/classic#teach">
+          <Button variant="contained" component={Link} to="/teach">
             Teach a new task
           </Button>
         </Paper>

@@ -1,6 +1,15 @@
-import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
+import CheckCircleRounded from "@mui/icons-material/CheckCircleRounded";
+import ContentCopyOutlined from "@mui/icons-material/ContentCopyOutlined";
+import DeleteOutlineOutlined from "@mui/icons-material/DeleteOutlineOutlined";
+import ErrorRounded from "@mui/icons-material/ErrorRounded";
+import ModeCommentOutlined from "@mui/icons-material/ModeCommentOutlined";
+import AddRounded from "@mui/icons-material/AddRounded";
+import { CircularProgress } from "@mui/material";
+import { Handle, NodeToolbar, Position, type Node, type NodeProps } from "@xyflow/react";
 import { memo, type CSSProperties } from "react";
 import type { AgentFields, StartFields, ToolFields } from "../api";
+import { useActions } from "./actions";
+import { StepIcon } from "./icons";
 import { HANDLE_LABEL, colorOf, handlesOf, labelOf } from "./steps";
 
 export interface StepData extends Record<string, unknown> {
@@ -11,16 +20,17 @@ export interface StepData extends Record<string, unknown> {
   error?: string;
   risky?: boolean;
   run?: "now" | "done"; // while a run is followed: the step running now, or one it went through
+  free?: string[]; // the dots with no arrow out yet: they get a "+"
 }
 
 export type StepNodeType = Node<StepData, "step">;
 
 /** What a node says on the canvas: short, the full line is in the panel on the right. */
-function summary(d: StepData): string {
+export function summary(d: StepData): string {
   if (d.kind === "start") {
     const f = d.fields as StartFields | undefined;
     const parts = [f?.name || "A new bloc"];
-    if (f?.when) parts.push(`⏰ ${f.when}`);
+    if (f?.when) parts.push(f.when);
     if (f?.inputs?.length) parts.push(`inputs: ${f.inputs.map((i) => i[0]).join(", ")}`);
     return parts.join(" · ");
   }
@@ -35,48 +45,81 @@ function summary(d: StepData): string {
   return d.text ?? "";
 }
 
-const HANDLE_STYLE: Record<string, { position: Position; style: CSSProperties }> = {
+const HANDLE_AT: Record<string, { position: Position; style: CSSProperties }> = {
   next: { position: Position.Bottom, style: { left: "50%" } },
   body: { position: Position.Right, style: { top: "50%" } },
-  else: { position: Position.Bottom, style: { left: "18%" } },
-  fails: { position: Position.Bottom, style: { left: "18%" } },
+  else: { position: Position.Bottom, style: { left: "16%" } },
+  fails: { position: Position.Bottom, style: { left: "16%" } },
 };
 
-function StepNode({ data, selected }: NodeProps<StepNodeType>) {
+function StepNode({ id, data, selected }: NodeProps<StepNodeType>) {
+  const actions = useActions();
   const color = colorOf(data.kind);
   const handles = handlesOf(data.kind);
   const isStart = data.kind === "start";
+  const free = new Set(data.free ?? []);
+  const cls = ["step", isStart && "trigger", selected && "selected", data.error && "has-error", data.run && `run-${data.run}`]
+    .filter(Boolean)
+    .join(" ");
   return (
-    <div
-      className={`step${selected ? " selected" : ""}${data.error ? " has-error" : ""}${data.run ? ` run-${data.run}` : ""}`}
-      style={{ borderColor: color }}
-    >
+    <div className={cls} style={{ "--c": color } as CSSProperties}>
+      {!isStart && (
+        <NodeToolbar isVisible={selected} position={Position.Top} align="end" offset={8}>
+          <div className="node-tools">
+            <button title="Duplicate" onClick={() => actions?.duplicate(id)}>
+              <ContentCopyOutlined fontSize="inherit" />
+            </button>
+            <button title="Delete (Del)" className="danger" onClick={() => actions?.remove(id)}>
+              <DeleteOutlineOutlined fontSize="inherit" />
+            </button>
+          </div>
+        </NodeToolbar>
+      )}
       {!isStart && data.kind !== "define" && <Handle type="target" position={Position.Top} />}
-      <div className="step-head" style={{ background: color }}>
-        <span>{labelOf(data.kind)}</span>
-        {data.risky && (
-          <span className="badge" title="Asks you before it runs">
-            asks you
-          </span>
+      <div className="step-icon">
+        <StepIcon kind={data.kind} fontSize="small" />
+      </div>
+      <div className="step-main">
+        <div className="step-title">
+          <span>{labelOf(data.kind)}</span>
+          {data.risky && (
+            <span className="step-badge" title="Asks you before it runs">
+              asks you
+            </span>
+          )}
+        </div>
+        <div className="step-sub" dir="auto">
+          {summary(data) || <i>empty</i>}
+        </div>
+        {data.error && (
+          <div className="step-error" dir="auto">
+            {data.error}
+          </div>
         )}
-        {data.note.length > 0 && <span title={data.note.join("\n")}>💬</span>}
       </div>
-      <div className="step-body" dir="auto">
-        {summary(data)}
+      <div className="step-state">
+        {data.run === "now" && <CircularProgress size={14} thickness={6} />}
+        {data.run === "done" && <CheckCircleRounded className="ok" fontSize="small" titleAccess="Done" />}
+        {data.error && <ErrorRounded className="bad" fontSize="small" titleAccess="Something to fix" />}
+        {data.note.length > 0 && <ModeCommentOutlined fontSize="small" titleAccess={data.note.join("\n")} />}
       </div>
-      {data.error && <div className="step-error">{data.error}</div>}
       {handles.map((h) => (
-        <Handle
-          key={h}
-          id={h}
-          type="source"
-          position={HANDLE_STYLE[h].position}
-          style={HANDLE_STYLE[h].style}
-          className={`h-${h}`}
-        >
+        <Handle key={h} id={h} type="source" position={HANDLE_AT[h].position} style={HANDLE_AT[h].style} className={`h-${h}`}>
           {h !== "next" && <span className={`handle-label hl-${h}`}>{HANDLE_LABEL[h]}</span>}
         </Handle>
       ))}
+      {handles
+        .filter((h) => free.has(h) && (h === "next" || h === "body" || selected))
+        .map((h) => (
+          <button
+            key={`add-${h}`}
+            className={`add-step nodrag nopan add-${h}`}
+            title={`Add a step (${HANDLE_LABEL[h]})`}
+            onClick={(e) => actions?.quickAdd(id, h, e.currentTarget)}
+          >
+            <AddRounded fontSize="inherit" />
+          </button>
+        ))}
     </div>
   );
 }

@@ -1,3 +1,5 @@
+import AddCircleOutlineOutlined from "@mui/icons-material/AddCircleOutlineOutlined";
+import PublicOutlined from "@mui/icons-material/PublicOutlined";
 import AccountTreeOutlined from "@mui/icons-material/AccountTreeOutlined";
 import DarkModeOutlined from "@mui/icons-material/DarkModeOutlined";
 import HistoryOutlined from "@mui/icons-material/HistoryOutlined";
@@ -31,6 +33,7 @@ import {
 import { Suspense, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation, useOutletContext } from "react-router";
 import { usePending } from "./usePending";
+import WatchOverlay from "./WatchOverlay";
 
 const WIDTH = 220;
 
@@ -52,8 +55,10 @@ const PAGES: Item[] = [
   { to: "/waiting", label: "Needs you", icon: <PendingActionsOutlined /> },
   { to: "/editor", label: "Blocs editor", icon: <AccountTreeOutlined /> },
   { to: "/skills", label: "Skills", icon: <SchoolOutlined /> },
+  { to: "/teach", label: "Teach a task", icon: <AddCircleOutlineOutlined /> },
   { to: "/find", label: "Find for me", icon: <TravelExploreOutlined /> },
   { to: "/history", label: "History", icon: <HistoryOutlined /> },
+  { to: "/sites", label: "Connected sites", icon: <PublicOutlined /> },
   { to: "/settings", label: "Settings", icon: <SettingsOutlined /> },
 ];
 
@@ -121,6 +126,7 @@ export default function Shell() {
 
   return (
     <Box sx={{ display: "flex", height: "100vh" }}>
+      <WatchOverlay />
       <AppBar
         position="fixed"
         color="default"

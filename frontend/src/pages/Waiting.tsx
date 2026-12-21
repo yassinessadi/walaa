@@ -13,7 +13,7 @@ function when(iso: string) {
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleString();
 }
 
-function Question({ a, onDone }: { a: Approval; onDone: () => void }) {
+export function Question({ a, onDone }: { a: Approval; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const values = Object.entries(a.values ?? {});

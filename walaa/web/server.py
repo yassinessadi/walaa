@@ -27,7 +27,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from walaa import RECORDINGS, ROOT, RUNS, SKILLS
+from walaa import DATA, RECORDINGS, ROOT, RUNS, SKILLS
 from walaa.core.store import read_json
 
 MAX_BODY = 20 * 1024 * 1024
@@ -780,7 +780,7 @@ def get_insights():
 
 # ---------------------------------------------------------------- teaching
 
-TEACH_FILE = ROOT / "data" / "teach.json"
+TEACH_FILE = DATA / "teach.json"  # in the data folder, so WALAA_DATA (and Docker) moves it too
 
 
 class Describe(BaseModel):

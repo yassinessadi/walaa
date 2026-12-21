@@ -1,0 +1,210 @@
+// Blocs to start from: the same ones the classic dashboard offered.
+
+export const EXAMPLES: [label: string, about: string, text: string][] = [
+  [
+    "Hello",
+    "Says hello: the smallest bloc",
+    `bloc "Hello"
+about "My first bloc: says hello"
+input who = "friend"
+
+tell me "Hello {who}!"
+return "said hello to {who}"`,
+  ],
+  [
+    "Price watch",
+    "Searches every morning, tells you the cheapest",
+    `bloc "Price watch"
+about "Looks for offers every morning and tells me the cheapest"
+when weekdays at 09:00
+input item = "PS5"
+input city = "Rabat"
+
+find "used {item} in {city}" -> offers
+if {offers.count} is 0:
+  stop "No offers today"
+tell me "{offers.count} offers. Cheapest pick: {offers.first.title} at {offers.first.price}"`,
+  ],
+  [
+    "Ask before",
+    "Asks you, then runs a skill",
+    `bloc "Watch something"
+about "Asks me first, then opens the anime search skill"
+input show = "naruto"
+
+ask me "Search for {show} now?" -> ok
+if ok is no:
+  stop "Not now"
+run skill find-anime with search = "{show}" -> status
+tell me "Search finished: {status}"`,
+  ],
+  [
+    "For each",
+    "Runs a skill for a list of values",
+    `bloc "Several searches"
+about "Runs one skill for each line of a list"
+input shows = "naruto, one piece, bleach"
+
+for each show in {shows}:
+  run skill find-anime with search = "{show}" -> status
+  tell me "{show}: {status}"`,
+  ],
+  [
+    "Price drop alert",
+    "Tells you only when the price goes down",
+    `bloc "Price drop alert"
+about "Checks offers twice a day and tells me only when the cheapest one is cheaper than last time"
+when every 12 hours
+input item = "iPhone 13"
+input city = "Casablanca"
+
+try 2 times:
+  find "used {item} in {city}" -> offers
+if it fails:
+  stop "The search didn't work this time: {error}"
+set deal = {offers.cheapest}
+if deal is empty:
+  stop "No prices in today's results"
+set price = {deal.price}
+recall cheapest -> before
+if before is empty:
+  tell me "{item}: watching from {price}. {deal.title} {deal.url}"
+  remember cheapest = {price}
+else if {price} < {before}:
+  tell me "{item} is cheaper: {price} (was {before}). {deal.title} {deal.url}"
+  remember cheapest = {price}`,
+  ],
+  [
+    "Page watch",
+    "Tells you when a page says something",
+    `bloc "Back in stock"
+about "Reads a shop page every hour and tells me once when it's back in stock"
+when every 1 hour
+input url = "https://example.com/product"
+input words = "in stock"
+
+recall told -> already
+if already is yes:
+  stop "Already told you"
+try 2 times:
+  read page "{url}" -> page
+if {page} contains "{words}":
+  tell me "It says “{words}” now: {url}"
+  remember told = yes`,
+  ],
+  [
+    "Daily brief",
+    "A morning summary of news on a topic",
+    `bloc "Morning brief"
+about "Every morning: the news on a topic in 5 short lines"
+when weekdays at 08:00
+input topic = "AI in Morocco"
+
+try 2 times:
+  find "latest news {topic}" -> news
+ask ai "Summarize in 5 short lines with the source of each: {news}" -> brief
+tell me "{brief}"`,
+  ],
+  [
+    "New on YouTube",
+    "A tool, every morning: the top 10 videos for a topic, and which are new",
+    `bloc "New on YouTube"
+about "Every morning: the top 10 YouTube videos for a topic; new ones get 🆕"
+input topic = "top 10 anime 2026"
+when daily at 09:00
+
+try 2 times:
+  use tool youtube.search with query = topic, count = 10 -> videos
+recall seen -> before
+set new = 0
+for each v in videos:
+  if v.url in before:
+    tell me "{v.rank}. {v.title} ({v.channel})"
+  else:
+    tell me "🆕 {v.rank}. {v.title} ({v.channel}) {v.url}"
+    set new = new + 1
+remember seen = join(pick(videos, "url"), " ")
+tell me "{new} new since last time"`,
+  ],
+  [
+    "Top of the year",
+    "The best K-dramas (or anime, movies) of a year by rating, saved as a table, every day",
+    `bloc "Top K-dramas"
+about "Every day: the 10 best-rated K-dramas of the year, with reviews, saved as a table; new ones get 🆕"
+input kind = "kdrama"
+input year = "2026"
+when daily at 09:00
+
+try 2 times:
+  use tool titles.top with kind = kind, year = year, count = 10, deep = "yes" -> top
+use tool sheet.save with sheet = "top {kind} {year}", rows = top
+recall seen -> before
+for each t in top:
+  if t.url in before:
+    tell me "{t.rank}. {t.title} ★{t.score} ({t.votes} votes)"
+  else:
+    tell me "🆕 {t.rank}. {t.title} ★{t.score} ({t.votes} votes) {t.url}"
+remember seen = join(pick(top, "url"), " ")
+tell me "Saved in the sheet “top {kind} {year}” (data/sheets)"`,
+  ],
+  [
+    "Save to a sheet",
+    "Tools together: search YouTube, keep each video as a row you open in Excel",
+    `bloc "Save to a sheet"
+about "Adds the top videos for a topic to a spreadsheet (data/sheets/videos.csv)"
+input topic = "learn python"
+
+use tool youtube.search with query = topic, count = 5 -> videos
+for each v in videos:
+  use tool sheet.add_row with sheet = "videos", day = today(), topic = topic, title = v.title, link = v.url
+tell me "Added {len(videos)} rows to the sheet “videos”"`,
+  ],
+  [
+    "Best value",
+    "Lists, a function and a loop: ranks offers under your budget",
+    `bloc "Best value"
+about "Finds offers and lists the 3 cheapest under my budget, with what I save"
+input item = "PS5"
+input budget = 5000
+
+define saving(price):
+  return budget - price
+
+try 2 times:
+  find "used {item} Morocco" -> offers
+if it fails:
+  stop "The search didn't work: {error}"
+set picks = []
+for each o in offers.priced:
+  if o.price > budget:
+    next
+  add "{o.title}: {o.price} (saves {saving(o.price)})" to picks
+  if len(picks) is 3:
+    leave loop
+if picks is empty:
+  stop "Nothing under {budget} today"
+tell me "Under {budget}:\n" + join(picks, "\n")`,
+  ],
+  [
+    "Small agent",
+    "An AI agent that picks its own steps",
+    `bloc "Deal hunter"
+about "A small agent that compares offers and asks me before anything"
+input item = "PS5"
+
+agent "deal hunter" -> best:
+  goal "Find the 3 best offers for a used {item} in Morocco and explain why"
+  can find, read page, tell me, ask me
+  max steps 6
+tell me "{best}"`,
+  ],
+  [
+    "Make an app",
+    "Makes a small page you can open",
+    `bloc "Tip calculator"
+about "Makes a small page I can open in my browser"
+
+make page "a tip calculator: bill, tip %, number of people; big friendly buttons" -> page
+tell me "Your page is ready: {page}"`,
+  ],
+];

@@ -1,0 +1,270 @@
+import AutoAwesomeOutlined from "@mui/icons-material/AutoAwesomeOutlined";
+import { Alert, Box, Button, Checkbox, Chip, FormControlLabel, Link, Paper, Stack, TextField, Typography } from "@mui/material";
+import { useState } from "react";
+import { useNavigate } from "react-router";
+import { api, type Health, type Proposal, type SkillSummary } from "../../api";
+import { messageOf, useNotify } from "../../notify";
+import { friendlyError } from "../../words";
+
+const VERB: Record<string, string> = {
+  open: "Open it",
+  run_skill: "Run it",
+  run_bloc: "Run it",
+  schedule_skill: "Turn it on",
+  write_bloc: "Write it",
+  find: "Search",
+  teach: "Teach it",
+};
+
+const safeUrl = (u?: string) => (/^https?:\/\//i.test(u ?? "") ? u : undefined);
+
+/** One box: say what you want, Walaa proposes ONE action, and nothing happens until you press its button. */
+export default function AskCard({
+  health,
+  skills,
+  blocTitle,
+}: {
+  health: Health | null;
+  skills: SkillSummary[];
+  blocTitle?: string;
+}) {
+  const say = useNotify();
+  const navigate = useNavigate();
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [proposal, setProposal] = useState<Proposal | null>(null);
+  const [asked, setAsked] = useState("");
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [show, setShow] = useState(true);
+  const local = health?.provider === "local";
+
+  if (!health?.aiReady)
+    return (
+      <Paper variant="outlined" sx={{ p: 2.5 }}>
+        <Typography variant="h6" gutterBottom>
+          Ask Walaa
+        </Typography>
+        <Typography variant="body2" color="text.secondary">
+          <Link href="/app/settings">Connect an AI in Settings</Link> and tell Walaa what you want in your own words: it picks the
+          skill, the bloc or the search for you.
+        </Typography>
+      </Paper>
+    );
+
+  async function ask(wish: string) {
+    wish = wish.trim();
+    if (!wish || busy) return;
+    // A reply to Walaa's question is read together with what was asked before.
+    const full = proposal?.action === "unclear" && asked ? `${asked}\nThey answered: ${wish}` : wish;
+    setBusy(true);
+    setText(wish);
+    setProposal(null);
+    try {
+      const p = await api.ask(full.slice(0, 1500));
+      setProposal(p);
+      setValues(p.values ?? {});
+      setAsked(full.slice(0, 1200));
+      setText("");
+    } catch (err) {
+      say(friendlyError(messageOf(err)), true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function act(p: Proposal) {
+    setBusy(true);
+    try {
+      if (p.action === "run_skill") {
+        await api.runSkill(p.name!, values, show, false);
+        say(`Running “${p.title}”.`);
+      } else if (p.action === "run_bloc") {
+        await api.runBloc(p.name!, values);
+        say(`Running “${p.title}”. Its output is under History → Blocs.`);
+      } else if (p.action === "schedule_skill") {
+        await api.addScheduleCron(p.name!, p.cron!, values);
+        say(`“${p.title}” will run ${p.when}.`);
+      } else if (p.action === "write_bloc") {
+        const r = await api.writeBloc((p.text ?? p.wish ?? "").slice(0, 3000));
+        say(
+          r.check?.ok ? "Here's your bloc. Read it, then Save or ▶ Run." : "Here's a first try: fix the marked step, then Save.",
+        );
+        navigate("/editor", { state: { draft: r.text } });
+      } else if (p.action === "find") {
+        navigate("/find", { state: { query: p.text, location: p.place ?? "" } });
+      } else if (p.action === "open") {
+        const url = safeUrl(p.url);
+        if (url) window.open(url, "_blank", "noopener");
+      } else if (p.action === "teach") {
+        navigate("/teach", { state: { task: p.text } });
+      }
+      setProposal(null);
+      setAsked("");
+    } catch (err) {
+      say(friendlyError(messageOf(err)), true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const examples = [
+    ...(skills[0] ? [`Run “${skills[0].task.length > 40 ? `${skills[0].task.slice(0, 38)}…` : skills[0].task}”`] : []),
+    "Find a used PS5 in Rabat under 3000 DH",
+    "Every weekday at 9, check prices and tell me the cheapest",
+    ...(blocTitle ? [`What does “${blocTitle}” do?`] : []),
+  ];
+
+  const p = proposal;
+  return (
+    <Paper variant="outlined" sx={{ p: 2.5 }}>
+      <Stack direction="row" sx={{ justifyContent: "space-between", alignItems: "center", mb: 1.5 }}>
+        <Typography variant="h6">Ask Walaa</Typography>
+        {p && (
+          <Button
+            size="small"
+            onClick={() => {
+              setProposal(null);
+              setAsked("");
+            }}
+          >
+            Clear
+          </Button>
+        )}
+      </Stack>
+      <Box
+        component="form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void ask(text);
+        }}
+        sx={{ display: "flex", gap: 1, alignItems: "flex-start" }}
+      >
+        <TextField
+          fullWidth
+          multiline
+          maxRows={6}
+          size="small"
+          value={text}
+          disabled={busy}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              void ask(text);
+            }
+          }}
+          placeholder="What do you want done? Say it in your own words…"
+          slotProps={{ htmlInput: { maxLength: 1500, dir: "auto", "aria-label": "What do you want done?" } }}
+        />
+        <Button type="submit" variant="contained" disabled={busy} sx={{ flexShrink: 0 }}>
+          {busy ? "Thinking…" : "Ask"}
+        </Button>
+      </Box>
+      {busy && (
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+          {local ? "Your local model is thinking. Small models take a few seconds, bigger ones a minute." : "Thinking…"}
+        </Typography>
+      )}
+      {!p && !busy && (
+        <Stack direction="row" sx={{ flexWrap: "wrap", gap: 1, mt: 1.5 }}>
+          {examples.map((ex) => (
+            <Chip key={ex} variant="outlined" label={ex} onClick={() => ask(ex)} />
+          ))}
+        </Stack>
+      )}
+      {p && (
+        <Alert
+          icon={<AutoAwesomeOutlined />}
+          severity={p.action === "unclear" ? "warning" : "info"}
+          sx={{ mt: 2, "& .MuiAlert-message": { width: "100%" } }}
+        >
+          <Typography dir="auto" sx={{ mb: 1 }}>
+            {p.say}
+          </Typography>
+          {(p.action === "run_skill" || p.action === "run_bloc" || p.action === "schedule_skill") && (
+            <Typography variant="body2" sx={{ mb: 1 }}>
+              {p.action === "run_bloc" ? "Bloc" : "Skill"}: <b>{p.title}</b>
+              {p.when ? ` · ${p.when}` : ""}
+            </Typography>
+          )}
+          {Object.keys(values).length > 0 && (
+            <Stack spacing={1} sx={{ mb: 1 }}>
+              {Object.entries(values).map(([k, v]) => (
+                <TextField
+                  key={k}
+                  size="small"
+                  label={k}
+                  value={v}
+                  onChange={(e) => setValues({ ...values, [k]: e.target.value })}
+                  slotProps={{ htmlInput: { maxLength: 300 } }}
+                />
+              ))}
+            </Stack>
+          )}
+          {p.action === "run_skill" && (
+            <>
+              <FormControlLabel
+                control={<Checkbox size="small" checked={show} onChange={(e) => setShow(e.target.checked)} />}
+                label="Show the browser while it works"
+              />
+              <Typography variant="body2" color="text.secondary">
+                Steps that send, pay, delete or publish still stop and ask you.
+              </Typography>
+            </>
+          )}
+          {p.action === "write_bloc" && (
+            <Typography variant="body2" color="text.secondary">
+              Walaa writes a bloc for this and opens it in the editor. Nothing is saved or run until you say so.
+            </Typography>
+          )}
+          {p.action === "find" && (
+            <Typography variant="body2">
+              Search: <b>{p.text}</b>
+              {p.place ? ` · ${p.place}` : ""}
+            </Typography>
+          )}
+          {p.action === "open" && (
+            <Typography variant="body2" sx={{ fontFamily: "monospace", overflowWrap: "anywhere" }}>
+              {p.url}
+            </Typography>
+          )}
+          {p.action === "teach" && (
+            <Typography variant="body2">
+              New task: <b>{p.text}</b> — you show it once in Chrome; Walaa learns it as a skill.
+            </Typography>
+          )}
+          {p.action === "unclear" && p.suggest && (
+            <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
+              {p.suggest.map((s) => (
+                <Button
+                  key={s}
+                  variant="outlined"
+                  size="small"
+                  disabled={busy}
+                  onClick={() => act({ action: s, say: "", text: p.wish })}
+                >
+                  {s === "teach" ? "Show it once (new skill)" : "Write a bloc for it"}
+                </Button>
+              ))}
+            </Stack>
+          )}
+          {VERB[p.action] && (
+            <Stack direction="row" spacing={1} sx={{ mt: 1.5 }}>
+              <Button variant="contained" size="small" disabled={busy} onClick={() => act(p)}>
+                {VERB[p.action]}
+              </Button>
+              <Button size="small" onClick={() => setProposal(null)}>
+                Not this
+              </Button>
+            </Stack>
+          )}
+        </Alert>
+      )}
+      <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 1.5 }}>
+        {local
+          ? "Your local model reads this on your computer. Nothing runs until you press the button."
+          : `Your words and the names of your skills and blocs go to ${health.providerLabel}. Nothing runs until you press the button.`}
+      </Typography>
+    </Paper>
+  );
+}
