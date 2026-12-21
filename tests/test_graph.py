@@ -217,22 +217,27 @@ def test_editor_endpoints_open_check_and_save(env, tmp_path):
     assert not (bloc.BLOCS / "price-watch.layout.json").exists()
 
 
-def test_the_editor_page(env, tmp_path, monkeypatch):
+def test_the_app_pages(env, tmp_path, monkeypatch):
     from walaa.web import server
 
     c = env["client"]
-    monkeypatch.setattr(server, "EDITOR", tmp_path / "missing")
-    assert "isn't built yet" in c.get("/editor").text
-    built = tmp_path / "editor"
+    monkeypatch.setattr(server, "APP", tmp_path / "missing")
+    assert "isn't built yet" in c.get("/app/editor").text
+    assert "Walaa" in c.get("/").text and c.get("/", follow_redirects=False).status_code == 200  # classic
+    built = tmp_path / "app"
     (built / "assets").mkdir(parents=True)
     (built / "index.html").write_text("<div id=root></div>", encoding="utf-8")
     (built / "assets" / "app.js").write_text("console.log(1)", encoding="utf-8")
     (tmp_path / "secret.txt").write_text("no", encoding="utf-8")
-    monkeypatch.setattr(server, "EDITOR", built)
-    assert c.get("/editor/").text == "<div id=root></div>"
-    assert c.get("/editor/assets/app.js").text == "console.log(1)"
-    assert c.get("/editor/some/route").text == "<div id=root></div>"
-    assert "no" != c.get("/editor/..%2Fsecret.txt").text
+    monkeypatch.setattr(server, "APP", built)
+    assert c.get("/", follow_redirects=False).headers["location"] == "/app/"
+    assert c.get("/app/").text == "<div id=root></div>"
+    assert c.get("/app/assets/app.js").text == "console.log(1)"
+    assert c.get("/app/editor").text == "<div id=root></div>"  # the app's own routes
+    assert "no" != c.get("/app/..%2Fsecret.txt").text
+    assert "Walaa" in c.get("/classic").text
+    old = c.get("/editor?bloc=price-watch", follow_redirects=False)
+    assert old.status_code == 307 and old.headers["location"] == "/app/editor?bloc=price-watch"
 
 
 # ------------------------------------------------------------------ running from the editor

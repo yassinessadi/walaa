@@ -299,7 +299,7 @@ VIEWS.blocs = {
           },
           "+ New bloc",
         ),
-        el("a", { class: "btn", href: "/editor/", title: "Build a bloc by dragging steps and tools" }, "◇ Visual editor"),
+        el("a", { class: "btn", href: "/app/editor", title: "Build a bloc by dragging steps and tools" }, "◇ Visual editor"),
       ),
       el(
         "div",
@@ -578,7 +578,7 @@ function blocEditor() {
           "a",
           {
             class: "btn",
-            href: B.name ? `/editor/?bloc=${encodeURIComponent(B.name)}` : "/editor/",
+            href: B.name ? `/app/editor?bloc=${encodeURIComponent(B.name)}` : "/app/editor",
             title: "The same bloc as steps you drag and join (save it here first)",
           },
           "◇ Open as steps",

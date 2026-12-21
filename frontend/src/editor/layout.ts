@@ -1,7 +1,7 @@
 // Places nodes that have no saved position, so a bloc reads top to bottom like its text:
 // the next step below, the steps inside to the right, else / if it fails below the steps inside.
 
-import type { GraphEdge, GraphNode } from "./api";
+import type { GraphEdge, GraphNode } from "../api";
 
 export const ROW = 120;
 export const COL = 320;

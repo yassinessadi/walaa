@@ -45,10 +45,10 @@ echo  Installing the Playwright browser (a backup if Chrome can't be used)...
 ".venv\Scripts\python.exe" -m playwright install chromium
 
 echo.
-echo  Building the visual editor (needs Node.js; skipped if it isn't installed)...
+echo  Building the Walaa app (needs Node.js; skipped if it isn't installed)...
 where npm >nul 2>nul
 if errorlevel 1 (
-  echo  Node.js wasn't found: the editor at /editor is skipped. Install it from https://nodejs.org and run setup again.
+  echo  Node.js wasn't found: the app at /app is skipped (the classic dashboard still works). Install it from https://nodejs.org and run setup again.
 ) else (
   pushd frontend
   call npm ci --no-audit --no-fund

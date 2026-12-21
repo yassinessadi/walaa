@@ -1,6 +1,6 @@
 // Pieces the agent forms share: choosing the model, and what the agent may use.
 
-import type { BlocInfo, Models, SavedAgent, Tool } from "./api";
+import type { BlocInfo, Models, SavedAgent, Tool } from "../api";
 
 /** The word an agent file uses for each AI. */
 const WORD: Record<string, string> = { claude: "claude", openai: "chatgpt", gemini: "gemini", local: "local" };

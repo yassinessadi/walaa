@@ -1,6 +1,6 @@
 import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
 import { memo, type CSSProperties } from "react";
-import type { AgentFields, StartFields, ToolFields } from "./api";
+import type { AgentFields, StartFields, ToolFields } from "../api";
 import { HANDLE_LABEL, colorOf, handlesOf, labelOf } from "./steps";
 
 export interface StepData extends Record<string, unknown> {

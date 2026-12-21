@@ -1,4 +1,4 @@
-import type { RunState } from "./api";
+import type { RunState } from "../api";
 
 interface Props {
   run: RunState | null;

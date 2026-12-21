@@ -23,8 +23,8 @@ Chrome extension  ──►  Python server  ──►  data/recordings/*.json
 | Part | File | Job |
 |---|---|---|
 | Recorder | `extension/` | Records clicks, typing and choices on allowed sites only. Never saves passwords or card numbers. (Chrome extensions must be JavaScript; everything else is Python.) |
-| Server | `walaa/web/server.py` | Saves recordings on your computer, serves the dashboard at http://localhost:4317 and a practice page at `/demo`. |
-| Visual editor | `frontend/` (built into `walaa/web/editor/`) | Build blocs by dragging steps, tools and agents and joining them, at http://localhost:4317/editor. |
+| Server | `walaa/web/server.py` | Saves recordings on your computer, serves the app at http://localhost:4317 (the classic dashboard at `/classic`) and a practice page at `/demo`. |
+| App | `frontend/` (built into `walaa/web/app/`) | The new web app (React + MUI) at http://localhost:4317/app: home, **Needs you**, and the visual editor that builds blocs by dragging steps, tools and agents (`/app/editor`). |
 | Dashboard | `walaa/web/static/` | Make skills from recordings, run and schedule them, answer "Go ahead?", see the history. |
 | Skill writer | `walaa/skills/build.py` | Cleans the recording, finds what changes between two runs, writes `SKILL.md`. |
 | AI skill writer | `walaa/ai/core.py` | Asks Claude to give variables clear names, describe steps in plain words, and suggest extra "asks you first" checkpoints. Optional. |
@@ -45,9 +45,9 @@ walaa/
   ai/              AI: core (asking a model), providers (Claude, ChatGPT, Gemini, local), assistant (Ask Walaa), agents (saved agents)
   find/            Find for me: finder, websearch (SearXNG, Brave), pages (Read this page)
   tools/           one file per tool: registry, youtube, web, sheets, titles, opener
-  web/             server.py (FastAPI) and static/ (the dashboard)
+  web/             server.py (FastAPI), static/ (the classic dashboard), app/ (the built app)
   channels/        telegram, mcp_server (Claude Desktop), claude_desktop (its setup)
-frontend/          the visual editor: React, React Flow, Vite, TypeScript
+frontend/          the app: React, MUI, React Router, React Flow (the editor), Vite, TypeScript
 extension/         the Chrome extension
 tests/             pytest
 docker/            settings for the containers (SearXNG)
@@ -92,6 +92,8 @@ In VS Code, pick the `.venv` interpreter (Ctrl+Shift+P → *Python: Select Inter
 ## The dashboard
 
 Start the server (`python -m walaa server`) and open **http://localhost:4317** in your browser.
+
+Walaa is moving to a new app (React + MUI) one page at a time. When it is built, http://localhost:4317 opens it (`/app`): **Home**, **Needs you** (approve, skip or stop the steps waiting for you; the red count in the top bar), the **Blocs editor**, and light / dark / system colors (the button at the top right). Pages not moved yet (Skills, Find for me, History, Settings…) open the **classic dashboard** at http://localhost:4317/classic, which still has everything described below. If the app isn't built, http://localhost:4317 shows the classic dashboard as before.
 
 - **Home**: what Walaa did for you this week ("I saved you 2 h 10 min", once you tell it how long each task takes you by hand), runs, skills that are on, and mistakes. Below that: anything that needs your OK, your skills with their last and next run, today's log, and **"I noticed something"** cards.
 - **Ask Walaa** (top of Home): say what you want in your own words, in any language ("add an order for Sara, 450 DH", "ابحث لي عن ايفون 13 مستعمل", "every morning check PS5 prices and tell me the cheapest"). Walaa proposes **one** action in a sentence: run a skill (with its values filled in, which you can change), run a bloc, put a skill on a schedule, write a bloc for a bigger job (several steps, conditions, repeating, combining skills), search with Find for me, open a site in your browser ("open youtube lofi"), or teach a new task. **Nothing happens until you press the button**, and a skill still stops at every risky step. Walaa only offers skills, blocs and values that exist: a name the AI made up becomes "I don't have that yet" with **Write a bloc for it** / **Show it once**. Sent to the AI: your words and the names, tasks and value names of your skills and blocs (with a local model, nothing leaves the computer). Tested with `qwen2.5:1.5b`: 8–20 s an answer, and it picked the right action for most requests.
@@ -207,20 +209,22 @@ Also from the terminal: `python -m walaa bloc list`, `python -m walaa bloc check
 
 #### The visual editor: blocs as steps you drag and join
 
-Open http://localhost:4317/editor (or **◇ Visual editor** on the Blocs page, or **◇ Open as steps** on a bloc). Steps and tools are on the left: drag one onto the page, or click it to add it after the selected step. Each step has dots: the bottom one is the step after, **do** holds the steps inside an If, For each, Repeat, While or Try, **else** leads to an Else if / Else, and **if it fails** to what happens when a Try fails. Click a step to change it on the right: a Tool step shows the tool's own values, an **Agent** step its goal and a checklist of what it may use, Start the name, inputs and when it runs by itself.
+Open http://localhost:4317/app/editor (or **◇ Visual editor** on the Blocs page, or **◇ Open as steps** on a bloc). Steps and tools are on the left: drag one onto the page, or click it to add it after the selected step. Each step has dots: the bottom one is the step after, **do** holds the steps inside an If, For each, Repeat, While or Try, **else** leads to an Else if / Else, and **if it fails** to what happens when a Try fails. Click a step to change it on the right: a Tool step shows the tool's own values, an **Agent** step its goal and a checklist of what it may use, Start the name, inputs and when it runs by itself.
 
 - **It is still a bloc.** The editor writes the same text you would type (shown at the bottom, checked as you go, with the step that has a mistake outlined in red). Every bloc opens in it, and a bloc saved from it can be changed by hand. Comments are kept as notes on the step below them. Only where the steps sit is kept on the side, in `data/blocs/<name>.layout.json`; change the bloc by hand and the steps are placed again (**Tidy up** does that too).
 - **Agents working together:** an Agent can use another bloc (`use bloc …`) that has its own agent, so one agent can hand work to another. Agents still can't send, pay or delete without your yes: risky tool actions aren't offered to them, and **Ask me** steps are marked *asks you*.
 - **Paste text** opens any bloc text (from a file, a friend or the AI) as steps. **Ctrl+S** saves.
 - **▶ Run** saves the bloc (what runs is always the saved bloc), asks for its inputs if it has any, and runs it. The step running now has a blue frame, the steps it went through a green one, so you see which way an If went. The **Run** tab below shows what the bloc says; when it asks you (`ask me`), the question shows there with **Yes**, **No** and **Stop the bloc** (the same question is in the dashboard and Telegram, and the first answer counts). **■ Stop** ends it after the current step. A bloc run elsewhere (schedule, Telegram) isn't followed here: see it in the dashboard's history.
 
-It is built once with Node.js (`setup.bat` does it when Node.js is installed; the Docker image always does):
+The app is built once with Node.js (`setup.bat` does it when Node.js is installed; the Docker image always does). The old address `/editor` still works and leads to `/app/editor`.
 
 ```
 cd frontend
 npm ci
-npm run build        (into walaa/web/editor/, served at /editor)
-npm run dev          (while changing it: http://localhost:5173/editor/, talks to the server on 4317)
+npm run build        (into walaa/web/app/, served at /app)
+npm run dev          (while changing it: http://localhost:5173/app/, talks to the server on 4317)
+npm run test         (Vitest: the editor's layout, model lines and names)
+npm run api-types    (after changing an endpoint: writes src/generated/openapi.d.ts from the server)
 ```
 
 #### Saved agents: each with its own job and model
@@ -409,7 +413,9 @@ Every suggestion is checked before it is used. If no AI is connected, the call f
 
 ## For developers: the dashboard code
 
-The dashboard has no build step. `walaa/static/index.html` loads `js/theme.js` in `<head>` (so a dark page never flashes white), then plain scripts in order: `js/core.js` (state `S`, `api()`, the DOM helpers `el()` / `add()` / `fill()`, which skip `null` and `false`, dialogs, friendly errors), `js/watch.js`, one file per page in `js/views/` (each adds `VIEWS.<name> = { render(), refresh() }`), and `js/main.js` last (routing and polling). A test checks every script is served and `main.js` comes last.
+The app (`frontend/`) is React + MUI: `src/main.tsx` sets the theme (`src/theme.ts`, light and dark as CSS variables) and the routes (`src/App.tsx`, under `/app`), `src/Shell.tsx` the top bar and the side menu, `src/pages/` one file per page, `src/editor/` the visual editor (loaded only when opened; its stylesheet uses the theme's colors and only applies inside the editor). New pages go in `src/pages/` and in the menu in `Shell.tsx`.
+
+The classic dashboard has no build step. `walaa/static/index.html` loads `js/theme.js` in `<head>` (so a dark page never flashes white), then plain scripts in order: `js/core.js` (state `S`, `api()`, the DOM helpers `el()` / `add()` / `fill()`, which skip `null` and `false`, dialogs, friendly errors), `js/watch.js`, one file per page in `js/views/` (each adds `VIEWS.<name> = { render(), refresh() }`), and `js/main.js` last (routing and polling). A test checks every script is served and `main.js` comes last.
 
 Colors are CSS variables in `app.css`: `:root` for light and `:root[data-theme="dark"]` for dark. Use a variable, not a color, in new CSS; a test checks every variable exists in both themes.
 
@@ -433,7 +439,7 @@ The dashboard is then at http://localhost:4317 and SearXNG is reachable by Walaa
 - **Ports:** both are published on 127.0.0.1 only. `WALAA_HOST=0.0.0.0` is needed inside the container; the server still refuses requests whose `Host` isn't localhost.
 - Settings you save in the dashboard win over these environment values: `WALAA_SEARCH_ENGINE`, `WALAA_SEARXNG_URL`, `WALAA_LOCAL_URL`.
 
-The image is `walaa:0.2.0` (Python 3.11 and Playwright's Chromium, about 1.5 GB); it builds the visual editor in a first Node.js stage and keeps only its files. The extension and Telegram work the same way; Claude Desktop needs the Windows install.
+The image is `walaa:0.2.0` (Python 3.11 and Playwright's Chromium, about 1.5 GB); it builds the app in a first Node.js stage and keeps only its files. The extension and Telegram work the same way; Claude Desktop needs the Windows install.
 
 ## Tests
 
@@ -441,7 +447,7 @@ The image is `walaa:0.2.0` (Python 3.11 and Playwright's Chromium, about 1.5 GB)
 python -m pytest
 ```
 
-561 tests, about 35 seconds. The editor's TypeScript is checked with `npm run typecheck` in `frontend/`. They never touch your own `data/` folder (skills, blocs, searches, memory and trash go to a temporary folder).
+561 tests, about 40 seconds. In `frontend/`, `npm run typecheck` checks the app's TypeScript and `npm run test` runs its Vitest tests. They never touch your own `data/` folder (skills, blocs, searches, memory and trash go to a temporary folder).
 
 ## Code style
 

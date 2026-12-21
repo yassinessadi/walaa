@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { AgentFields, BlocInfo, Pair, StartFields, Tool, ToolFields, Models, SavedAgent } from "./api";
+import type { AgentFields, BlocInfo, Pair, StartFields, Tool, ToolFields, Models, SavedAgent } from "../api";
 import type { StepData, StepNodeType } from "./StepNode";
 import { CanChecklist, ModelPicker, canOptions, modelFromLine, modelToLine } from "./agentParts";
 import { STEPS, labelOf } from "./steps";

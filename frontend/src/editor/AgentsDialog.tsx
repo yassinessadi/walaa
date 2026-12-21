@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { CanChecklist, ModelPicker, canOptions } from "./agentParts";
-import { NAME_RE, api, slug, type AgentForm, type BlocInfo, type Models, type SavedAgent, type Tool } from "./api";
+import { NAME_RE, api, slug, type AgentForm, type BlocInfo, type Models, type SavedAgent, type Tool } from "../api";
 
 interface Props {
   agents: SavedAgent[];

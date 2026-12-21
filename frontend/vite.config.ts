@@ -1,14 +1,15 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
-// Built into walaa/web/editor/, which the Walaa server serves at /editor.
-// `npm run dev` serves it at http://localhost:5173/editor/ and sends API calls to the server.
-const API = ["/blocs", "/tools", "/skills", "/approvals", "/agents", "/static", "/health"];
+// Built into walaa/web/app/, which the Walaa server serves at /app.
+// `npm run dev` serves it at http://localhost:5173/app/ and sends API calls to the server.
+const API = ["/blocs", "/tools", "/skills", "/approvals", "/agents", "/static", "/health", "/classic"];
 
 export default defineConfig({
-  base: "/editor/",
+  base: "/app/",
   plugins: [react()],
-  build: { outDir: "../walaa/web/editor", emptyOutDir: true, sourcemap: false },
+  // MUI + React come to ~500 kB (160 kB zipped), fine for an app served from this computer.
+  build: { outDir: "../walaa/web/app", emptyOutDir: true, sourcemap: false, chunkSizeWarningLimit: 700 },
   server: {
     host: "127.0.0.1",
     port: 5173,

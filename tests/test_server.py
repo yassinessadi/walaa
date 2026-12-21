@@ -70,7 +70,7 @@ def test_cors_only_for_the_extension(client):
 
 
 def test_dashboard_page_and_assets(client):
-    page = client.get("/").text
+    page = client.get("/classic").text
     assert "Walaa" in page
     scripts = re.findall(r'<script src="([^"]+)"', page)
     assert scripts and scripts[-1].endswith("main.js")  # main.js starts the app, so it loads last

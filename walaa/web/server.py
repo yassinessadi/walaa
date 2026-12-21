@@ -99,9 +99,45 @@ def iso_ms(ms) -> str | None:
 # ------------------------------------------------------------------- pages
 
 
+APP = Path(__file__).resolve().parent / "app"  # the React app (frontend/), built by Vite
+APP_MISSING = """<!doctype html><meta charset="utf-8"><title>Walaa</title>
+<body style="font-family:system-ui;max-width:40rem;margin:4rem auto;line-height:1.6">
+<h1>The Walaa app isn't built yet</h1><p>It needs Node.js once. In the Walaa folder:</p>
+<pre>cd frontend
+npm install
+npm run build</pre><p>Then reload this page. (The Docker image builds it for you.)
+Meanwhile the <a href="/classic">classic dashboard</a> works.</p></body>"""
+
+
 @app.get("/")
-def dashboard():
+def home():
+    """The app when it is built, else the classic dashboard (so a fresh clone still works)."""
+    from fastapi.responses import RedirectResponse
+
+    if (APP / "index.html").is_file():
+        return RedirectResponse("/app/", status_code=307)
     return FileResponse(STATIC / "index.html", media_type="text/html")
+
+
+@app.get("/classic")
+def dashboard():
+    """The classic dashboard, for the pages the app doesn't have yet."""
+    return FileResponse(STATIC / "index.html", media_type="text/html")
+
+
+@app.get("/app")
+@app.get("/app/{path:path}")
+def web_app(path: str = ""):
+    """The app's files, and its index.html for every page of its own (/app/editor, /app/waiting...)."""
+    from fastapi.responses import HTMLResponse
+
+    index = APP / "index.html"
+    if not index.is_file():
+        return HTMLResponse(APP_MISSING)
+    file = (APP / path).resolve()
+    if path and file.is_file() and file.is_relative_to(APP.resolve()):
+        return FileResponse(file)
+    return FileResponse(index, media_type="text/html")
 
 
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
@@ -1285,28 +1321,14 @@ def save_bloc_graph(name: str, body: Graph):
     return {"name": name, "code": result["code"], "check": check, "lineNodes": result["lineNodes"]}
 
 
-EDITOR = Path(__file__).resolve().parent / "editor"
-EDITOR_MISSING = """<!doctype html><meta charset="utf-8"><title>Walaa editor</title>
-<body style="font-family:system-ui;max-width:40rem;margin:4rem auto;line-height:1.6">
-<h1>The editor isn't built yet</h1><p>It needs Node.js once. In the Walaa folder:</p>
-<pre>cd frontend
-npm install
-npm run build</pre><p>Then reload this page. (The Docker image builds it for you.)</p></body>"""
-
-
 @app.get("/editor")
 @app.get("/editor/{path:path}")
-def editor(path: str = ""):
-    """The visual editor (frontend/, built with Vite into walaa/web/editor/)."""
-    from fastapi.responses import HTMLResponse
+def editor(request: Request, path: str = ""):
+    """Old address of the editor: it now lives in the app at /app/editor."""
+    from fastapi.responses import RedirectResponse
 
-    index = EDITOR / "index.html"
-    if not index.is_file():
-        return HTMLResponse(EDITOR_MISSING)
-    file = (EDITOR / path).resolve()
-    if path and file.is_file() and file.is_relative_to(EDITOR.resolve()):
-        return FileResponse(file)
-    return FileResponse(index, media_type="text/html")  # the editor's own routes
+    query = request.url.query
+    return RedirectResponse("/app/editor" + (f"?{query}" if query else ""), status_code=307)
 
 
 class BlocStart(BaseModel):

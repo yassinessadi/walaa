@@ -1,5 +1,6 @@
 data/
 .venv/
 walaa/web/static/fonts/
-walaa/web/editor/
+walaa/web/app/
 frontend/node_modules/
+frontend/src/generated/

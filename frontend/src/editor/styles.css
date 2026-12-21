@@ -1,89 +1,75 @@
-:root {
-  --bg: #f8fafc;
-  --panel: #ffffff;
-  --text: #0f172a;
-  --muted: #64748b;
-  --line: #e2e8f0;
-  --accent: #2563eb;
-  --bad: #dc2626;
-  --good: #16a34a;
-  color-scheme: light dark;
-  font-family: Inter, "Segoe UI", system-ui, sans-serif;
+/* The editor's own look. Its colors come from the MUI theme (light or dark, as you chose),
+   and its plain button / input styles only apply inside the editor, never to MUI's. */
+.editor {
+  --bg: var(--mui-palette-background-default);
+  --panel: var(--mui-palette-background-paper);
+  --text: var(--mui-palette-text-primary);
+  --muted: var(--mui-palette-text-secondary);
+  --line: var(--mui-palette-divider);
+  --accent: var(--mui-palette-primary-main);
+  --bad: var(--mui-palette-error-main);
+  --good: var(--mui-palette-success-main);
   font-size: 14px;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0b1120;
-    --panel: #111827;
-    --text: #e5e7eb;
-    --muted: #94a3b8;
-    --line: #1f2937;
-  }
-}
-* {
-  box-sizing: border-box;
-}
-html,
-body,
-#root {
-  margin: 0;
-  height: 100%;
-  background: var(--bg);
   color: var(--text);
+  background: var(--bg);
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  height: 100%;
+  min-height: 0;
 }
-button,
-input,
-select,
-textarea {
+:where(.editor) button,
+:where(.editor) input,
+:where(.editor) select,
+:where(.editor) textarea {
   font: inherit;
   color: inherit;
 }
-button {
+:where(.editor) button {
   border: 1px solid var(--line);
   background: var(--panel);
   border-radius: 6px;
   padding: 5px 10px;
   cursor: pointer;
 }
-button:hover {
+:where(.editor) button:hover {
   border-color: var(--accent);
 }
-button.primary {
+:where(.editor) button.primary {
   background: var(--accent);
   border-color: var(--accent);
   color: #fff;
 }
-button.danger {
+:where(.editor) button.danger {
   color: var(--bad);
-  margin-top: 16px;
 }
-button.small {
+:where(.editor) button.small {
   padding: 2px 8px;
   font-size: 12px;
 }
-button.icon {
+:where(.editor) button.icon {
   padding: 0 6px;
 }
-input,
-select,
-textarea {
+/* React Flow's zoom buttons are small squares: the plain button padding above would hide their icons. */
+.editor .react-flow__controls-button {
+  padding: 4px;
+  border: none;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+}
+:where(.editor) input,
+:where(.editor) select,
+:where(.editor) textarea {
   width: 100%;
   border: 1px solid var(--line);
   background: var(--bg);
   border-radius: 6px;
   padding: 5px 8px;
 }
-.mono,
-pre {
+:where(.editor) .mono,
+:where(.editor) pre {
   font-family: "Cascadia Code", Consolas, monospace;
   font-size: 13px;
   font-variant-ligatures: none; /* -> stays two characters, as you type it */
-}
-
-.app {
-  display: grid;
-  grid-template-rows: auto 1fr auto;
-  height: 100%;
 }
 .bar {
   display: flex;
@@ -98,12 +84,6 @@ pre {
 }
 .bar .name {
   width: 160px;
-}
-.bar .home {
-  font-weight: 700;
-  color: var(--accent);
-  text-decoration: none;
-  margin-right: 8px;
 }
 .bar .status {
   flex: 1;

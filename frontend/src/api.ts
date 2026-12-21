@@ -1,4 +1,4 @@
-// Talking to the Walaa server (same origin: the server serves the editor at /editor).
+// Talking to the Walaa server (same origin: the server serves this app at /app).
 
 export type Pair = [string, string];
 
@@ -133,6 +133,22 @@ export interface BlocInfo {
   ok: boolean;
 }
 
+/** A question a run asks before a risky step (data/approvals/<id>.json). */
+export interface Approval {
+  id: string;
+  status: "pending" | "approved" | "skipped" | "stopped" | "expired" | string;
+  skill: string;
+  step: number;
+  total: number;
+  description: string;
+  reason: string;
+  values: Record<string, unknown>;
+  source: string;
+  createdAt: string;
+  expiresAt: string;
+  run?: string;
+}
+
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(path, {
     method,
@@ -179,6 +195,7 @@ export const api = {
   models: () => call<Models>("GET", "/agents/models"),
   answer: (approval: string, decision: "approve" | "skip" | "stop") =>
     call<unknown>("POST", `/approvals/${encodeURIComponent(approval)}`, { decision }),
+  approvals: (status: "pending" | "all" = "pending") => call<Approval[]>("GET", `/approvals?status=${status}`),
   tools: () => call<{ tools: Tool[] }>("GET", "/tools"),
   skills: () => call<{ name: string }[] | { skills: { name: string }[] }>("GET", "/skills"),
 };
