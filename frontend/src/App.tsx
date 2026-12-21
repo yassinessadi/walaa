@@ -23,8 +23,11 @@ import {
   type Tool,
   type ToolFields,
   type RunState,
+  type Models,
+  type SavedAgent,
 } from "./api";
 import Inspector from "./Inspector";
+import AgentsDialog from "./AgentsDialog";
 import RunPanel from "./RunPanel";
 import { autoLayout } from "./layout";
 import StepNode, { type StepData, type StepNodeType } from "./StepNode";
@@ -101,6 +104,9 @@ export default function App() {
   const [blocs, setBlocs] = useState<BlocInfo[]>([]);
   const [tools, setTools] = useState<Tool[]>([]);
   const [skills, setSkills] = useState<string[]>([]);
+  const [agents, setAgents] = useState<SavedAgent[]>([]);
+  const [models, setModels] = useState<Models | null>(null);
+  const [showAgents, setShowAgents] = useState(false);
   const [result, setResult] = useState<CodeResult | null>(null);
   const [dirty, setDirty] = useState(false);
   const [status, setStatus] = useState("");
@@ -139,7 +145,20 @@ export default function App() {
       .skills()
       .then((s) => setSkills((Array.isArray(s) ? s : s.skills).map((x) => x.name)))
       .catch(() => setSkills([]));
+    refreshAgents();
+    api
+      .models()
+      .then(setModels)
+      .catch(() => setModels(null));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refreshLists]);
+
+  const refreshAgents = useCallback(() => {
+    api
+      .agents()
+      .then(setAgents)
+      .catch(() => setAgents([]));
+  }, []);
 
   const show = useCallback(
     (graph: Graph, as: string | null) => {
@@ -520,6 +539,9 @@ export default function App() {
           New
         </button>
         <button onClick={() => setPaste("")}>Paste text</button>
+        <button onClick={() => setShowAgents(true)} title="Saved agents: a job, their own model, the tools they may use">
+          Agents
+        </button>
         <button onClick={tidy}>Tidy up</button>
         <span className={`state ${result ? (result.ok ? "ok" : "bad") : ""}`}>
           {result ? (result.ok ? "✓ Looks right" : "⚠ Something to fix") : "…"}
@@ -567,6 +589,28 @@ export default function App() {
               })}
             </section>
           ))}
+          <section>
+            <h3>Saved agents</h3>
+            {agents.map((a) => {
+              const t: Template = { kind: "ask agent", text: `ask agent ${a.name} "…" -> answer` };
+              return (
+                <button
+                  key={a.name}
+                  className="item"
+                  draggable
+                  onDragStart={drag(t)}
+                  onClick={() => add(t)}
+                  title={`${a.about ?? ""}${a.model ? `\nModel: ${a.model[0]} ${a.model[1]}` : ""}`}
+                  style={{ borderLeftColor: colorOf("agent") }}
+                >
+                  {a.title || a.name}
+                </button>
+              );
+            })}
+            <button className="item manage" onClick={() => setShowAgents(true)}>
+              {agents.length ? "Manage agents…" : "+ Make an agent"}
+            </button>
+          </section>
           <section>
             <h3>Tools</h3>
             {tools.map((tool) =>
@@ -622,6 +666,8 @@ export default function App() {
           tools={tools}
           skills={skills}
           blocs={blocs}
+          agents={agents}
+          models={models}
           onChange={(patch) => selected && change(selected.id, patch)}
           onDelete={remove}
         />
@@ -658,6 +704,22 @@ export default function App() {
           </pre>
         )}
       </footer>
+
+      {showAgents && (
+        <AgentsDialog
+          agents={agents}
+          tools={tools}
+          skills={skills}
+          blocs={blocs}
+          models={models}
+          onClose={() => setShowAgents(false)}
+          onChanged={refreshAgents}
+          onUse={(agent) => {
+            setShowAgents(false);
+            add({ kind: "ask agent", text: `ask agent ${agent} "…" -> answer` });
+          }}
+        />
+      )}
 
       {askInputs !== null && (
         <div className="modal" onClick={() => setAskInputs(null)}>

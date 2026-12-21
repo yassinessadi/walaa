@@ -1,5 +1,6 @@
 import pytest
 
+from walaa.ai import agents
 from walaa.blocs import lang as bloc
 from walaa.core import settings, store, vault
 from walaa.find import pages
@@ -76,6 +77,7 @@ def private_settings(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "SETTINGS_FILE", tmp_path / "settings.json")
     monkeypatch.setattr(settings, "load_env", lambda: None)
     monkeypatch.setattr(bloc, "BLOCS", tmp_path / "blocs")
+    monkeypatch.setattr(agents, "AGENTS", tmp_path / "agents")
     monkeypatch.setattr(bloc, "BLOC_RUNS", tmp_path / "blocs" / "runs")
     monkeypatch.setattr(bloc, "MADE", tmp_path / "blocs" / "made")
     monkeypatch.setattr(pages, "PAGES", tmp_path / "pages")

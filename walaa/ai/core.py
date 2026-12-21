@@ -166,13 +166,13 @@ def claude_model() -> str:
     return settings.model("claude")
 
 
-def call_json(client, system: str, schema: dict, content: str) -> dict:
+def call_json(client, system: str, schema: dict, content: str, model: str | None = None) -> dict:
     """One request to Claude whose answer must match `schema`. Raises AIUnavailable."""
     import anthropic
 
     try:
         response = client.beta.messages.create(
-            model=claude_model(),
+            model=model or claude_model(),
             max_tokens=16000,
             betas=["server-side-fallback-2026-07-01"],
             fallbacks="default",
@@ -210,13 +210,16 @@ Apply it only through the three things you may change: variable names and labels
 You cannot add, remove or reorder steps, change what a step types or clicks, or remove an approval. If the change needs any of that, make no unrelated edits and say so plainly in the summary, suggesting they record the task again. Leave everything they didn't ask about as it is."""
 
 
-def ask_json(system: str, schema: dict, content: str, client=None, max_tokens=None) -> dict:
-    """Ask the AI chosen in Settings. A Claude client passed in (tests) is used as is."""
+def ask_json(system: str, schema: dict, content: str, client=None, max_tokens=None, provider=None, model=None) -> dict:
+    """Ask the AI chosen in Settings, or the provider / model given (a saved agent's own).
+    A Claude client passed in (tests) is used as is."""
     if client is not None:
-        return call_json(make_client(client), system, schema, content)
+        return call_json(make_client(client), system, schema, content, model=model)
     from walaa.ai.providers import json_call
 
-    return json_call(system, schema, content, max_tokens=max_tokens)
+    if provider is None and model is None:  # the usual call: exactly as before
+        return json_call(system, schema, content, max_tokens=max_tokens)
+    return json_call(system, schema, content, max_tokens=max_tokens, provider=provider, model=model)
 
 
 def ask_claude(skill: dict, client=None, instruction: str | None = None) -> dict:

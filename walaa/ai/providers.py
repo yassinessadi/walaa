@@ -93,11 +93,11 @@ def _openai_text(data: dict) -> str:
     return "".join(texts)
 
 
-def openai_request(system, content, schema=None, web=False, http=None) -> dict:
+def openai_request(system, content, schema=None, web=False, http=None, model=None) -> dict:
     key = settings.api_key("openai")
     if not key:
         raise AIUnavailable("connect ChatGPT in Settings first")
-    body = {"model": settings.model("openai"), "instructions": system, "input": content, "max_output_tokens": 16000}
+    body = {"model": model or settings.model("openai"), "instructions": system, "input": content, "max_output_tokens": 16000}
     if web:
         body["tools"] = [{"type": "web_search"}]
     if schema is not None:
@@ -142,11 +142,11 @@ def fit_shape(data, schema):
     return data
 
 
-def gemini_request(system, content, schema=None, web=False, http=None) -> dict:
+def gemini_request(system, content, schema=None, web=False, http=None, model=None) -> dict:
     key = settings.api_key("gemini")
     if not key:
         raise AIUnavailable("connect Gemini in Settings first")
-    model = settings.model("gemini")
+    model = model or settings.model("gemini")
     prompt = system + (JSON_NOTE + json.dumps(schema) if schema is not None else "")
     body = {
         "systemInstruction": {"parts": [{"text": prompt}]},
@@ -186,8 +186,8 @@ LOCAL_MAX_TOKENS = 2048  # a small model stuck repeating itself stops here (a fe
 SHORT_ANSWER_TOKENS = 600  # picks by number, one agent step, a yes/no: a loop is cut off within a minute
 
 
-def local_request(system, content, schema=None, http=None, max_tokens=None) -> dict:
-    model = settings.model("local")
+def local_request(system, content, schema=None, http=None, max_tokens=None, model=None) -> dict:
+    model = model or settings.model("local")
     if not model:
         raise AIUnavailable("choose a local model in Settings first")
     base = reach(settings.local_url())
@@ -258,18 +258,20 @@ def local_models(http=None) -> list[str]:
 # ------------------------------------------------------------------ the two calls
 
 
-def json_call(system: str, schema: dict, content: str, http=None, max_tokens=None) -> dict:
-    """max_tokens only limits a local model (cloud models don't loop like small ones do)."""
-    p = settings.provider()
+def json_call(system: str, schema: dict, content: str, http=None, max_tokens=None, provider=None, model=None) -> dict:
+    """max_tokens only limits a local model (cloud models don't loop like small ones do).
+    provider / model: this call only (a saved agent's own model); otherwise the AI chosen in Settings."""
+    p = provider if provider in settings.PROVIDERS else settings.provider()
+    own = {"model": model} if model else {}  # only when asked: the usual call stays as it was
     if p == "openai":
-        return openai_request(system, content, schema, http=http)
+        return openai_request(system, content, schema, http=http, **own)
     if p == "gemini":
-        return gemini_request(system, content, schema, http=http)
+        return gemini_request(system, content, schema, http=http, **own)
     if p == "local":
-        return local_request(system, content, schema, http=http, max_tokens=max_tokens)
+        return local_request(system, content, schema, http=http, max_tokens=max_tokens, **own)
     from walaa.ai.core import call_json, make_client
 
-    return call_json(make_client(), system, schema, content)
+    return call_json(make_client(), system, schema, content, **own)
 
 
 def web_find(system: str, schema: dict, content: str, http=None, query: str | None = None, searcher=None, budget=None) -> dict:

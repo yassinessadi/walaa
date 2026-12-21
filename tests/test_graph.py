@@ -91,6 +91,7 @@ def test_the_graph_has_the_shape_of_the_bloc():
         "goal": "Find reviews of {found}",
         "can": ["find", "read page", "use tool web.search"],
         "max": "4",
+        "model": "",
     }
     tool = next(n for n in g["nodes"] if n["kind"] == "use tool")
     assert tool["fields"] == {

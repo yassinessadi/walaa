@@ -418,3 +418,78 @@ pre {
   gap: 8px;
   margin-top: 6px;
 }
+
+/* saved agents */
+.palette .manage {
+  border-left-style: dashed;
+  color: var(--muted);
+}
+.dialog.agents {
+  width: min(1000px, 95vw);
+  max-height: 90vh;
+  display: grid;
+  grid-template-columns: 230px 1fr;
+  gap: 18px;
+  overflow: hidden;
+}
+.agents-list {
+  overflow-y: auto;
+  border-right: 1px solid var(--line);
+  padding-right: 12px;
+}
+.agents-list h2 {
+  margin: 0 0 4px;
+}
+.agents-list .item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  margin: 4px 0;
+}
+.agents-list .item.on {
+  border-color: var(--accent);
+  background: rgba(37, 99, 235, 0.08);
+}
+.agents-list small {
+  color: var(--muted);
+}
+.agents-form {
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.agents-form .two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.agents-form .row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: flex-end;
+  margin-top: 10px;
+}
+.agents-form .row .status {
+  flex: 1;
+  color: var(--muted);
+}
+.agent-preview {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 8px 10px;
+  margin: 8px 0 0;
+  white-space: pre-wrap;
+}
+.model-picker {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.model-picker .warn {
+  grid-column: 1 / -1;
+  font-size: 12px;
+}
+.agent-check span {
+  color: #8b5cf6;
+}

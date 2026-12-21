@@ -1508,6 +1508,101 @@ def delete_search_key():
     return ai_settings()
 
 
+# --------------------------------------------------------------- saved agents
+
+
+class AgentText(BaseModel):
+    text: str = Field(max_length=20_000)
+
+
+class AgentForm(BaseModel):
+    title: str = Field(min_length=1, max_length=80)
+    about: str = Field("", max_length=300)
+    role: str = Field("", max_length=4000)
+    model: list[str] | None = Field(None, max_length=2)
+    tools: list[str] = Field(max_length=60)
+    max: int | None = Field(None, ge=1, le=10)
+
+
+def agent_error(err):
+    return HTTPException(400, f"line {err.line}: {err.message}" if err.line else err.message)
+
+
+@app.get("/agents")
+def list_agents():
+    from walaa.ai import agents
+
+    return agents.list_agents()
+
+
+@app.get("/agents/models")
+def agent_models():
+    """The AIs an agent can use: which are connected, their model in Settings, and the local models."""
+    from walaa.ai.core import AIUnavailable
+    from walaa.ai.providers import local_models
+    from walaa.core import settings
+
+    try:
+        local = local_models()
+    except AIUnavailable:
+        local = []
+    providers = [
+        {"id": p, "label": v["label"], "ready": settings.ai_ready(p), "model": settings.model(p)}
+        for p, v in settings.PROVIDERS.items()
+    ]
+    return {"default": settings.provider(), "providers": providers, "local": local}
+
+
+@app.post("/agents/check")
+def check_agent(body: AgentText):
+    from walaa.ai import agents
+
+    return agents.check(body.text)
+
+
+@app.post("/agents/write")
+def write_agent(body: AgentForm):
+    """The text of an agent from the form, checked (not saved)."""
+    from walaa.ai import agents
+
+    text = agents.write(body.model_dump())
+    return {"text": text, "check": agents.check(text)}
+
+
+@app.get("/agents/{name}")
+def get_agent(name: str):
+    from walaa.ai import agents
+
+    text = agents.load_text(name)
+    if text is None:
+        raise HTTPException(404, f'No agent called "{name}"')
+    return {"name": name, "text": text, "check": agents.check(text, name)}
+
+
+@app.put("/agents/{name}")
+def save_agent(name: str, body: AgentText):
+    from walaa.ai import agents
+    from walaa.blocs.lang import BlocError
+
+    try:
+        return {"name": name, "check": agents.save(name, body.text)}
+    except BlocError as err:
+        raise agent_error(err)
+
+
+@app.delete("/agents/{name}")
+def delete_agent(name: str):
+    from walaa.ai import agents
+    from walaa.blocs.lang import BlocError
+
+    try:
+        if not agents.delete(name):
+            raise HTTPException(404, f'No agent called "{name}"')
+    except BlocError as err:
+        raise agent_error(err)
+    return {"deleted": name}
+
+
 @app.get("/settings/local-models")
 def get_local_models():
     from walaa.ai.core import AIUnavailable

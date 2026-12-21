@@ -22,7 +22,36 @@ export interface AgentFields {
   can: string[];
   max: string;
   into: string;
+  model?: string; // "local qwen2.5:7b"; empty: the AI in Settings
   lines?: string[];
+}
+
+/** A saved agent (data/agents/<name>.agent), as checked by the server. */
+export interface SavedAgent {
+  name: string;
+  ok: boolean;
+  errors: { line: number; message: string }[];
+  title?: string;
+  about?: string;
+  role?: string;
+  model?: [string, string] | null;
+  tools?: string[];
+  max?: number;
+}
+
+export interface AgentForm {
+  title: string;
+  about: string;
+  role: string;
+  model: [string, string] | null;
+  tools: string[];
+  max: number | null;
+}
+
+export interface Models {
+  default: string;
+  providers: { id: string; label: string; ready: boolean; model: string }[];
+  local: string[];
 }
 
 /** One line of a bloc, as the server sends it (and wants it back). */
@@ -141,6 +170,13 @@ export const api = {
     call<{ started: boolean; id: string }>("POST", `/blocs/${encodeURIComponent(name)}/run`, { inputs }),
   runState: (id: string) => call<RunState>("GET", `/blocs/runs/${encodeURIComponent(id)}`),
   stop: (id: string) => call<unknown>("POST", `/blocs/runs/${encodeURIComponent(id)}/stop`),
+  agents: () => call<SavedAgent[]>("GET", "/agents"),
+  agent: (name: string) => call<{ name: string; text: string; check: SavedAgent }>("GET", `/agents/${encodeURIComponent(name)}`),
+  writeAgent: (form: AgentForm) => call<{ text: string; check: SavedAgent }>("POST", "/agents/write", form),
+  saveAgent: (name: string, text: string) =>
+    call<{ name: string; check: SavedAgent }>("PUT", `/agents/${encodeURIComponent(name)}`, { text }),
+  deleteAgent: (name: string) => call<unknown>("DELETE", `/agents/${encodeURIComponent(name)}`),
+  models: () => call<Models>("GET", "/agents/models"),
   answer: (approval: string, decision: "approve" | "skip" | "stop") =>
     call<unknown>("POST", `/approvals/${encodeURIComponent(approval)}`, { decision }),
   tools: () => call<{ tools: Tool[] }>("GET", "/tools"),

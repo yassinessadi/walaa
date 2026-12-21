@@ -32,6 +32,13 @@ export const STEPS: StepKind[] = [
   },
   { kind: "agent", label: "Agent", group: "ai", template: "", hint: "An AI that works toward a goal with the tools you allow." },
   {
+    kind: "ask agent",
+    label: "Ask a saved agent",
+    group: "ai",
+    template: 'ask agent researcher "Reviews of {title}" -> answer',
+    hint: "One of your saved agents works on a task, with its own model.",
+  },
+  {
     kind: "find",
     label: "Find",
     group: "web",

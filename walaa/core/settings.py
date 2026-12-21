@@ -175,6 +175,34 @@ def key_source(p: str) -> str | None:
     return ".env" if os.environ.get(PROVIDERS[p]["env"]) else None
 
 
+# How an agent names its model: "model local qwen2.5:7b", "model chatgpt gpt-5", "model claude".
+PROVIDER_WORDS = {
+    "claude": "claude",
+    "anthropic": "claude",
+    "chatgpt": "openai",
+    "openai": "openai",
+    "gpt": "openai",
+    "gemini": "gemini",
+    "google": "gemini",
+    "local": "local",
+    "ollama": "local",
+    "lmstudio": "local",
+}
+
+
+def pick_model(word: str, name: str | None = None) -> tuple[str, str]:
+    """("local", "qwen2.5:7b") from what an agent file says; the model may be left out (that AI's model in Settings).
+    Raises ValueError with what to write instead."""
+    p = PROVIDER_WORDS.get(str(word or "").lower())
+    if p is None:
+        raise ValueError(f"the model is one of: claude, chatgpt, gemini, local, then the model's name (not “{word}”)")
+    name = str(name or "").strip()
+    pattern = LOCAL_MODEL_RE if p == "local" else MODEL_RE
+    if name and not pattern.match(name):
+        raise ValueError(f"“{name}” doesn't look like a model name")
+    return p, name
+
+
 def ai_ready(p: str | None = None) -> bool:
     p = p or provider()
     if p == "local":

@@ -107,7 +107,14 @@ def tool_fields(text: str) -> dict | None:
 
 def agent_fields(text: str, children, notes) -> dict:
     m = re.fullmatch(r"agent\s+(.+?)(?:\s*->\s*(" + VAR + r"))?\s*:", text, re.IGNORECASE)
-    fields = {"name": unquote(m.group(1)) if m else "", "into": (m.group(2) if m else "") or "", "goal": "", "can": [], "max": ""}
+    fields = {
+        "name": unquote(m.group(1)) if m else "",
+        "into": (m.group(2) if m else "") or "",
+        "goal": "",
+        "can": [],
+        "max": "",
+        "model": "",
+    }
     extra = []
     for cn, ctext, _ in children:
         extra += notes.get(cn, [])
@@ -119,6 +126,8 @@ def agent_fields(text: str, children, notes) -> dict:
                 fields["goal"] = unquote(g.group(1))
             elif kind == "can":
                 fields["can"] += [" ".join(t.lower().split()) for t in split_outside(g.group(1), r",") if t]
+            elif kind == "model":
+                fields["model"] = " ".join(x for x in g.groups() if x)  # "local qwen2.5:7b"
             else:
                 fields["max"] = g.group(1)
             break
@@ -274,6 +283,9 @@ def agent_lines(node: dict) -> list:
     can = [" ".join(str(t).lower().split()) for t in f.get("can") or [] if str(t).strip()]
     if can:
         body.append("can " + ", ".join(dict.fromkeys(can)))
+    model = " ".join(str(f.get("model") or "").split())
+    if model:
+        body.append(f"model {model}")
     if str(f.get("max") or "").strip():
         body.append(f"max steps {int(f['max']) if str(f['max']).strip().isdigit() else f['max']}")
     body += [str(x) for x in f.get("lines") or []]

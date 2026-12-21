@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
-import type { AgentFields, BlocInfo, Pair, StartFields, Tool, ToolFields } from "./api";
+import type { AgentFields, BlocInfo, Pair, StartFields, Tool, ToolFields, Models, SavedAgent } from "./api";
 import type { StepData, StepNodeType } from "./StepNode";
+import { CanChecklist, ModelPicker, canOptions, modelFromLine, modelToLine } from "./agentParts";
 import { STEPS, labelOf } from "./steps";
 
 interface Props {
@@ -8,12 +9,13 @@ interface Props {
   tools: Tool[];
   skills: string[];
   blocs: BlocInfo[];
+  agents: SavedAgent[];
+  models: Models | null;
   onChange: (patch: Partial<StepData>) => void;
   onDelete: () => void;
 }
 
 const WHEN = ["", "daily at 09:00", "every 30 minutes", "every hour", "weekdays at 08:00", "mondays at 10:00"];
-const AGENT_BASICS = ["find", "read page", "tell me", "ask me"];
 
 function Field(props: { label: string; hint?: string; children: ReactNode }) {
   return (
@@ -149,17 +151,11 @@ function AgentForm(props: {
   tools: Tool[];
   skills: string[];
   blocs: BlocInfo[];
+  agents: SavedAgent[];
+  models: Models | null;
   onChange: (f: AgentFields) => void;
 }) {
   const { f, onChange } = props;
-  const options = [
-    ...AGENT_BASICS,
-    ...props.tools.flatMap((t) => t.actions.filter((a) => !a.risky).map((a) => `use tool ${t.name}.${a.name}`)),
-    ...props.skills.map((s) => `run skill ${s}`),
-    ...props.blocs.map((b) => `use bloc ${b.name}`),
-  ];
-  const all = [...new Set([...options, ...f.can])];
-  const toggle = (t: string) => onChange({ ...f, can: f.can.includes(t) ? f.can.filter((x) => x !== t) : [...f.can, t] });
   return (
     <>
       <Field label="Name">
@@ -168,16 +164,25 @@ function AgentForm(props: {
       <Field label="Goal" hint="What it works toward. It may use {values} from earlier steps.">
         <textarea dir="auto" rows={3} value={f.goal} onChange={(e) => onChange({ ...f, goal: e.target.value })} />
       </Field>
-      <Field label="It can use" hint="Give it another bloc that has its own agent, and agents work together.">
-        <div className="checks">
-          {all.map((t) => (
-            <label key={t} className="check">
-              <input type="checkbox" checked={f.can.includes(t)} onChange={() => toggle(t)} />
-              <span>{t}</span>
-            </label>
-          ))}
-        </div>
-      </Field>
+      <div className="field">
+        <span className="field-label">Model</span>
+        <ModelPicker
+          value={modelFromLine(f.model)}
+          models={props.models}
+          onChange={(m) => onChange({ ...f, model: modelToLine(m) })}
+        />
+      </div>
+      <div className="field">
+        <span className="field-label">It can use</span>
+        <CanChecklist
+          options={canOptions(props.tools, props.skills, props.blocs, props.agents)}
+          value={f.can}
+          onChange={(can) => onChange({ ...f, can })}
+        />
+        <span className="field-hint">
+          Tick “ask agent …” and this agent hands work to a saved agent, on that agent's own model.
+        </span>
+      </div>
       <Field label="Most steps" hint="1 to 10">
         <input
           type="number"
@@ -195,7 +200,39 @@ function AgentForm(props: {
   );
 }
 
-export default function Inspector({ node, tools, skills, blocs, onChange, onDelete }: Props) {
+const ASK_AGENT = /^ask\s+agent\s+([\w-]+)\s+(.+?)(?:\s*->\s*(\w+))?$/i;
+
+/** ask agent <name> "task" -> answer, as a form (the line is still editable below). */
+function AskAgentForm(props: { text: string; agents: SavedAgent[]; onChange: (text: string) => void }) {
+  const m = ASK_AGENT.exec(props.text.trim());
+  if (!m) return null;
+  const [, agent, task, into] = m;
+  const write = (a: string, t: string, i: string) => props.onChange(`ask agent ${a} ${t}${i ? ` -> ${i}` : ""}`);
+  const known = props.agents.find((a) => a.name === agent);
+  return (
+    <>
+      <Field label="Agent">
+        <select value={agent} onChange={(e) => write(e.target.value, task, into ?? "")}>
+          {!known && <option value={agent}>{`${agent} (not saved yet)`}</option>}
+          {props.agents.map((a) => (
+            <option key={a.name} value={a.name}>
+              {a.title || a.name}
+            </option>
+          ))}
+        </select>
+      </Field>
+      {known?.about && <p className="about">{known.about}</p>}
+      <Field label="The task" hint='In "quotes"; {values} from earlier steps go inside, like "Reviews of {title}".'>
+        <textarea dir="auto" rows={2} className="mono" value={task} onChange={(e) => write(agent, e.target.value, into ?? "")} />
+      </Field>
+      <Field label="Name the answer">
+        <input value={into ?? ""} placeholder="answer" onChange={(e) => write(agent, task, e.target.value.trim())} />
+      </Field>
+    </>
+  );
+}
+
+export default function Inspector({ node, tools, skills, blocs, agents, models, onChange, onDelete }: Props) {
   if (!node) {
     return (
       <aside className="inspector empty">
@@ -221,9 +258,12 @@ export default function Inspector({ node, tools, skills, blocs, onChange, onDele
           tools={tools}
           skills={skills}
           blocs={blocs}
+          agents={agents}
+          models={models}
           onChange={(fields) => onChange({ fields })}
         />
       )}
+      {d.kind === "ask agent" && <AskAgentForm text={d.text ?? ""} agents={agents} onChange={(text) => onChange({ text })} />}
       {d.kind !== "start" && d.kind !== "agent" && !(d.kind === "use tool" && d.fields) && (
         <Field label="The line" hint="As you would write it in the bloc. The panel below shows the whole bloc.">
           <textarea

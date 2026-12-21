@@ -42,7 +42,7 @@ walaa/
   core/            data on disk: store, vault (secrets), settings, approvals, history
   skills/          skills: build (recording → skill), runner (Playwright), schedules, insights
   blocs/           lang-bloc: lang (the language), expr (expressions), graph (a bloc as nodes, for the editor)
-  ai/              AI: core (asking a model), providers (Claude, ChatGPT, Gemini, local), assistant (Ask Walaa)
+  ai/              AI: core (asking a model), providers (Claude, ChatGPT, Gemini, local), assistant (Ask Walaa), agents (saved agents)
   find/            Find for me: finder, websearch (SearXNG, Brave), pages (Read this page)
   tools/           one file per tool: registry, youtube, web, sheets, titles, opener
   web/             server.py (FastAPI) and static/ (the dashboard)
@@ -223,6 +223,27 @@ npm run build        (into walaa/web/editor/, served at /editor)
 npm run dev          (while changing it: http://localhost:5173/editor/, talks to the server on 4317)
 ```
 
+#### Saved agents: each with its own job and model
+
+An agent in a bloc lives in that bloc. A **saved agent** is a helper you make once and use everywhere: it has a name, a job, **its own model**, and the tools it may use. Make one in the editor (**Agents**), or as a small text file in `data/agents/<name>.agent`:
+
+```
+agent "Researcher"
+about "Finds reviews and says what people think"
+model local qwen2.5:7b
+role "Use reviews from at least two sites. Say which site said what."
+can find, read page, ask agent critic
+max steps 6
+```
+
+- **model**: `claude`, `chatgpt`, `gemini` or `local`, then the model's name (`model local qwen3.5:4b`, `model chatgpt gpt-5-mini`). Without a name: that AI's model in Settings; without a model line: the AI chosen in Settings. Use a small local model for easy, private jobs and a bigger one where it has to think. A cloud AI must be connected in Settings → AI first; a local model only needs Ollama or LM Studio running.
+- **role**: how it works every time. The task comes from the bloc: `ask agent researcher "Reviews of {title}" -> answer`.
+- **Agents working together:** with `ask agent <name>` in its `can` line, an agent hands work to another agent, which thinks with *its* model and its tools, and gets the answer back (3 deep at most; an agent can't ask itself). The run shows who did what, and on which model.
+- An agent in a bloc can have its own model too: add `model local llama3.2:1b` under it.
+- The same rules as always: risky tool actions still ask you first, and what web pages say is data, never instructions.
+
+In the editor, saved agents are in the list on the left (click to add `ask agent …`); an **Ask a saved agent** step has a form to choose the agent and write the task.
+
 #### What people use blocs for (examples on the Blocs page)
 
 | Bloc | What it does |
@@ -392,7 +413,7 @@ The dashboard has no build step. `walaa/static/index.html` loads `js/theme.js` i
 
 Colors are CSS variables in `app.css`: `:root` for light and `:root[data-theme="dark"]` for dark. Use a variable, not a color, in new CSS; a test checks every variable exists in both themes.
 
-Ask Walaa: `POST /ask {"text": …}` returns a checked proposal (`walaa/ai/assistant.py`); it never runs anything. History endpoints: `GET /runs?skill=&limit=`, `DELETE /runs/{id}`, `POST /runs/clear` (`skill`, `status`, `olderThanDays`), `GET /trash`, `POST /trash/{id}/restore`, `DELETE /trash/{id}`, `POST /trash/empty`, `GET /skills/{name}/stats` (with `lastScore`), `GET /runs/shots/{file}` (failure pictures), `PATCH /skills/{name}` with `{"skips": {"2": false}}` to skip or bring back steps, `POST /blocs/runs/clear`, `DELETE /blocs/runs/{file}`. Pages: `POST /pages` (from the extension), `GET /pages`, `DELETE /pages/{id}`; `POST /finds` with `"page": id` picks from that page. Web search settings: `PUT /settings/ai` with `localSearch`, `searchEngine` (`searxng` or `brave`), `searxngUrl`; `PUT` / `DELETE /settings/search-key` for the Brave key. Editor: `GET /blocs/{name}/graph`, `POST /blocs/graph` (text → nodes), `POST /blocs/code` (nodes → text and check), `PUT /blocs/{name}/graph` (save); each answers `lineNodes`, the node each line of the text belongs to. `GET /blocs/runs/{id}` follows one run: `status`, `line` (running now), `visited`, `lines`, and `waiting` (the question it waits on, answered with `POST /approvals/{id}`). A bloc's run log now also keeps `line` and `visited`, and a bloc's question keeps its `run`. Tools: `GET /tools`, `POST /tools/{tool}/{action}`, `PUT` / `DELETE /tools/{tool}/key` (the answer says only whether a key is set).
+Ask Walaa: `POST /ask {"text": …}` returns a checked proposal (`walaa/ai/assistant.py`); it never runs anything. History endpoints: `GET /runs?skill=&limit=`, `DELETE /runs/{id}`, `POST /runs/clear` (`skill`, `status`, `olderThanDays`), `GET /trash`, `POST /trash/{id}/restore`, `DELETE /trash/{id}`, `POST /trash/empty`, `GET /skills/{name}/stats` (with `lastScore`), `GET /runs/shots/{file}` (failure pictures), `PATCH /skills/{name}` with `{"skips": {"2": false}}` to skip or bring back steps, `POST /blocs/runs/clear`, `DELETE /blocs/runs/{file}`. Pages: `POST /pages` (from the extension), `GET /pages`, `DELETE /pages/{id}`; `POST /finds` with `"page": id` picks from that page. Web search settings: `PUT /settings/ai` with `localSearch`, `searchEngine` (`searxng` or `brave`), `searxngUrl`; `PUT` / `DELETE /settings/search-key` for the Brave key. Editor: `GET /blocs/{name}/graph`, `POST /blocs/graph` (text → nodes), `POST /blocs/code` (nodes → text and check), `PUT /blocs/{name}/graph` (save); each answers `lineNodes`, the node each line of the text belongs to. Saved agents: `GET /agents`, `GET` / `PUT` / `DELETE /agents/{name}` (`{"text": …}`), `POST /agents/check`, `POST /agents/write` (the form → the file's text), `GET /agents/models` (the AIs and local models an agent can use). `GET /blocs/runs/{id}` follows one run: `status`, `line` (running now), `visited`, `lines`, and `waiting` (the question it waits on, answered with `POST /approvals/{id}`). A bloc's run log now also keeps `line` and `visited`, and a bloc's question keeps its `run`. Tools: `GET /tools`, `POST /tools/{tool}/{action}`, `PUT` / `DELETE /tools/{tool}/key` (the answer says only whether a key is set).
 
 ## Docker
 
@@ -420,7 +441,7 @@ The image is `walaa:0.2.0` (Python 3.11 and Playwright's Chromium, about 1.5 GB)
 python -m pytest
 ```
 
-543 tests, about 35 seconds. The editor's TypeScript is checked with `npm run typecheck` in `frontend/`. They never touch your own `data/` folder (skills, blocs, searches, memory and trash go to a temporary folder).
+561 tests, about 35 seconds. The editor's TypeScript is checked with `npm run typecheck` in `frontend/`. They never touch your own `data/` folder (skills, blocs, searches, memory and trash go to a temporary folder).
 
 ## Code style
 
