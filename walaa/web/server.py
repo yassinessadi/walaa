@@ -1,0 +1,1501 @@
+"""Walaa local server.
+
+- Receives recordings from the Chrome extension and saves them on this computer.
+- Serves the dashboard at http://localhost:4317 and the API it uses.
+- Runs scheduled skills (APScheduler).
+
+It listens on 127.0.0.1 only. Actions (anything but reading) are accepted only
+from the dashboard itself, the Walaa extension, or local programs, so a web page
+you visit can't start a run or approve a step behind your back."""
+
+import json
+import os
+import re
+import secrets
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from walaa import RECORDINGS, ROOT, RUNS, SKILLS
+from walaa.core.store import read_json
+
+MAX_BODY = 20 * 1024 * 1024
+STATIC = Path(__file__).resolve().parent / "static"
+SETTINGS = {"scheduler": True}
+STATE = {"scheduler": None}
+LOCAL_HOSTS = {"localhost", "127.0.0.1"}
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    from walaa.channels import telegram
+
+    if SETTINGS["scheduler"]:
+        from walaa.skills.schedules import Scheduler
+
+        STATE["scheduler"] = Scheduler(log=lambda line: print(line, flush=True))
+        STATE["scheduler"].start()
+    telegram.start()  # only if you connected a bot in Settings
+    yield
+    telegram.stop()
+    if STATE["scheduler"]:
+        STATE["scheduler"].shutdown()
+        STATE["scheduler"] = None
+
+
+app = FastAPI(title="Walaa", version="0.2.0", lifespan=lifespan)
+# Only the extension needs cross-origin access; the dashboard is same-origin.
+app.add_middleware(CORSMiddleware, allow_origin_regex=r"^chrome-extension://[a-p]{32}$", allow_methods=["*"], allow_headers=["*"])
+
+
+def host_of(value: str) -> str:
+    value = (value or "").strip().lower()
+    if value.startswith("["):  # [::1]:4317
+        return value[1:].split("]")[0]
+    return value.rsplit(":", 1)[0] if value.count(":") == 1 else value
+
+
+def trusted_origin(origin: str) -> bool:
+    if re.fullmatch(r"chrome-extension://[a-p]{32}", origin):
+        return True
+    m = re.fullmatch(r"http://([^/]+)", origin)
+    return bool(m) and host_of(m.group(1)) in LOCAL_HOSTS
+
+
+@app.middleware("http")
+async def guard(request: Request, call_next):
+    # A web page can't point a name it owns at 127.0.0.1 and talk to us (DNS rebinding)...
+    if host_of(request.headers.get("host", "")) not in LOCAL_HOSTS:
+        return JSONResponse({"detail": "Walaa only answers on localhost."}, status_code=403)
+    # ...and a page on another site can't make your browser send us actions.
+    origin = request.headers.get("origin")
+    if request.method not in ("GET", "HEAD", "OPTIONS") and origin and not trusted_origin(origin):
+        return JSONResponse({"detail": "Actions are only accepted from the Walaa dashboard."}, status_code=403)
+    return await call_next(request)
+
+
+def safe_id(value) -> str:
+    return re.sub(r"[^A-Za-z0-9_-]", "-", str(value or int(time.time() * 1000)))[:80]
+
+
+def iso_ms(ms) -> str | None:
+    try:
+        return datetime.fromtimestamp(ms / 1000, UTC).isoformat(timespec="milliseconds")
+    except (TypeError, ValueError, OSError):
+        return None
+
+
+# ------------------------------------------------------------------- pages
+
+
+@app.get("/")
+def dashboard():
+    return FileResponse(STATIC / "index.html", media_type="text/html")
+
+
+app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+
+@app.get("/health")
+def health():
+    from walaa.core import settings
+
+    p = settings.provider()
+    return {
+        "ok": True,
+        "name": "walaa",
+        "aiReady": settings.ai_ready(p),
+        "canSearch": settings.can_search(p),
+        "provider": p,
+        "providerLabel": settings.PROVIDERS[p]["label"],
+    }
+
+
+@app.get("/demo")
+def demo():
+    """A practice page to try Walaa on: http://localhost:4317/demo"""
+    return FileResponse(ROOT / "examples" / "demo-form.html", media_type="text/html")
+
+
+# -------------------------------------------------------------- recordings
+
+
+@app.post("/recordings")
+async def save_recording(request: Request):
+    body = await request.body()
+    if len(body) > MAX_BODY:
+        raise HTTPException(413, "Recording too large")
+    try:
+        recording = json.loads(body)
+    except json.JSONDecodeError:
+        raise HTTPException(400, "Not valid JSON")
+    if not isinstance(recording, dict) or not isinstance(recording.get("steps"), list):
+        raise HTTPException(400, "No steps in recording")
+
+    RECORDINGS.mkdir(parents=True, exist_ok=True)
+    path = RECORDINGS / f"{safe_id(recording.get('id'))}.json"
+    path.write_text(json.dumps(recording, indent=2, ensure_ascii=False), encoding="utf-8")
+    rel = f"data/recordings/{path.name}"
+    print(f'✓ Saved "{recording.get("task")}" · {len(recording["steps"])} steps → {rel}', flush=True)
+    return {"file": rel, "steps": len(recording["steps"])}
+
+
+@app.get("/recordings")
+def list_recordings():
+    out = []
+    for f in RECORDINGS.glob("*.json"):
+        r = read_json(f)
+        if not isinstance(r, dict):
+            continue
+        steps = r.get("steps") or []
+        acts = [s.get("action") for s in steps]
+        out.append(
+            {
+                "id": f.stem,
+                "task": r.get("task") or "Untitled task",
+                "steps": len(steps),
+                "typed": acts.count("fill") + acts.count("select"),
+                "clicks": acts.count("click") + acts.count("press"),
+                "hosts": r.get("allowedHosts", []),
+                "recordedAt": iso_ms(r.get("startedAt"))
+                or datetime.fromtimestamp(f.stat().st_mtime, UTC).isoformat(timespec="seconds"),
+            }
+        )
+    return sorted(out, key=lambda r: r["recordedAt"], reverse=True)
+
+
+@app.delete("/recordings/{rec_id}")
+def delete_recording(rec_id: str):
+    from walaa.core.store import to_trash
+
+    path = RECORDINGS / f"{safe_id(rec_id)}.json"
+    if not path.is_file():
+        raise HTTPException(404, "No such recording")
+    to_trash(path, "recording", rec_id)
+    return {"deleted": rec_id}
+
+
+# ------------------------------------------------------------------ skills
+
+
+def load_skill(name: str) -> dict:
+    from walaa.skills.build import migrate
+
+    skill = read_json(SKILLS / safe_id(name) / "skill.json")
+    if not isinstance(skill, dict):
+        raise HTTPException(404, f'No skill called "{name}"')
+    return migrate(skill)
+
+
+@app.get("/skills")
+def list_skills():
+    from walaa.core.history import stats
+    from walaa.skills.build import migrate
+
+    out = []
+    for f in SKILLS.glob("*/skill.json"):
+        s = read_json(f)
+        if not isinstance(s, dict):
+            continue
+        s = migrate(s)
+        out.append(
+            {
+                "name": s["name"],
+                "task": s.get("task") or s["name"],
+                "createdAt": s.get("createdAt"),
+                "learnedFrom": s.get("learnedFrom"),
+                "hosts": s.get("allowedHosts", []),
+                "steps": len(s["steps"]),
+                "variables": s["variables"],
+                "asks": sum(1 for x in s["steps"] if x.get("needsApproval")),
+                "ai": bool(s.get("ai")),
+                "warnings": s.get("warnings", []),
+                "minutesSaved": s.get("minutesSaved"),
+                "record": stats(RUNS, "skill", s["name"]),  # how its runs went, for the skills list
+            }
+        )
+    return sorted(out, key=lambda s: s.get("createdAt") or "", reverse=True)
+
+
+@app.get("/skills/{name}")
+def get_skill(name: str):
+    return load_skill(name)
+
+
+@app.delete("/skills/{name}")
+def delete_skill(name: str):
+    """Delete a skill (to the trash) and its schedules. Its run history is kept."""
+    from walaa.skills import schedules
+
+    skill = load_skill(name)
+    removed = []
+    for entry in schedules.load():
+        if entry["skill"] == skill["name"]:
+            schedules.remove(entry["id"])
+            removed.append(entry["id"])
+    from walaa.core.store import to_trash
+
+    to_trash(SKILLS / safe_id(skill["name"]), "skill", skill.get("task") or skill["name"])  # its schedules are not brought back
+    if STATE["scheduler"]:
+        STATE["scheduler"].sync()
+    return {"deleted": skill["name"], "schedulesRemoved": removed}
+
+
+class NewSkill(BaseModel):
+    recordings: list[str] = Field(min_length=1, max_length=2)
+    name: str | None = None
+    ai: bool = True
+    minutesSaved: float | None = Field(None, gt=0, le=600)
+
+
+@app.post("/skills")
+def create_skill(body: NewSkill):
+    from walaa.skills.build import make_skill
+
+    files = []
+    for rec_id in body.recordings:
+        path = RECORDINGS / f"{safe_id(rec_id)}.json"
+        if not path.is_file():
+            raise HTTPException(404, f'No recording "{rec_id}"')
+        files.append(path)
+    try:
+        folder = make_skill(files, body.name or None, use_ai=body.ai, minutes_saved=body.minutesSaved)
+    except (KeyError, ValueError, TypeError) as err:
+        raise HTTPException(400, f"Couldn't make a skill from that: {err}")
+    return load_skill(folder.name)
+
+
+# -------------------------------------------------------------------- runs
+
+
+RUN_SOURCES = ("dashboard", "telegram", "claude-desktop")
+
+
+class NewRun(BaseModel):
+    skill: str
+    values: dict[str, str] = {}
+    show: bool = True
+    wait_minutes: int = Field(30, ge=1, le=24 * 60)
+    source: str = Field("dashboard", pattern="^(dashboard|claude-desktop)$")
+    ask_each: bool = False  # ask for your OK before every step
+
+
+def begin_run(
+    name: str,
+    values: dict,
+    show: bool,
+    wait_minutes: int,
+    source: str,
+    ask_each: bool = False,
+    start_at: int = 1,
+    start_url: str | None = None,
+) -> dict:
+    """Start a skill in the background. Used by the dashboard, Telegram and Claude Desktop.
+    Steps that need your OK wait for you in the dashboard (and Telegram, if connected)."""
+    from walaa.skills import schedules
+
+    assert source in RUN_SOURCES
+    skill = load_skill(name)
+    unknown = [k for k in values if k not in skill["variables"]]
+    if unknown:
+        raise HTTPException(400, f"Not variables of this skill: {', '.join(unknown)}")
+    if schedules.RUN_LOCK.locked():
+        raise HTTPException(409, "Walaa is already running a skill. Wait for it to finish.")
+    entry = {
+        "id": secrets.token_hex(3),
+        "skill": skill["name"],
+        "values": values,
+        "headless": not show,
+        "waitMinutes": wait_minutes,
+        "source": source,
+        "askEach": bool(ask_each),
+        "startAt": start_at,
+        "startUrl": start_url,
+    }
+    threading.Thread(target=schedules.run_entry, args=(entry, lambda line: print(line, flush=True)), daemon=True).start()
+    return {"started": True, "id": entry["id"], "skill": skill["name"], "task": skill.get("task")}
+
+
+@app.post("/runs")
+def start_run(body: NewRun):
+    return begin_run(body.skill, body.values, body.show, body.wait_minutes, body.source, body.ask_each)
+
+
+class Resume(BaseModel):
+    show: bool = True
+    ask_each: bool = False
+    source: str = Field("dashboard", pattern="^(dashboard|telegram|claude-desktop)$")
+
+
+def resume_point(run_id: str) -> dict:
+    """Where a run that didn't finish stopped: its skill, values, step and that step's page."""
+    from walaa.core import history
+
+    path = history.path_of(RUNS, run_id)
+    log = read_json(path) if path else None
+    if not isinstance(log, dict) or not log.get("skill"):
+        raise HTTPException(404, "No such run")
+    if log.get("status") == "done":
+        raise HTTPException(400, "That run finished: there is nothing to go on with")
+    skill = load_skill(log["skill"])
+    steps = [e for e in log.get("steps") or [] if e.get("result") not in ("skipped-slip", "before-resume")]
+    if not steps:
+        raise HTTPException(400, "That run stopped before its first step: run it again instead")
+    n = int(steps[-1]["n"])
+    if not 1 <= n <= len(skill["steps"]):
+        raise HTTPException(409, "The skill changed since that run: run it again instead")
+    url = steps[-1].get("url")
+    if not url:  # older logs: the page the skill last opened before that step
+        from walaa.skills.runner import fill
+
+        gotos = [x for x in skill["steps"][: n - 1] if x["action"] == "goto"]
+        try:
+            url = fill(gotos[-1]["url"], log.get("values") or {}) if gotos else None
+        except ValueError:
+            url = None
+    values = {k: str(v) for k, v in (log.get("values") or {}).items() if k in skill["variables"]}
+    return {"skill": skill["name"], "values": values, "step": n, "url": url, "description": skill["steps"][n - 1]["description"]}
+
+
+def resume_run(run_id: str, show: bool = True, ask_each: bool = False, source: str = "dashboard") -> dict:
+    point = resume_point(run_id)
+    started = begin_run(point["skill"], point["values"], show, 30, source, ask_each, point["step"], point["url"])
+    return {**started, "from": point["step"], "description": point["description"]}
+
+
+@app.post("/runs/{run_id}/resume")
+def resume(run_id: str, body: Resume):
+    """Go on with a run that stopped or failed, from the step where it stopped."""
+    return resume_run(run_id, body.show, body.ask_each, body.source)
+
+
+class SignIn(BaseModel):
+    url: str = Field(min_length=8, max_length=500, pattern=r"^https?://")
+
+
+@app.post("/signin")
+def sign_in(body: SignIn):
+    """Open Walaa's browser on a site so you sign in yourself, once (Walaa never sees the password)."""
+    from walaa.skills import schedules
+    from walaa.skills.runner import headless_only
+
+    if headless_only():
+        raise HTTPException(400, "This Walaa runs without a screen (Docker): sign in with the Windows install.")
+    if not schedules.RUN_LOCK.acquire(blocking=False):
+        raise HTTPException(409, "Walaa is running a skill. Sign in when it has finished.")
+
+    def run():
+        try:
+            subprocess.run(
+                [sys.executable, "-m", "walaa", "signin", body.url],
+                cwd=ROOT,
+                stdin=subprocess.DEVNULL,
+                env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+            )
+        finally:
+            schedules.RUN_LOCK.release()
+
+    threading.Thread(target=run, daemon=True).start()
+    return {"opened": body.url}
+
+
+@app.get("/tools")
+def tools_list():
+    from walaa.tools import registry as toolkit
+
+    return {"tools": toolkit.describe()}
+
+
+class ToolKey(BaseModel):
+    value: str = Field(min_length=8, max_length=2000)
+
+
+@app.put("/tools/{tool}/key")
+def set_tool_key(tool: str, body: ToolKey):
+    """Keep a tool's key (like TMDB's) in the vault. It is never shown again, only its last 4 characters."""
+    from walaa.core import vault
+    from walaa.tools import registry as toolkit
+
+    try:
+        key = toolkit.key_of(tool)
+    except toolkit.ToolError as err:
+        raise HTTPException(404, str(err)) from None
+    vault.put(key["name"], body.value.strip())
+    return {"key": toolkit.key_status(key)}
+
+
+@app.delete("/tools/{tool}/key")
+def delete_tool_key(tool: str):
+    from walaa.core import vault
+    from walaa.tools import registry as toolkit
+
+    try:
+        key = toolkit.key_of(tool)
+    except toolkit.ToolError as err:
+        raise HTTPException(404, str(err)) from None
+    vault.delete(key["name"])
+    return {"key": toolkit.key_status(key)}
+
+
+class UseTool(BaseModel):
+    values: dict = {}
+
+
+@app.post("/tools/{tool}/{action}")
+def use_tool(tool: str, action: str, body: UseTool):
+    """Use one tool action (Claude Desktop, the dashboard). Risky actions can't be used this way:
+    they need your yes, which only a bloc's “ask me” can ask for."""
+    from walaa.tools import registry as toolkit
+
+    try:
+        return {"result": toolkit.call(tool, action, body.values)}
+    except toolkit.ToolError as err:
+        raise HTTPException(400, str(err)) from None
+
+
+@app.get("/runs/active")
+def active_run():
+    from walaa.skills import schedules
+
+    return schedules.ACTIVE["run"]
+
+
+@app.get("/runs")
+def list_runs(limit: int = 30, skill: str | None = None):
+    return runs_summary(max(1, min(limit, 200)), skill)
+
+
+class ClearRuns(BaseModel):
+    skill: str | None = Field(None, max_length=80)
+    status: str | None = Field(None, pattern="^(done|failed|stopped|waiting)$")
+    olderThanDays: int | None = Field(None, ge=1, le=3650)
+
+
+@app.post("/runs/clear")
+def clear_runs(body: ClearRuns):
+    """Delete run logs (all, one skill's, failed ones, or older ones). Skills and schedules stay."""
+    from walaa.core import history
+
+    return {"removed": history.clear(RUNS, "skill", body.skill, body.status, body.olderThanDays)}
+
+
+@app.delete("/runs/{run_id}")
+def delete_run(run_id: str):
+    from walaa.core import history
+
+    if not history.delete_run(RUNS, run_id):
+        raise HTTPException(404, "No such run")
+    return {"deleted": run_id}
+
+
+@app.get("/skills/{name}/stats")
+def skill_stats(name: str):
+    from walaa.core import history
+
+    return history.stats(RUNS, "skill", name)
+
+
+def runs_summary(limit: int = 500, skill: str | None = None) -> list:
+    from walaa.core.history import OWNER_RE
+
+    if skill and not OWNER_RE.match(skill):
+        return []
+    files = sorted(RUNS.glob(f"{skill}-*.json" if skill else "*.json"), key=lambda f: f.stat().st_mtime, reverse=True)
+    out = []
+    for f in files:
+        if len(out) >= limit:
+            break
+        r = read_json(f)
+        if not isinstance(r, dict) or (skill and r.get("skill") != skill):
+            continue
+        steps = r.get("steps", [])
+        last = steps[-1] if steps else {}
+        out.append(
+            {
+                "id": f.stem,
+                "skill": r.get("skill"),
+                "source": r.get("source", "cli"),
+                "status": r.get("status"),
+                "startedAt": r.get("startedAt"),
+                "endedAt": r.get("endedAt"),
+                "stepsDone": sum(1 for s in steps if s.get("result") in ("done", "done-by-you", "skipped")),
+                "stoppedAt": None
+                if r.get("status") == "done"
+                else {
+                    "n": last.get("n"),
+                    "description": last.get("description"),
+                    "result": last.get("result"),
+                    "screenshot": last.get("screenshot"),
+                },
+                "score": r.get("score"),
+                "error": r.get("error"),
+                "read": r.get("read") or {},
+                "page": r.get("page"),
+                "endShot": r.get("endShot"),
+                "foundByAi": [
+                    {"n": s.get("n"), "description": s.get("description"), "how": s.get("foundBy")}
+                    for s in steps
+                    if s.get("foundBy")
+                ],
+            }
+        )
+    return out
+
+
+# --------------------------------------------------------------- approvals
+
+
+@app.get("/approvals")
+def list_approvals(status: str | None = "pending"):
+    from walaa.core import approvals
+
+    return approvals.list_all(None if status == "all" else status)
+
+
+class Decision(BaseModel):
+    decision: str
+
+
+@app.post("/approvals/{approval_id}")
+def decide_approval(approval_id: str, body: Decision):
+    from walaa.core import approvals
+
+    try:
+        return approvals.decide(approval_id, body.decision, by="dashboard")
+    except KeyError:
+        raise HTTPException(404, "No such approval")
+    except approvals.NotPending as err:
+        raise HTTPException(409, f"Too late: {err}")
+    except ValueError as err:
+        raise HTTPException(400, str(err))
+
+
+# --------------------------------------------------------------- schedules
+
+
+@app.get("/schedules")
+def list_schedules():
+    from walaa.skills import schedules
+
+    out = []
+    for s in schedules.load():
+        try:
+            nxt = schedules.next_run(s["cron"]).isoformat()
+        except schedules.ScheduleError:
+            nxt = None
+        out.append({**s, "nextRun": nxt if s.get("enabled", True) else None})
+    return {"running": STATE["scheduler"] is not None, "schedules": out}
+
+
+class NewSchedule(BaseModel):
+    skill: str
+    cron: str
+    values: dict[str, str] = {}
+    show: bool = False
+    wait_minutes: int = Field(60, ge=1, le=24 * 60)
+
+
+@app.post("/schedules")
+def create_schedule(body: NewSchedule):
+    from walaa.skills import schedules
+
+    try:
+        entry = schedules.add(safe_id(body.skill), body.cron, body.values, not body.show, body.wait_minutes)
+    except schedules.ScheduleError as err:
+        raise HTTPException(400, str(err))
+    if STATE["scheduler"]:
+        STATE["scheduler"].sync()
+    return {**entry, "nextRun": schedules.next_run(entry["cron"]).isoformat()}
+
+
+@app.delete("/schedules/{schedule_id}")
+def delete_schedule(schedule_id: str):
+    from walaa.skills import schedules
+
+    try:
+        entry = schedules.remove(schedule_id)
+    except schedules.ScheduleError as err:
+        raise HTTPException(404, str(err))
+    if STATE["scheduler"]:
+        STATE["scheduler"].sync()
+    return entry
+
+
+# ------------------------------------------------------------- skill edits
+
+
+class SkillChange(BaseModel):
+    minutesSaved: float | None = Field(None, ge=0, le=600)
+    approvals: dict[int, bool] = {}
+    skips: dict[int, bool] = {}  # step number -> skip it (true) or bring it back (false)
+
+
+SHOT_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,80}-\d{10,16}-(step\d{1,3}|end)\.png$")
+
+
+@app.get("/runs/shots/{file}")
+def run_screenshot(file: str):
+    """The picture of the page taken when a step failed, or where the run ended."""
+    from fastapi.responses import FileResponse
+
+    path = RUNS / file
+    if not SHOT_RE.match(file) or not path.is_file():
+        raise HTTPException(404, "No such picture")
+    return FileResponse(path, media_type="image/png")
+
+
+@app.patch("/skills/{name}")
+def change_skill(name: str, body: SkillChange):
+    from walaa.skills.build import LockedStep, save_skill, set_approvals, set_skips
+
+    skill = load_skill(name)
+    if "minutesSaved" in body.model_fields_set:
+        skill["minutesSaved"] = body.minutesSaved or None
+    try:
+        set_approvals(skill, body.approvals)
+        set_skips(skill, body.skips)
+    except LockedStep as err:
+        raise HTTPException(409, str(err))
+    except ValueError as err:
+        raise HTTPException(400, str(err))
+    save_skill(skill)
+    return skill
+
+
+class InWords(BaseModel):
+    instruction: str = Field(min_length=1, max_length=1000)
+
+
+@app.post("/skills/{name}/edit")
+def edit_skill(name: str, body: InWords):
+    from walaa.ai.core import AIUnavailable, edit_in_words
+    from walaa.skills.build import save_skill
+
+    skill = load_skill(name)
+    try:
+        edited = edit_in_words(skill, body.instruction)
+    except AIUnavailable as err:
+        raise HTTPException(503, f"Claude couldn't help: {err}")
+    save_skill(edited)
+    return edited
+
+
+# ------------------------------------------------------- home and noticing
+
+
+def all_skills_full() -> list:
+    from walaa.skills.build import migrate
+
+    out = []
+    for f in SKILLS.glob("*/skill.json"):
+        s = read_json(f)
+        if isinstance(s, dict):
+            s = migrate(s)
+            out.append({**s, "hosts": s.get("allowedHosts", [])})
+    return out
+
+
+@app.get("/overview")
+def get_overview():
+    from walaa.skills import insights, schedules
+
+    return insights.overview(all_skills_full(), runs_summary(), schedules.load())
+
+
+@app.get("/insights")
+def get_insights():
+    from walaa.skills import insights, schedules
+
+    return insights.insights(all_skills_full(), runs_summary(), list_recordings(), schedules.load())
+
+
+# ---------------------------------------------------------------- teaching
+
+TEACH_FILE = ROOT / "data" / "teach.json"
+
+
+class Describe(BaseModel):
+    description: str = Field(min_length=3, max_length=2000)
+
+
+@app.post("/understand")
+def understand(body: Describe):
+    from walaa.ai.core import AIUnavailable, understand_task
+
+    try:
+        return understand_task(body.description)
+    except AIUnavailable as err:
+        raise HTTPException(503, f"Claude couldn't help: {err}")
+
+
+class Wish(BaseModel):
+    text: str = Field(min_length=2, max_length=1500)
+
+
+@app.post("/ask")
+def ask_walaa(body: Wish):
+    """Understand a free-text wish and propose one action. Nothing runs: the dashboard asks first."""
+    from walaa.ai import assistant
+    from walaa.ai.core import AIUnavailable
+    from walaa.blocs import lang as bloc
+
+    try:
+        return assistant.understand(body.text, list_skills(), bloc.list_blocs())
+    except AIUnavailable as err:
+        raise HTTPException(503, f"The AI couldn't help: {err}")
+
+
+class TeachPlan(BaseModel):
+    task: str = Field(min_length=1, max_length=80)
+    sites: list[str] = Field(default_factory=list, max_length=8)
+    minutes: float | None = Field(None, gt=0, le=600)
+    when: str = Field("", max_length=80)
+    cron: str | None = Field(None, max_length=60)
+
+
+@app.get("/teach")
+def get_teach():
+    """The task the person is about to show. The extension uses it to fill in its popup."""
+    return read_json(TEACH_FILE)
+
+
+@app.post("/teach")
+def set_teach(body: TeachPlan):
+    from walaa.ai.core import HOST_RE
+    from walaa.core.store import write_json
+
+    sites = []
+    for s in body.sites:
+        host = s.strip().lower().removeprefix("https://").removeprefix("http://").split("/")[0]
+        if not HOST_RE.match(host):
+            raise HTTPException(400, f'"{s}" isn\'t a site name like www.youtube.com')
+        if host not in sites:
+            sites.append(host)
+    from walaa.ai.core import valid_cron
+
+    plan = {
+        **body.model_dump(),
+        "sites": sites,
+        "cron": valid_cron(body.cron),
+        "at": datetime.now(UTC).isoformat(timespec="seconds"),
+    }
+    write_json(TEACH_FILE, plan)
+    return plan
+
+
+@app.delete("/teach")
+def clear_teach():
+    TEACH_FILE.unlink(missing_ok=True)
+    return {"cleared": True}
+
+
+# --------------------------------------------------------------- watching
+
+WATCH = {"session": None, "at": 0.0}
+
+
+def describe_live(step: dict) -> dict:
+    t = step.get("target") or {}
+    what = t.get("label") or step.get("text") or t.get("tag") or ""
+    action = step.get("action")
+    text = {
+        "goto": f"Open {step.get('url', '')}",
+        "click": f"Click “{what}”",
+        "fill": f"Type into “{what}”",
+        "select": f"Choose in “{what}”",
+        "press": f"Press {step.get('key')} in “{what}”",
+    }.get(action, action)
+    value = None if step.get("secret") else step.get("value")
+    return {
+        "action": action,
+        "text": text,
+        "value": (str(value)[:80] if value is not None else None),
+        "private": bool(step.get("secret")),
+        "host": step.get("host"),
+    }
+
+
+@app.post("/watch")
+async def update_watch(request: Request):
+    """The extension reports what it is recording, so the dashboard can show it live."""
+    body = await request.body()
+    if len(body) > MAX_BODY:
+        raise HTTPException(413, "Too large")
+    try:
+        data = json.loads(body or b"null")
+    except json.JSONDecodeError:
+        raise HTTPException(400, "Not valid JSON")
+    session = (data or {}).get("session") if isinstance(data, dict) else None
+    if not isinstance(session, dict):
+        WATCH.update(session=None, at=time.time())
+        return {"watching": False}
+    steps = [s for s in session.get("steps", []) if isinstance(s, dict) and s.get("action") != "navigated"]
+    WATCH.update(
+        at=time.time(),
+        session={
+            "task": session.get("task"),
+            "allowedHosts": session.get("allowedHosts", []),
+            "startedAt": iso_ms(session.get("startedAt")),
+            "steps": [describe_live(s) for s in steps][-60:],
+        },
+    )
+    return {"watching": True}
+
+
+@app.get("/watch")
+def get_watch():
+    if WATCH["session"] and time.time() - WATCH["at"] > 3 * 3600:
+        WATCH["session"] = None  # the browser went away without saying so
+    return WATCH["session"]
+
+
+# ------------------------------------------------------------ find for me
+
+
+class FindRequest(BaseModel):
+    query: str = Field(min_length=2, max_length=300)
+    budget: str = Field("", max_length=80)
+    location: str = Field("", max_length=120)
+    needs: str = Field("", max_length=500)
+    sort: str = Field("best fit", pattern="^(best fit|lowest price|best rated|closest)$")
+    page: str | None = Field(None, pattern=r"^[0-9]{13}-[0-9a-f]{6}$")  # pick from a page you gave Walaa
+
+
+class PageLink(BaseModel):
+    text: str = Field("", max_length=1000)
+    url: str = Field(max_length=4000)
+    image: str = Field("", max_length=4000)
+
+
+class GivenPage(BaseModel):
+    """One page, sent by the extension when you press "Read this page for Walaa"."""
+
+    url: str = Field(max_length=4000)
+    title: str = Field("", max_length=1000)
+    text: str = Field("", max_length=200_000)
+    links: list[PageLink] = Field(default_factory=list, max_length=2000)
+    image: str = Field("", max_length=4000)  # the page's own picture (og:image), for a product page
+
+
+@app.post("/pages")
+def give_page(body: GivenPage):
+    from walaa.find import pages
+
+    try:
+        return pages.save(body.model_dump())
+    except ValueError as err:
+        raise HTTPException(400, str(err))
+
+
+@app.get("/pages")
+def list_pages():
+    from walaa.find import pages
+
+    return pages.list_pages()
+
+
+@app.delete("/pages/{page_id}")
+def delete_page(page_id: str):
+    from walaa.find import pages
+
+    if not pages.delete(page_id):
+        raise HTTPException(404, "No such page")
+    return {"deleted": page_id}
+
+
+@app.post("/finds")
+def new_find(body: FindRequest):
+    from walaa.ai.core import AIUnavailable
+    from walaa.find import finder
+
+    req = body.model_dump()
+    try:
+        found = finder.search(req)
+    except AIUnavailable as err:
+        raise HTTPException(503, str(err))
+    return finder.save(req, found)
+
+
+class SavedFind(BaseModel):
+    """Results found elsewhere (e.g. by Claude Desktop) to keep in Walaa's Find page."""
+
+    query: str = Field(min_length=2, max_length=300)
+    budget: str = Field("", max_length=80)
+    location: str = Field("", max_length=120)
+    needs: str = Field("", max_length=500)
+    summary: str = Field("", max_length=2000)
+    best_pick_url: str | None = Field(None, max_length=2000)
+    best_pick_why: str | None = Field(None, max_length=500)
+    results: list[dict] = Field(default_factory=list, max_length=30)
+    tips: list[str] = Field(default_factory=list, max_length=10)
+
+
+@app.post("/finds/save")
+def save_find(body: SavedFind):
+    from walaa.find import finder
+
+    urls = [r.get("url") for r in body.results if isinstance(r, dict)]
+    best = urls.index(body.best_pick_url) if body.best_pick_url in urls else None
+    found = finder.clean(
+        {
+            "summary": body.summary,
+            "best_pick": best,
+            "best_pick_why": body.best_pick_why,
+            "results": body.results,
+            "tips": body.tips,
+        }
+    )
+    req = {"query": body.query, "budget": body.budget, "location": body.location, "needs": body.needs, "sort": "best fit"}
+    return finder.save(req, found)
+
+
+@app.get("/trash")
+def trash_list():
+    from walaa.core import store
+
+    return {"items": store.list_trash(), "days": store.TRASH_DAYS}
+
+
+@app.post("/trash/{item_id}/restore")
+def trash_restore(item_id: str):
+    from walaa.core import store
+
+    try:
+        meta = store.restore(item_id)
+    except ValueError as err:
+        raise HTTPException(409 if "already there" in str(err) else 404, str(err))
+    if meta["kind"] == "searches":  # "Clear all": put each search back in data/finds/
+        from walaa.find import finder
+
+        folder = Path(meta["from"])
+        finder.FINDS.mkdir(parents=True, exist_ok=True)
+        for f in folder.glob("*.json"):
+            if not (finder.FINDS / f.name).exists():
+                f.replace(finder.FINDS / f.name)
+        shutil.rmtree(folder, ignore_errors=True)
+    if meta["kind"] == "skill" and STATE["scheduler"]:
+        STATE["scheduler"].sync()
+    return {"restored": meta}
+
+
+@app.delete("/trash/{item_id}")
+def trash_delete(item_id: str):
+    from walaa.core import store
+
+    if not store.empty_trash(item_id):
+        raise HTTPException(404, "No such item in the trash")
+    return {"deleted": item_id}
+
+
+@app.post("/trash/empty")
+def trash_empty():
+    from walaa.core import store
+
+    return {"deleted": store.empty_trash()}
+
+
+@app.get("/finds")
+def list_finds():
+    from walaa.find import finder
+
+    return finder.list_finds()
+
+
+@app.get("/finds/{find_id}")
+def get_find(find_id: str):
+    from walaa.find import finder
+
+    found = finder.get_find(find_id)
+    if not found:
+        raise HTTPException(404, "No such search")
+    return found
+
+
+@app.post("/finds/{find_id}/review")
+def review_find(find_id: str):
+    """An AI review of a saved search, made only from its results."""
+    from walaa.ai.core import AIUnavailable
+    from walaa.find import finder
+
+    if not re.fullmatch(r"[\w-]{1,40}", find_id):
+        raise HTTPException(404, "No such search")
+    try:
+        return finder.review(find_id)
+    except KeyError:
+        raise HTTPException(404, "No such search")
+    except AIUnavailable as err:
+        raise HTTPException(503, f"The AI couldn't review it: {err}")
+
+
+@app.post("/finds/clear")
+def clear_finds():
+    from walaa.find import finder
+
+    return {"deleted": finder.clear_finds()}
+
+
+@app.delete("/finds/{find_id}")
+def delete_find(find_id: str):
+    from walaa.find import finder
+
+    if not finder.delete_find(find_id):
+        raise HTTPException(404, "No such search")
+    return {"deleted": find_id}
+
+
+# ------------------------------------------------------------------- blocs
+
+
+def bloc_error(err):
+    return HTTPException(400, str(err))
+
+
+@app.get("/blocs")
+def list_blocs():
+    from walaa.blocs import lang as bloc
+    from walaa.skills import schedules
+
+    out = []
+    for b in bloc.list_blocs():
+        nxt = None
+        if b["cron"]:
+            try:
+                nxt = schedules.next_run(b["cron"]).isoformat()
+            except schedules.ScheduleError:
+                pass
+        out.append({**b, "nextRun": nxt})
+    return out
+
+
+@app.get("/blocs/reference")
+def bloc_reference():
+    from walaa.blocs import lang as bloc
+
+    return {"reference": bloc.REFERENCE}
+
+
+@app.get("/blocs/active")
+def active_blocs():
+    from walaa.blocs import lang as bloc
+
+    return bloc.active()
+
+
+@app.get("/blocs/runs")
+def bloc_runs(limit: int = 20):
+    from walaa.blocs import lang as bloc
+
+    return bloc.runs(max(1, min(limit, 100)))
+
+
+class ClearBlocRuns(BaseModel):
+    bloc: str | None = Field(None, max_length=60)
+    olderThanDays: int | None = Field(None, ge=1, le=3650)
+
+
+@app.post("/blocs/runs/clear")
+def clear_bloc_runs(body: ClearBlocRuns):
+    from walaa.blocs import lang as bloc
+    from walaa.core import history
+
+    return {"removed": history.clear(bloc.BLOC_RUNS, "bloc", body.bloc, None, body.olderThanDays)}
+
+
+@app.delete("/blocs/runs/{file}")
+def delete_bloc_run(file: str):
+    from walaa.blocs import lang as bloc
+    from walaa.core import history
+
+    if not history.delete_run(bloc.BLOC_RUNS, file):
+        raise HTTPException(404, "No such run")
+    return {"deleted": file}
+
+
+@app.post("/blocs/runs/{run_id}/stop")
+def stop_bloc(run_id: str):
+    from walaa.blocs import lang as bloc
+
+    if not bloc.stop_run(run_id):
+        raise HTTPException(404, "That run isn't running")
+    return {"stopping": run_id}
+
+
+@app.get("/blocs/made")
+def made_things():
+    from walaa.blocs import lang as bloc
+
+    return bloc.list_made()
+
+
+class BlocText(BaseModel):
+    text: str = Field(max_length=100_000)
+
+
+@app.post("/blocs/check")
+def check_bloc(body: BlocText):
+    from walaa.blocs import lang as bloc
+
+    return bloc.check(body.text)
+
+
+class BlocWish(BaseModel):
+    description: str = Field(min_length=3, max_length=3000)
+    current: str | None = Field(None, max_length=20_000)  # change this bloc instead of writing a new one
+
+
+@app.post("/blocs/write")
+def write_bloc(body: BlocWish):
+    """The AI writes a bloc from your description. It is only shown, not saved."""
+    from walaa.ai.core import AIUnavailable
+    from walaa.blocs import lang as bloc
+
+    try:
+        return bloc.write_for_me(body.description, list_skills(), current=body.current)
+    except AIUnavailable as err:
+        raise HTTPException(503, f"The AI couldn't help: {err}")
+
+
+@app.get("/blocs/{name}")
+def get_bloc(name: str):
+    from walaa.blocs import lang as bloc
+
+    text = bloc.load_text(name)
+    if text is None:
+        raise HTTPException(404, f'No bloc called "{name}"')
+    return {"name": name, "text": text, "check": bloc.check(text)}
+
+
+@app.put("/blocs/{name}")
+def save_bloc(name: str, body: BlocText):
+    from walaa.blocs import lang as bloc
+
+    try:
+        result = bloc.save_text(name, body.text)
+    except bloc.BlocError as err:
+        raise bloc_error(err)
+    if STATE["scheduler"]:
+        STATE["scheduler"].sync()
+    return {"name": name, "check": result}
+
+
+@app.delete("/blocs/{name}")
+def delete_bloc(name: str):
+    from walaa.blocs import lang as bloc
+
+    try:
+        if not bloc.delete(name):
+            raise HTTPException(404, f'No bloc called "{name}"')
+    except bloc.BlocError as err:
+        raise bloc_error(err)
+    if STATE["scheduler"]:
+        STATE["scheduler"].sync()
+    return {"deleted": name}
+
+
+class BlocStart(BaseModel):
+    inputs: dict[str, str] = {}
+    source: str = Field("dashboard", pattern="^(dashboard|claude-desktop)$")
+
+
+@app.post("/blocs/{name}/run")
+def run_bloc(name: str, body: BlocStart):
+    from walaa.blocs import lang as bloc
+
+    text = bloc.load_text(name)
+    if text is None:
+        raise HTTPException(404, f'No bloc called "{name}"')
+    info = bloc.check(text)
+    if not info["ok"]:
+        e = info["errors"][0]
+        raise HTTPException(400, f"Fix line {e['line']} first: {e['message']}")
+    unknown = [k for k in body.inputs if k not in info["inputs"]]
+    if unknown:
+        raise HTTPException(400, f"Not inputs of this bloc: {', '.join(unknown)}")
+    return {"started": True, "id": bloc.start(name, body.inputs, body.source)}
+
+
+MADE_TYPES = {
+    ".html": "text/html",
+    ".js": "text/plain",
+    ".css": "text/css",
+    ".json": "application/json",
+    ".md": "text/plain",
+    ".txt": "text/plain",
+    ".svg": "image/svg+xml",
+    ".csv": "text/plain",
+}
+# A made page runs with an opaque origin and no network: it can't read or call Walaa.
+SANDBOX = (
+    "sandbox allow-scripts allow-forms allow-modals; default-src 'none'; script-src 'unsafe-inline'; "
+    "style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; "
+    "form-action 'none'; frame-ancestors 'self'"
+)
+
+
+@app.get("/made/{folder}/{path:path}")
+def serve_made(folder: str, path: str):
+    from fastapi.responses import Response
+
+    from walaa.blocs import lang as bloc
+
+    base = (bloc.MADE / safe_id(folder)).resolve()
+    target = (base / path).resolve()
+    if base not in target.parents or not target.is_file():
+        raise HTTPException(404, "Not found")
+    kind = MADE_TYPES.get(target.suffix.lower(), "text/plain")
+    return Response(
+        target.read_bytes(),
+        media_type=kind,
+        headers={"Content-Security-Policy": SANDBOX, "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"},
+    )
+
+
+# ---------------------------------------------------------------- settings
+# Keys and tokens can be saved, replaced or removed here, but never read back:
+# responses only say whether one is set and show its last 4 characters.
+
+
+def ai_settings() -> dict:
+    from walaa.core import settings, vault
+
+    providers = {}
+    for p, meta in settings.PROVIDERS.items():
+        info = vault.info(f"{p}_key")
+        providers[p] = {
+            "label": meta["label"],
+            "maker": meta["maker"],
+            "keysUrl": meta["keysUrl"],
+            "model": settings.model(p),
+            "defaultModel": meta["model"],
+            "key": {
+                "set": bool(settings.key_source(p)),
+                "source": settings.key_source(p),
+                "hint": info["hint"] if info else "",
+                "at": info["at"] if info else None,
+            },
+        }
+    url = settings.local_url()
+    brave = vault.info(settings.BRAVE_KEY)
+    return {
+        "provider": settings.provider(),
+        "providers": providers,
+        "encrypted": vault.encrypted(),
+        "localUrl": url,
+        "localIsThisComputer": settings.is_this_computer(url),
+        "localSearch": settings.local_search(),
+        "search": {
+            "engine": settings.search_engine(),
+            "ready": settings.search_ready(),
+            "searxngUrl": settings.searxng_url(),
+            "braveKey": {"set": bool(brave), "hint": brave["hint"] if brave else ""},
+        },
+    }
+
+
+@app.get("/settings")
+def get_settings():
+    from walaa.channels import claude_desktop, telegram
+
+    return {"ai": ai_settings(), "telegram": telegram.status(), "claudeDesktop": claude_desktop.status()}
+
+
+class AIChoice(BaseModel):
+    provider: str = Field(pattern="^(claude|openai|gemini|local)$")
+    model: str | None = Field(None, max_length=120)
+    localUrl: str | None = Field(None, max_length=300)
+    localSearch: bool | None = None  # let a local model search the web (see websearch.py)
+    searchEngine: str | None = Field(None, pattern="^(searxng|brave)$")
+    searxngUrl: str | None = Field(None, max_length=300)
+
+
+@app.put("/settings/ai")
+def set_ai(body: AIChoice):
+    from walaa.core import settings
+
+    data = settings.load()
+    data["ai"]["provider"] = body.provider
+    if body.localUrl is not None:
+        url = settings.valid_local_url(body.localUrl)
+        if not url:
+            raise HTTPException(400, "The server address should look like http://localhost:11434/v1")
+        data["ai"]["localUrl"] = url
+    if body.localSearch is not None:
+        data["ai"]["localSearch"] = body.localSearch
+    if body.searchEngine is not None:
+        data["ai"]["searchEngine"] = body.searchEngine
+    if body.searxngUrl is not None:
+        url = settings.valid_local_url(body.searxngUrl)
+        if not url:
+            raise HTTPException(400, "The SearXNG address should look like http://localhost:8888")
+        data["ai"]["searxngUrl"] = url
+    if body.model is not None:
+        model = body.model.strip()
+        pattern = settings.LOCAL_MODEL_RE if body.provider == "local" else settings.MODEL_RE
+        if model and not pattern.match(model):
+            raise HTTPException(400, "That model name has characters it can't have.")
+        if model and model != settings.PROVIDERS[body.provider]["model"]:
+            data["ai"]["models"][body.provider] = model
+        else:
+            data["ai"]["models"].pop(body.provider, None)
+    settings.save(data)
+    return ai_settings()
+
+
+class SecretValue(BaseModel):
+    value: str = Field(min_length=8, max_length=400)
+
+
+@app.put("/settings/keys/{provider}")
+def set_key(provider: str, body: SecretValue):
+    from walaa.core import settings, vault
+
+    if provider not in settings.PROVIDERS:
+        raise HTTPException(404, "Unknown provider")
+    key = body.value.strip()
+    if any(c.isspace() for c in key) or not key.isascii():
+        raise HTTPException(400, "A key has no spaces or special letters. Copy it again.")
+    prefix = settings.PROVIDERS[provider]["prefix"]
+    if prefix and not key.startswith(prefix):
+        raise HTTPException(400, f"{settings.PROVIDERS[provider]['label']} keys start with “{prefix}”.")
+    vault.put(f"{provider}_key", key)
+    return ai_settings()
+
+
+@app.delete("/settings/keys/{provider}")
+def delete_key(provider: str):
+    from walaa.core import settings, vault
+
+    if provider not in settings.PROVIDERS:
+        raise HTTPException(404, "Unknown provider")
+    vault.delete(f"{provider}_key")
+    return ai_settings()
+
+
+@app.put("/settings/search-key")
+def set_search_key(body: SecretValue):
+    """The Brave Search API key, for a local model's web search. Encrypted like the AI keys."""
+    from walaa.core import settings, vault
+
+    key = body.value.strip()
+    if any(c.isspace() for c in key) or not key.isascii():
+        raise HTTPException(400, "A key has no spaces or special letters. Copy it again.")
+    vault.put(settings.BRAVE_KEY, key)
+    return ai_settings()
+
+
+@app.delete("/settings/search-key")
+def delete_search_key():
+    from walaa.core import settings, vault
+
+    vault.delete(settings.BRAVE_KEY)
+    return ai_settings()
+
+
+@app.get("/settings/local-models")
+def get_local_models():
+    from walaa.ai.core import AIUnavailable
+    from walaa.ai.providers import local_models
+
+    try:
+        return {"models": local_models()}
+    except AIUnavailable as err:
+        raise HTTPException(503, str(err))
+
+
+@app.post("/settings/ai/test")
+def test_ai():
+    from walaa.ai.core import AIUnavailable
+    from walaa.ai.providers import test_connection
+
+    try:
+        return test_connection()
+    except AIUnavailable as err:
+        raise HTTPException(503, str(err))
+
+
+@app.put("/settings/telegram")
+def set_telegram(body: SecretValue):
+    from walaa.channels import telegram
+
+    try:
+        telegram.connect(body.value)
+    except telegram.TelegramError as err:
+        raise HTTPException(400, str(err))
+    telegram.restart()
+    return telegram.status()
+
+
+@app.post("/settings/telegram/pair")
+def new_telegram_code():
+    from walaa.channels import telegram
+    from walaa.core import settings
+
+    if not telegram.status()["connected"]:
+        raise HTTPException(400, "Connect a bot first.")
+    settings.update("telegram", chatId=None, chatName=None)
+    telegram.new_pair_code()
+    return telegram.status()
+
+
+@app.post("/settings/telegram/take-over")
+def take_over_telegram():
+    """Remove the bot's webhook (pressed by you in Settings) so Walaa gets its messages."""
+    from walaa.channels import telegram
+
+    try:
+        telegram.take_over()
+    except telegram.TelegramError as err:
+        raise HTTPException(400, str(err))
+    telegram.restart()
+    return telegram.status()
+
+
+@app.delete("/settings/telegram")
+def delete_telegram():
+    from walaa.channels import telegram
+
+    telegram.stop()
+    telegram.disconnect()
+    return telegram.status()
+
+
+@app.post("/settings/claude-desktop")
+def connect_claude_desktop():
+    from walaa.channels import claude_desktop
+
+    try:
+        written = claude_desktop.connect()
+    except (OSError, ValueError) as err:
+        raise HTTPException(500, f"Couldn't update Claude Desktop's settings: {err}")
+    return {**claude_desktop.status(), "written": written}
+
+
+@app.delete("/settings/claude-desktop")
+def disconnect_claude_desktop():
+    from walaa.channels import claude_desktop
+
+    claude_desktop.disconnect()
+    return claude_desktop.status()
+
+
+def serve(port: int = 4317, scheduler: bool = True, host: str | None = None):
+    import uvicorn
+
+    SETTINGS["scheduler"] = scheduler
+    print(f"Walaa is listening on http://localhost:{port}")
+    print(f"Dashboard: http://localhost:{port}")
+    print("Scheduled skills run while this window is open." if scheduler else "Scheduler is off (--no-scheduler).")
+    # In Docker, WALAA_HOST=0.0.0.0 inside the container, and the port is published on 127.0.0.1 only.
+    # Requests must still say Host: localhost (see guard), so other sites can't reach it through your browser.
+    uvicorn.run(app, host=host or os.environ.get("WALAA_HOST") or "127.0.0.1", port=port, log_level="warning")

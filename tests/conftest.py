@@ -1,0 +1,87 @@
+import pytest
+
+from walaa.blocs import lang as bloc
+from walaa.core import settings, store, vault
+from walaa.find import pages
+from walaa.skills import schedules
+
+HOST = "localhost:4317"
+DEMO = f"http://{HOST}/demo"
+
+
+def sel(name, tag="input"):
+    return [f'{tag}[name="{name}"]', f"css=form > label > {tag}"]
+
+
+def recording(customer="Karim B.", product="scarf", amount="990", password=False):
+    """A recording of the demo form, shaped like the extension's output."""
+    steps = [
+        {"action": "goto", "url": DEMO + "?session=abc123#top", "host": HOST},
+        {
+            "action": "fill",
+            "host": HOST,
+            "value": customer[:3],
+            "target": {"tag": "input", "label": "Customer name", "selectors": sel("customer")},
+        },
+        {
+            "action": "fill",
+            "host": HOST,
+            "value": customer,
+            "target": {"tag": "input", "label": "Customer name", "selectors": sel("customer")},
+        },
+        {
+            "action": "select",
+            "host": HOST,
+            "value": product,
+            "target": {"tag": "select", "label": "Product", "selectors": sel("product", "select")},
+        },
+        {
+            "action": "fill",
+            "host": HOST,
+            "value": amount,
+            "target": {"tag": "input", "label": "Amount (MAD)", "selectors": sel("amount")},
+        },
+    ]
+    if password:
+        steps.append(
+            {"action": "fill", "host": HOST, "secret": True, "target": {"tag": "input", "label": "PIN", "selectors": sel("pin")}}
+        )
+    steps += [
+        {
+            "action": "click",
+            "host": HOST,
+            "text": "Send order",
+            "target": {"tag": "button", "label": "Send order", "selectors": ['role=button[name="Send order"]']},
+        },
+        {"action": "navigated", "url": DEMO + "#sent", "host": HOST},
+        {
+            "action": "click",
+            "host": HOST,
+            "text": "Add another",
+            "target": {"tag": "button", "label": "Add another", "selectors": ["#again"]},
+        },
+    ]
+    return {"task": "New order", "allowedHosts": [HOST], "steps": steps}
+
+
+@pytest.fixture
+def rec():
+    return recording
+
+
+@pytest.fixture(autouse=True)
+def private_settings(tmp_path, monkeypatch):
+    """Tests never read or change the real keys, settings or .env."""
+    monkeypatch.setattr(vault, "VAULT", tmp_path / "vault.json")
+    monkeypatch.setattr(settings, "SETTINGS_FILE", tmp_path / "settings.json")
+    monkeypatch.setattr(settings, "load_env", lambda: None)
+    monkeypatch.setattr(bloc, "BLOCS", tmp_path / "blocs")
+    monkeypatch.setattr(bloc, "BLOC_RUNS", tmp_path / "blocs" / "runs")
+    monkeypatch.setattr(bloc, "MADE", tmp_path / "blocs" / "made")
+    monkeypatch.setattr(pages, "PAGES", tmp_path / "pages")
+    monkeypatch.setattr(bloc, "MEMORY", tmp_path / "blocs" / "memory")
+    monkeypatch.setattr(store, "TRASH", tmp_path / "trash")
+    monkeypatch.setattr(schedules, "RUNS", tmp_path / "runs")
+    for p in settings.PROVIDERS.values():
+        if p["env"]:
+            monkeypatch.delenv(p["env"], raising=False)

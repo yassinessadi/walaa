@@ -1,0 +1,38 @@
+# Walaa in a container: the server, the dashboard, schedules, blocs, tools, Telegram.
+# Skills run in headless Chromium (no screen here). Recording still happens in your
+# Chrome with the extension, which talks to http://localhost:4317 on your computer.
+#
+#   docker compose up -d --build        (see docker-compose.yml)
+
+FROM python:3.11-slim
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONIOENCODING=utf-8 \
+    PIP_NO_CACHE_DIR=1 \
+    PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
+    WALAA_DATA=/data \
+    WALAA_HOST=0.0.0.0 \
+    WALAA_HEADLESS_ONLY=1
+
+WORKDIR /app
+
+# Dependencies first, so code changes don't reinstall them.
+COPY requirements.txt .
+RUN pip install -r requirements.txt \
+    && python -m playwright install --with-deps chromium \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY walaa ./walaa
+
+# Run as a normal user; everything Walaa keeps goes to the /data volume.
+RUN useradd --create-home --uid 10001 walaa \
+    && mkdir -p /data \
+    && chown -R walaa /data
+USER walaa
+VOLUME ["/data"]
+
+EXPOSE 4317
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+    CMD python -c "import urllib.request as u; u.urlopen(u.Request('http://127.0.0.1:4317/runs/active', headers={'Host': 'localhost:4317'}), timeout=4)"
+
+CMD ["python", "-m", "walaa", "server"]

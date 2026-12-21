@@ -1,0 +1,224 @@
+"""lang-bloc as a real little language: expressions everywhere, inline {expressions} in text,
+lists, built-in functions, while / until, leave loop / next, and your own functions."""
+
+import pytest
+from test_bloc import FakeTools
+
+from walaa.blocs import lang as bloc
+
+
+def run(text, inputs=None):
+    tools = FakeTools()
+    r = bloc.Run(text, "test", inputs, tools=tools)
+    status, result = r.start()
+    return result, r, tools.told
+
+
+def told(text):
+    return run(text)[2]
+
+
+def errors(text):
+    return bloc.check(text)["errors"]
+
+
+# ------------------------------------------------------------------ expressions
+
+
+@pytest.mark.parametrize(
+    "expr, expected",
+    [
+        ("1 + 2 * 3", 7),
+        ("(1 + 2) * 3", 9),
+        ("10 / 4", 2.5),
+        ("10 % 3", 1),
+        ("-2 * -3", 6),
+        ("2 * (3 + (4 - 1))", 12),
+        ("price * 0.9", 90),
+        ("price + shipping", 130),
+        ('"Hello " + name', "Hello Sara"),
+        ("[1, 2] + [3]", [1, 2, 3]),
+        ("len(name)", 4),
+        ("upper(name)", "SARA"),
+        ('replace("a-b-c", "-", " ")', "a b c"),
+        ("round(10 / 3, 2)", 3.33),
+        ("max(3, 9, 4)", 9),
+        ("min([5, 2, 8])", 2),
+        ("sum([1, 2, 3])", 6),
+        ("average([2, 4])", 3),
+        ("abs(-4)", 4),
+        ("range(1, 4)", [1, 2, 3, 4]),
+        ("range(3)", [1, 2, 3]),
+        ("range(0, 10, 5)", [0, 5, 10]),
+        ('split("a, b ,c")', ["a", "b", "c"]),
+        ('join(["a", "b"], " + ")', "a + b"),
+        ("first([4, 5])", 4),
+        ("last([4, 5])", 5),
+        ("sort([3, 1, 2])", [1, 2, 3]),
+        ('sort(["b", "A", "c"])', ["A", "b", "c"]),
+        ("reverse([1, 2])", [2, 1]),
+        ('unique(["a", "A", "b"])', ["a", "b"]),
+        ("take([1, 2, 3], 2)", [1, 2]),
+        ("skip([1, 2, 3], 2)", [3]),
+        ('number("1,250")', 1250),
+        ('price("PS5 slim – 3 900 DH")', 3900),
+        ('short("hello world", 6)', "hello…"),
+        ('starts("Hello", "he")', True),
+        ("[10, 20, 30][2]", 20),
+        ("[10, 20, 30][-1]", 30),
+        ("[10][5]", ""),
+        ("price > 50 and not sold", True),
+        ("price > 500 or sold", False),
+        ("3 in [1, 2, 3]", True),
+        ('"x" not in ["a"]', True),
+        ("[1, 2] contains 2", True),
+        ('name is "sara"', True),
+        ('name != "Bob"', True),
+        ("price >= 100", True),
+        ('"" is empty', True),
+        ("[] is not empty", False),
+        ("nothing is empty", True),
+        ("yes and true", True),
+    ],
+)
+def test_expressions(expr, expected):
+    result, _, _ = run(f'set price = 100\nset shipping = 30\nset name = "Sara"\nset sold = no\nreturn {expr}')
+    assert result == expected
+
+
+def test_inline_expressions_in_text():
+    assert told(
+        'set price = 3900\nset name = "sara"\n'
+        'tell me "Hi {upper(name)}: {price} now, {price * 0.9} with 10% off, {round(price / 3)} a month"'
+    ) == ["Hi SARA: 3900 now, 3510 with 10% off, 1300 a month"]
+    assert told('set n = 2\ntell me "{n + 1} items, {len(["a", "b"])} words"') == ["3 items, 2 words"]
+
+
+def test_json_and_css_in_text_stay_as_they_are():
+    assert told('tell me "Reply with {\\"ok\\": true} and use {color: red}"') == ['Reply with {"ok": true} and use {color: red}']
+
+
+def test_find_results_in_expressions():
+    result, _, _ = run(
+        'find "ps5" -> offers\nreturn [len(offers), offers[2].title, min(pick(offers, "price")), '
+        'len(where(offers, "title", "slim")), offers.cheapest.price, sort(offers, "price")[1].title]'
+    )
+    assert result == [2, "PS5 used", 3500, 1, 3500, "PS5 used"]
+
+
+def test_dates():
+    result, _, _ = run("return [len(today()), len(now()), hour() >= 0, len(weekday()) > 3]")
+    assert result == [10, 5, True, True]
+
+
+# ------------------------------------------------------------------ lists and loops
+
+
+def test_lists_add_remove_and_loop_controls():
+    text = """set evens = []
+for each n in range(1, 20):
+  if n % 2 is 1:
+    next
+  if n > 10:
+    leave loop
+  add n to evens
+remove 4 from evens
+return evens"""
+    assert run(text)[0] == [2, 6, 8, 10]
+
+
+def test_while_and_until():
+    assert run("set n = 1\nwhile n < 100:\n  set n = n * 2\nreturn n")[0] == 128
+    assert run("set n = 0\nrepeat until n is 5:\n  set n = n + 1\nreturn n")[0] == 5
+    assert run("set n = 0\nwhile yes:\n  set n = n + 1\n  if n is 3:\n    leave loop\nreturn n")[0] == 3
+
+
+def test_a_loop_that_never_ends_is_stopped():
+    with pytest.raises(bloc.BlocError, match="went round 200 times"):
+        run("set n = 0\nwhile n >= 0:\n  set n = n + 1")
+
+
+def test_for_each_on_a_number_and_nested_loops():
+    text = "set out = []\nfor each i in 3:\n  for each j in [1, 2]:\n    if j is 2:\n      leave loop\n    add i * 10 + j to out\nreturn out"
+    assert run(text)[0] == [11, 21, 31]
+
+
+# ------------------------------------------------------------------ your own functions
+
+
+def test_functions_return_values_and_keep_their_variables_inside():
+    text = '''define with_tax(price, rate):
+  set total = price * (1 + rate / 100)
+  return round(total, 2)
+
+define fact(n):
+  if n <= 1:
+    return 1
+  return n * fact(n - 1)
+
+set total = 0
+set a = with_tax(100, 20)
+call with_tax(50, 10) -> b
+tell me "{a} {b} {fact(5)} {total}"'''
+    assert told(text) == ["120 55 120 0"]
+
+
+def test_a_function_can_use_the_tools():
+    assert told('define greet(who):\n  tell me "Hello {who}"\ncall greet("Sara")\ncall greet(upper("ali"))') == [
+        "Hello Sara",
+        "Hello ALI",
+    ]
+
+
+def test_runaway_recursion_is_stopped():
+    with pytest.raises(bloc.BlocError, match="at most 30 deep"):
+        run("define f(n):\n  return f(n + 1)\nreturn f(1)")
+
+
+@pytest.mark.parametrize(
+    "text, line, words",
+    [
+        ("set x = lenght(3)", 1, "no function called lenght().*Did you mean len"),
+        ("define f(a):\n  return a\nset x = f(1, 2)", 3, r"f\(\) takes 1 value"),
+        ("next", 1, "only works inside a loop"),
+        ("leave loop", 1, "only works inside a loop"),
+        ("if yes:\n  define f():\n    return 1", 2, "top level"),
+        ("define f():\n  return 1\ndefine f():\n  return 2", 3, "defined twice"),
+        ("define len(x):\n  return 1", 1, "built-in"),
+        ('tell me "{pricee * 2}"\nset price = 1', 1, r"I don't know \{pricee\}"),
+        ("set x = round(3", 1, "expected"),
+        ('set x = "abc', 1, "quote"),
+        ("define f(a, a):\n  return a", 1, "define total"),
+    ],
+)
+def test_mistakes_are_found_before_running(text, line, words):
+    import re
+
+    errs = errors(text)
+    assert errs and errs[0]["line"] == line and re.search(words, errs[0]["message"]), errs
+
+
+# ------------------------------------------------------------------ older blocs keep working
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ('set word = "hello"\nif {word} is hello:\n  tell me "yes"', ["yes"]),
+        ('find "x" -> offers\nif {offers.first.title} contains PS5 slim:\n  tell me "found"', ["found"]),
+        ('set url = https://shop.ma/a-b?x=1\ntell me "{url}"', ["https://shop.ma/a-b?x=1"]),
+        ('set who = Karim B.\ntell me "{who}"', ["Karim B."]),
+        ('ask me "go?" -> ok\nif ok:\n  tell me "going"', ["going"]),
+        ('set n = 3\nif {n} > 2 and {n} < 5:\n  tell me "between"', ["between"]),
+    ],
+)
+def test_older_blocs_keep_working(text, expected):
+    assert told(text) == expected
+
+
+def test_every_saved_bloc_on_this_computer_still_checks():
+    from pathlib import Path
+
+    real = Path(__file__).resolve().parent.parent / "data" / "blocs"
+    for f in real.glob("*.bloc") if real.is_dir() else []:
+        assert bloc.check(f.read_text(encoding="utf-8"))["ok"], (f.name, bloc.check(f.read_text(encoding="utf-8"))["errors"])

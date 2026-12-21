@@ -1,0 +1,13 @@
+# Only the code goes into the image; your data stays in the /data volume.
+.venv/
+data/
+tests/
+extension/
+examples/
+docker/
+**/__pycache__/
+*.pyc
+.env
+.git/
+*.md
+!README.md

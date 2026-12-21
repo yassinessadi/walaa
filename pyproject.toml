@@ -1,0 +1,15 @@
+# Code style only (Walaa is not packaged). Format with:  .venv\Scripts\ruff format  and  ruff check --fix
+[tool.ruff]
+line-length = 130
+target-version = "py311"
+extend-exclude = ["data", "extension", "walaa/web/static"]
+
+[tool.ruff.format]
+line-ending = "auto"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = ["E501", "B008", "E731", "B904", "E741", "B905"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["F811"]  # pytest fixtures imported from another test file

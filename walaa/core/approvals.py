@@ -1,0 +1,114 @@
+"""Pending approvals: questions a run asks when nobody is at the keyboard.
+
+A run that reaches an "asks you first" step creates one here and waits, with the
+browser still open, until someone decides (approve / skip / stop) or it expires.
+Each approval is one file in data/approvals/, so the server, the runner and the
+command line can all use it at the same time."""
+
+import secrets
+import time
+from datetime import UTC, datetime, timedelta
+
+from walaa import APPROVALS
+from walaa.core.store import read_json, write_json
+
+DECISIONS = ("approve", "skip", "stop")
+STATUS_OF = {"approve": "approved", "skip": "skipped", "stop": "stopped"}
+
+
+class NotPending(Exception):
+    pass
+
+
+def now() -> datetime:
+    return datetime.now(UTC)
+
+
+def path_of(approval_id: str):
+    if not approval_id.isalnum():
+        raise KeyError(approval_id)
+    return APPROVALS / f"{approval_id}.json"
+
+
+def create(
+    skill: str,
+    step: int,
+    total: int,
+    description: str,
+    reason: str = "",
+    values: dict | None = None,
+    source: str = "",
+    timeout_s: float = 3600,
+) -> dict:
+    while True:
+        approval_id = secrets.token_hex(4)
+        if not path_of(approval_id).exists():
+            break
+    created = now()
+    approval = {
+        "id": approval_id,
+        "status": "pending",
+        "skill": skill,
+        "step": step,
+        "total": total,
+        "description": description,
+        "reason": reason,
+        "values": values or {},
+        "source": source,
+        "createdAt": created.isoformat(timespec="seconds"),
+        "expiresAt": (created + timedelta(seconds=timeout_s)).isoformat(timespec="seconds"),
+        "decidedAt": None,
+        "decidedBy": None,
+    }
+    write_json(path_of(approval_id), approval)
+    return approval
+
+
+def get(approval_id: str) -> dict | None:
+    try:
+        return read_json(path_of(approval_id))
+    except KeyError:
+        return None
+
+
+def list_all(status: str | None = None) -> list:
+    APPROVALS.mkdir(parents=True, exist_ok=True)
+    items = [read_json(f) for f in APPROVALS.glob("*.json")]
+    items = [a for a in items if a and (status is None or a["status"] == status)]
+    return sorted(items, key=lambda a: a["createdAt"])
+
+
+def _close(approval_id: str, status: str, by: str) -> dict:
+    approval = get(approval_id)
+    if approval is None:
+        raise KeyError(approval_id)
+    if approval["status"] != "pending":
+        raise NotPending(f"already {approval['status']}")
+    approval.update(status=status, decidedAt=now().isoformat(timespec="seconds"), decidedBy=by)
+    write_json(path_of(approval_id), approval)
+    return approval
+
+
+def decide(approval_id: str, decision: str, by: str = "cli") -> dict:
+    if decision not in DECISIONS:
+        raise ValueError(f"decision must be one of {', '.join(DECISIONS)}")
+    return _close(approval_id, STATUS_OF[decision], by)
+
+
+def wait(approval_id: str, poll_s: float = 1.0, sleep=time.sleep, clock=now) -> str:
+    """Block until the approval is decided. Returns approve / skip / stop, or
+    "expired" when nobody answered in time."""
+    while True:
+        approval = get(approval_id)
+        if approval is None:
+            return "stop"  # the file was deleted: treat it as a no
+        status = approval["status"]
+        if status != "pending":
+            return {v: k for k, v in STATUS_OF.items()}.get(status, "stop")
+        if clock() >= datetime.fromisoformat(approval["expiresAt"]):
+            try:
+                _close(approval_id, "expired", "timeout")
+                return "expired"
+            except NotPending:
+                continue  # decided at the last moment: read it again
+        sleep(poll_s)

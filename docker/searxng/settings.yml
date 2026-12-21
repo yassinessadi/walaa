@@ -1,0 +1,21 @@
+# SearXNG for Walaa: JSON answers on (Walaa asks with format=json), no rate limiter
+# (only Walaa uses it, inside the compose network). The secret comes from SEARXNG_SECRET.
+use_default_settings: true
+
+general:
+  instance_name: "Walaa search"
+
+search:
+  safe_search: 1
+  formats:
+    - html
+    - json
+
+server:
+  limiter: false
+  image_proxy: false
+  public_instance: false
+
+engines:
+  - name: youtube
+    disabled: false

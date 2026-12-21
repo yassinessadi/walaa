@@ -1,0 +1,270 @@
+"""Walaa command line.
+
+python -m walaa server
+python -m walaa list
+python -m walaa skill data/recordings/first.json data/recordings/second.json --name new-order [--no-ai]
+python -m walaa run new-order -v customer_name="Karim B." -v amount_mad=990
+python -m walaa schedule add new-order --cron "0 9 * * 1-5" -v customer_name="Karim B."
+python -m walaa schedule list | remove <id>
+python -m walaa approvals [list] | approve <id> | skip <id> | stop <id>
+python -m walaa mcp            (started by Claude Desktop, not by hand)
+"""
+
+import argparse
+import json
+import sys
+
+from walaa import RECORDINGS, SKILLS
+
+# Exit codes of "run": 0 done, 1 stopped, 2 failed, 3 waiting for you.
+EXIT_CODES = {"done": 0, "dry-run": 0, "stopped": 1, "failed": 2, "waiting": 3}
+
+
+def cmd_list(_args):
+    recs = sorted(RECORDINGS.glob("*.json"))
+    print(f"Recordings ({len(recs)})")
+    for f in recs:
+        r = json.loads(f.read_text(encoding="utf-8"))
+        print(f"  data/recordings/{f.name}  ·  {r.get('task')}  ·  {len(r['steps'])} steps")
+    skills = []
+    for f in sorted(SKILLS.glob("*/skill.json")):
+        skills.append(json.loads(f.read_text(encoding="utf-8")))
+    print(f"\nSkills ({len(skills)})")
+    for s in skills:
+        print(f"  {s['name']}  ·  {s['task']}  ·  {len(s['steps'])} steps, {len(s['variables'])} variables")
+
+
+def parse_vars(parser, items) -> dict:
+    values = {}
+    for item in items:
+        if "=" not in item:
+            parser.error(f'-v needs NAME=VALUE, got "{item}"')
+        k, v = item.split("=", 1)
+        values[k] = v
+    return values
+
+
+def server_running() -> bool:
+    import urllib.request
+
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:4317/health", timeout=0.5) as r:
+            return r.status == 200
+    except OSError:
+        return False
+
+
+def cmd_schedule(parser, args):
+    from walaa.skills import schedules
+
+    if args.schedule_command == "add":
+        try:
+            entry = schedules.add(args.skill, args.cron, parse_vars(parser, args.var), not args.show, args.wait)
+        except schedules.ScheduleError as err:
+            raise SystemExit(f"✗ {err}")
+        print(f'✓ Scheduled "{entry["skill"]}" at "{entry["cron"]}" · id {entry["id"]}')
+        print(f"  Next run: {schedules.next_run(entry['cron']):%a %d %b %Y %H:%M}")
+        print(f"  If a step needs your OK, it waits up to {entry['waitMinutes']} min for: python -m walaa approvals")
+        if not server_running():
+            print("  ! The Walaa server isn't running. Schedules only run while it is: python -m walaa server")
+    elif args.schedule_command == "remove":
+        try:
+            entry = schedules.remove(args.id)
+        except schedules.ScheduleError as err:
+            raise SystemExit(f"✗ {err}")
+        print(f'✓ Removed schedule {entry["id"]} ({entry["skill"]} at "{entry["cron"]}")')
+    else:
+        items = schedules.load()
+        print(f"Schedules ({len(items)})")
+        for s in items:
+            try:
+                nxt = f"{schedules.next_run(s['cron']):%a %d %b %H:%M}"
+            except schedules.ScheduleError:
+                nxt = "invalid cron"
+            last = s.get("lastRun")
+            last = f" · last: {last['status']} {last['at'][:16].replace('T', ' ')} UTC" if last else ""
+            values = " ".join(f'{k}="{v}"' for k, v in s.get("values", {}).items())
+            print(f'  {s["id"]}  {s["skill"]}  "{s["cron"]}"  next: {nxt}{last}')
+            if values:
+                print(f"          {values}")
+        if items and not server_running():
+            print("\n  ! The Walaa server isn't running, so nothing will run: python -m walaa server")
+
+
+def cmd_approvals(args):
+    from walaa.core import approvals
+
+    if args.decision in (None, "list"):
+        pending = approvals.list_all("pending")
+        print(f"Waiting for you ({len(pending)})")
+        for a in pending:
+            why = f" ({a['reason']})" if a.get("reason") else ""
+            print(f"  {a['id']}  {a['skill']} · step {a['step']}/{a['total']}: {a['description']}{why}")
+            print(f"            asked {a['createdAt'][:16].replace('T', ' ')} UTC · expires {a['expiresAt'][11:16]} UTC")
+        if pending:
+            print("\n  Answer with: python -m walaa approvals approve <id>   (or skip / stop)")
+        return
+    if not args.id:
+        raise SystemExit(f"✗ Which one? python -m walaa approvals {args.decision} <id>")
+    try:
+        a = approvals.decide(args.id, args.decision, by="cli")
+    except KeyError:
+        raise SystemExit(f'✗ No approval "{args.id}". See them with: python -m walaa approvals')
+    except approvals.NotPending as err:
+        raise SystemExit(f"✗ Too late: {err}.")
+    print(f"✓ {a['status'].capitalize()}: {a['skill']} · step {a['step']}: {a['description']}")
+
+
+def cmd_bloc(parser, args):
+    from pathlib import Path
+
+    from walaa.blocs import lang as bloc
+
+    if args.bloc_command == "list":
+        for b in bloc.list_blocs():
+            print(
+                f"  {b['name']}  ·  {b['title']}"
+                + (f"  ·  {b['when']}" if b["when"] else "")
+                + ("" if b["ok"] else "  ·  ✗ error")
+            )
+        return
+    if not args.target:
+        parser.error("give a bloc name or a .bloc file")
+    path = Path(args.target)
+    text = path.read_text(encoding="utf-8") if path.suffix == ".bloc" and path.is_file() else bloc.load_text(args.target)
+    if text is None:
+        raise SystemExit(f"✗ No bloc called {args.target}")
+    info = bloc.check(text)
+    if not info["ok"]:
+        e = info["errors"][0]
+        raise SystemExit(f"✗ line {e['line']}: {e['message']}")
+    if args.bloc_command == "check":
+        print(f"✓ {info.get('name') or args.target} looks right" + (f" · runs {info['when']}" if info["when"] else ""))
+        return
+    name = path.stem if path.suffix == ".bloc" else args.target
+    record = bloc.execute(bloc.slug(name), parse_vars(parser, args.var), source="cli", text=text)
+    for line in record["lines"]:
+        print(line)
+    print(
+        f"\n{'✓' if record['status'] == 'done' else '✗'} {record['status']}"
+        + (f": {record.get('error')}" if record.get("error") else "")
+    )
+    sys.exit(0 if record["status"] == "done" else 2)
+
+
+def main(argv=None):
+    for stream in (sys.stdout, sys.stderr):  # Windows consoles, for ✓ and Arabic text
+        if stream.encoding and stream.encoding.lower() not in ("utf-8", "utf8"):
+            stream.reconfigure(encoding="utf-8")
+
+    parser = argparse.ArgumentParser(prog="walaa", description="Show Walaa a task once; it does it for you.")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("server", help="start the local server the Chrome extension talks to")
+    p.add_argument("--port", type=int, default=4317)
+    p.add_argument("--host", default=None, help="the address to listen on (default 127.0.0.1; 0.0.0.0 inside Docker)")
+    p.add_argument("--no-scheduler", action="store_true", help="don't run scheduled skills")
+
+    sub.add_parser("list", help="show recordings and skills")
+
+    p = sub.add_parser("skill", help="turn one or two recordings into a skill")
+    p.add_argument("recordings", nargs="+", help="one or two recording files")
+    p.add_argument("--name", help="short name for the skill")
+    p.add_argument("--no-ai", action="store_true", help="don't ask Claude; keep the rule-based skill")
+
+    p = sub.add_parser("run", help="run a skill")
+    p.add_argument("name", help="skill name (or a path to skill.json)")
+    p.add_argument("-v", "--var", action="append", default=[], metavar="NAME=VALUE", help="set a variable; repeat for more")
+    p.add_argument("--headless", action="store_true", help="run without showing the browser")
+    p.add_argument("--dry-run", action="store_true", help="show the steps, do nothing")
+    p.add_argument("--chromium", action="store_true", help="use Playwright's Chromium instead of your Chrome")
+    p.add_argument(
+        "--wait-approvals",
+        type=float,
+        default=0,
+        metavar="MINUTES",
+        help="with nobody at the keyboard, wait this long for an OK given with 'walaa approvals'",
+    )
+    p.add_argument("--source", default="cli", help=argparse.SUPPRESS)
+    p.add_argument("--log-id", default=None, help=argparse.SUPPRESS)
+    p.add_argument("--from", dest="start_at", type=int, default=1, metavar="STEP", help="go on from this step")
+    p.add_argument("--from-url", dest="start_url", default=None, help="the page to open first when going on")
+    p.add_argument("--ask-each", action="store_true", help="ask for your OK before every step")
+
+    p = sub.add_parser("signin", help="open Walaa's browser on a site so you sign in yourself, once")
+    p.add_argument("url", help="the site, like https://mail.google.com")
+    p.add_argument("--chromium", action="store_true", help="use Playwright's Chromium instead of your Chrome")
+
+    p = sub.add_parser("schedule", help="run skills at set times (while the server is running)")
+    ssub = p.add_subparsers(dest="schedule_command", required=True)
+    sp = ssub.add_parser("add", help="add a schedule")
+    sp.add_argument("skill")
+    sp.add_argument("--cron", required=True, help='minute hour day month weekday, e.g. "0 9 * * 1-5" = weekdays at 9:00')
+    sp.add_argument("-v", "--var", action="append", default=[], metavar="NAME=VALUE")
+    sp.add_argument("--show", action="store_true", help="show the browser window (default: hidden)")
+    sp.add_argument("--wait", type=int, default=60, metavar="MINUTES", help="how long to wait for your OK (default 60)")
+    ssub.add_parser("list", help="show schedules and their next run")
+    sp = ssub.add_parser("remove", help="remove a schedule")
+    sp.add_argument("id")
+
+    p = sub.add_parser("approvals", help="see and answer steps waiting for your OK")
+    p.add_argument("decision", nargs="?", choices=["list", "approve", "skip", "stop"])
+    p.add_argument("id", nargs="?")
+
+    sub.add_parser("mcp", help="the Claude Desktop connector (Claude Desktop starts it)")
+
+    p = sub.add_parser("bloc", help="lang-bloc scripts: run or check one")
+    p.add_argument("bloc_command", choices=["run", "check", "list"])
+    p.add_argument("target", nargs="?", help="a bloc name, or a path to a .bloc file")
+    p.add_argument("-v", "--var", action="append", default=[], metavar="NAME=VALUE", help="set an input")
+
+    args = parser.parse_args(argv)
+
+    if args.command == "server":
+        from walaa.web.server import serve
+
+        serve(args.port, scheduler=not args.no_scheduler, host=args.host)
+    elif args.command == "list":
+        cmd_list(args)
+    elif args.command == "skill":
+        if len(args.recordings) > 2:
+            parser.error("give one or two recordings")
+        from walaa.skills.build import make_skill
+
+        make_skill(args.recordings, args.name, use_ai=not args.no_ai)
+    elif args.command == "run":
+        overrides = parse_vars(parser, args.var)
+        from walaa.skills.runner import run_skill
+
+        status = run_skill(
+            args.name,
+            overrides,
+            args.headless,
+            args.dry_run,
+            args.chromium,
+            wait_approvals_s=args.wait_approvals * 60,
+            source=args.source,
+            log_id=args.log_id,
+            start_at=args.start_at,
+            start_url=args.start_url,
+            ask_each=args.ask_each,
+        )
+        sys.exit(EXIT_CODES.get(status, 2))
+    elif args.command == "signin":
+        from walaa.skills.runner import sign_in
+
+        sign_in(args.url, args.chromium)
+    elif args.command == "schedule":
+        cmd_schedule(parser, args)
+    elif args.command == "approvals":
+        cmd_approvals(args)
+    elif args.command == "bloc":
+        cmd_bloc(parser, args)
+    elif args.command == "mcp":
+        from walaa.channels.mcp_server import main as mcp_main
+
+        mcp_main()
+
+
+if __name__ == "__main__":
+    main()

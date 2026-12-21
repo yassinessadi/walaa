@@ -1,0 +1,363 @@
+"""Scheduled runs: "run this skill every weekday at 9".
+
+Schedules live in data/schedules.json. The server runs them with APScheduler
+and re-reads the file every few seconds, so a schedule added from another
+terminal is picked up without a restart.
+
+Each scheduled run is a separate `python -m walaa run` process with no
+keyboard, one at a time (two browsers can't share the Walaa profile). When it
+reaches a step that needs your OK it creates a pending approval and waits."""
+
+import os
+import re
+import secrets
+import subprocess
+import sys
+import threading
+from datetime import UTC, datetime
+
+from walaa import ROOT, RUNS, SCHEDULES_FILE, SKILLS
+from walaa.core.store import read_json, write_json
+
+SYNC_EVERY_S = 15
+DEFAULT_WAIT_MIN = 60
+
+DAY_NAMES = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"]  # cron numbering: 0 (and 7) = Sunday
+
+
+class ScheduleError(ValueError):
+    pass
+
+
+# ------------------------------------------------------------------- cron
+
+
+def _cron_days(field: str) -> str:
+    """Standard cron counts weekdays from Sunday = 0; APScheduler counts from
+    Monday = 0. "1-5" must mean Monday to Friday, so numbers become names."""
+    if field == "*" or not re.search(r"\d", field):
+        return field
+    days = set()
+    for part in field.split(","):
+        rng, _, step = part.partition("/")
+        step = int(step) if step else 1
+        if rng == "*":
+            lo, hi = 0, 6
+        elif "-" in rng:
+            lo, hi = (int(x) for x in rng.split("-", 1))
+        else:
+            lo = hi = int(rng)
+            if step > 1:
+                hi = 6
+        if not (0 <= lo <= 7 and 0 <= hi <= 7 and lo <= hi) or step < 1:
+            raise ScheduleError(f'bad day-of-week "{part}" (use 0-7, where 0 and 7 are Sunday)')
+        days.update(d % 7 for d in range(lo, hi + 1, step))
+    return ",".join(DAY_NAMES[d] for d in sorted(days))
+
+
+def local_tz():
+    from tzlocal import get_localzone
+
+    return get_localzone()
+
+
+def trigger_for(cron: str):
+    from apscheduler.triggers.cron import CronTrigger
+
+    fields = cron.split()
+    if len(fields) != 5:
+        raise ScheduleError('cron needs 5 fields: minute hour day month weekday, like "0 9 * * 1-5"')
+    minute, hour, day, month, dow = fields
+    try:
+        return CronTrigger(minute=minute, hour=hour, day=day, month=month, day_of_week=_cron_days(dow), timezone=local_tz())
+    except ScheduleError:
+        raise
+    except ValueError as err:
+        raise ScheduleError(f"bad cron: {err}") from err
+
+
+def next_run(cron: str, after: datetime | None = None) -> datetime | None:
+    after = after or datetime.now(local_tz())
+    return trigger_for(cron).get_next_fire_time(None, after)
+
+
+# ------------------------------------------------------------------ store
+
+
+def load() -> list:
+    return read_json(SCHEDULES_FILE, default={"schedules": []}).get("schedules", [])
+
+
+def save(schedules: list) -> None:
+    write_json(SCHEDULES_FILE, {"version": 1, "schedules": schedules})
+
+
+def add(skill_name: str, cron: str, values: dict, headless: bool = True, wait_min: int = DEFAULT_WAIT_MIN) -> dict:
+    path = SKILLS / skill_name / "skill.json"
+    skill = read_json(path)
+    if skill is None:
+        raise ScheduleError(f'no skill called "{skill_name}". See them with: python -m walaa list')
+    unknown = [k for k in values if k not in skill.get("variables", {})]
+    if unknown:
+        known = ", ".join(skill.get("variables", {})) or "none"
+        raise ScheduleError(f"{', '.join(unknown)} isn't a variable of this skill (it has: {known})")
+    trigger_for(cron)  # validates
+    if wait_min < 0:
+        raise ScheduleError("--wait can't be negative")
+    entry = {
+        "id": secrets.token_hex(3),
+        "skill": skill_name,
+        "cron": cron,
+        "values": values,
+        "headless": headless,
+        "waitMinutes": wait_min,
+        "enabled": True,
+        "createdAt": datetime.now(UTC).isoformat(timespec="seconds"),
+    }
+    schedules = load()
+    schedules.append(entry)
+    save(schedules)
+    return entry
+
+
+def remove(schedule_id: str) -> dict:
+    schedules = load()
+    match = [s for s in schedules if s["id"] == schedule_id]
+    if not match:
+        raise ScheduleError(f'no schedule "{schedule_id}". See them with: python -m walaa schedule list')
+    save([s for s in schedules if s["id"] != schedule_id])
+    return match[0]
+
+
+def record_last_run(schedule_id: str, status: str) -> None:
+    schedules = load()
+    for s in schedules:
+        if s["id"] == schedule_id:
+            s["lastRun"] = {"at": datetime.now(UTC).isoformat(timespec="seconds"), "status": status}
+    save(schedules)
+
+
+# -------------------------------------------------------------- running
+
+
+def source_of(entry: dict) -> str:
+    return entry.get("source") or f"schedule:{entry['id']}"
+
+
+def command_for(entry: dict) -> list:
+    cmd = [
+        sys.executable,
+        "-m",
+        "walaa",
+        "run",
+        entry["skill"],
+        "--wait-approvals",
+        str(entry.get("waitMinutes", DEFAULT_WAIT_MIN)),
+        "--source",
+        source_of(entry),
+    ]
+    if entry.get("logId"):
+        cmd += ["--log-id", entry["logId"]]
+    if entry.get("startAt", 1) > 1:
+        cmd += ["--from", str(entry["startAt"])] + (["--from-url", entry["startUrl"]] if entry.get("startUrl") else [])
+    if entry.get("askEach"):
+        cmd.append("--ask-each")
+    if entry.get("headless", True):
+        cmd.append("--headless")
+    for k, v in entry.get("values", {}).items():
+        cmd += ["-v", f"{k}={v}"]
+    return cmd
+
+
+EXIT_STATUS = {0: "done", 1: "stopped", 2: "failed", 3: "waiting"}
+
+
+class RunResult(str):
+    """How a run ended ("done", "failed"…), still usable as that text everywhere, plus what it
+    saw: `.data` = {"status", "title", "url", "read": {name: text}, …and each read by its name}."""
+
+    data: dict
+
+    def __new__(cls, status: str, data: dict | None = None):
+        obj = super().__new__(cls, status)
+        obj.data = {"status": status, **(data or {})}
+        return obj
+
+
+def results_of(log_id: str, status: str) -> RunResult:
+    """The status, with what the run's log says it read and where it ended."""
+    log = read_json(RUNS / f"{log_id}.json")
+    if not isinstance(log, dict):
+        return RunResult(status)
+    reads = {k: str(v) for k, v in (log.get("read") or {}).items()}
+    page = log.get("page") or {}
+    data = {**reads, "title": page.get("title") or "", "url": page.get("url") or "", "read": reads}
+    data["status"] = status
+    return RunResult(status, data)
+
+
+# Every run started by the server (schedules and the dashboard) goes through
+# here, one at a time: two browsers can't share the Walaa profile.
+RUN_LOCK = threading.Lock()
+LISTENERS = []  # called with (entry, source, status) after every run
+ACTIVE = {"run": None}  # what is running now, with its latest output lines
+MAX_LINES = 200
+
+
+RUNNING = {"proc": None, "stopped": False}  # the skill process now (not in ACTIVE: that one is sent as JSON)
+
+
+def stop_current() -> str | None:
+    """Stop the skill that is running now (from Telegram's /stop). Returns its name, or None."""
+    proc, active = RUNNING["proc"], ACTIVE["run"]
+    if proc is None or proc.poll() is not None or not active:
+        return None
+    RUNNING["stopped"] = True
+    proc.terminate()
+    return active["skill"]
+
+
+def run_entry(entry: dict, log=print) -> str:
+    """Run one skill in its own process, with no keyboard attached. Returns a RunResult:
+    the status, carrying what the run read (see RunResult)."""
+    source = source_of(entry)
+    entry.setdefault("logId", f"{entry['skill']}-{int(datetime.now(UTC).timestamp() * 1000)}")
+    tag = f"[{entry['skill']} · {entry['id']}]"
+    with RUN_LOCK:
+        active = {
+            "skill": entry["skill"],
+            "source": source,
+            "lines": [],
+            "startedAt": datetime.now(UTC).isoformat(timespec="seconds"),
+        }
+        ACTIVE["run"] = active
+        try:
+            log(f"{tag} starting")
+            proc = subprocess.Popen(
+                command_for(entry),
+                cwd=ROOT,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                encoding="utf-8",
+                errors="replace",
+                env={**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"},
+            )
+            RUNNING.update(proc=proc, stopped=False)
+            for line in proc.stdout:
+                if line.strip():
+                    active["lines"] = (active["lines"] + [line.rstrip()])[-MAX_LINES:]
+                    log(f"{tag} {line.rstrip()}")
+            status = EXIT_STATUS.get(proc.wait(), "failed")
+            if RUNNING["stopped"]:
+                status = "stopped"
+        finally:
+            ACTIVE["run"] = None
+            RUNNING.update(proc=None, stopped=False)
+    status = results_of(entry["logId"], status)
+    if source.startswith("schedule:"):
+        record_last_run(entry["id"], status)
+    log(f"{tag} ended: {status}")
+    for listener in list(LISTENERS):  # e.g. the Telegram bot tells you how it went
+        try:
+            listener(entry, source, status)
+        except Exception as err:  # a listener must never break a run
+            log(f"{tag} listener failed: {err}")
+    return status
+
+
+def bloc_triggers() -> list:
+    from walaa.blocs import lang as bloc
+
+    try:
+        return [{"name": b["name"], "cron": b["cron"]} for b in bloc.list_blocs() if b["ok"] and b["cron"]]
+    except OSError:
+        return []
+
+
+def run_bloc_job(name):
+    from walaa.blocs import lang as bloc
+
+    bloc.execute(name, source=f"schedule:bloc:{name}")
+
+
+class Scheduler:
+    """APScheduler inside the server, kept in step with data/schedules.json."""
+
+    def __init__(self, log=print):
+        from apscheduler.executors.pool import ThreadPoolExecutor
+        from apscheduler.schedulers.background import BackgroundScheduler
+
+        self.log = log
+        self.lock = threading.Lock()
+        self.loaded = {}  # schedule id -> fingerprint
+        self.aps = BackgroundScheduler(
+            timezone=local_tz(),
+            executors={"default": ThreadPoolExecutor(1), "sync": ThreadPoolExecutor(1), "blocs": ThreadPoolExecutor(2)},
+            # one run at a time; a run that is late (another run was waiting for you) still happens
+            job_defaults={"coalesce": True, "max_instances": 1, "misfire_grace_time": 6 * 3600},
+        )
+
+    def start(self):
+        # start paused so jobs land in the real job store (re-adding a job
+        # before start() doesn't replace it), then let them run
+        self.aps.start(paused=True)
+        self.sync()
+        self.aps.add_job(self.sync, "interval", seconds=SYNC_EVERY_S, id="_sync", executor="sync")
+        self.aps.resume()
+
+    def shutdown(self):
+        self.aps.shutdown(wait=False)
+
+    def sync(self):
+        """Add, change and remove jobs to match the schedules file."""
+        with self.lock:
+            wanted = {s["id"]: s for s in load() if s.get("enabled", True)}
+            for b in bloc_triggers():  # blocs with a "when" line
+                wanted[f"bloc:{b['name']}"] = b
+            for sid in list(self.loaded):
+                if sid not in wanted:
+                    self.aps.remove_job(sid)
+                    del self.loaded[sid]
+                    self.log(f"  schedule {sid} removed")
+            for sid, entry in wanted.items():
+                if sid.startswith("bloc:"):
+                    if self.loaded.get(sid) == entry["cron"]:
+                        continue
+                    try:
+                        trigger = trigger_for(entry["cron"])
+                    except ScheduleError as err:
+                        self.log(f"! bloc {entry['name']} not scheduled: {err}")
+                        continue
+                    self.aps.add_job(run_bloc_job, trigger, args=[entry["name"]], id=sid, replace_existing=True, executor="blocs")
+                    self.loaded[sid] = entry["cron"]
+                    self.log(f'  bloc {entry["name"]} at "{entry["cron"]}", next {self.next_of(sid)}')
+                    continue
+                fingerprint = (
+                    entry["skill"],
+                    entry["cron"],
+                    tuple(sorted(entry.get("values", {}).items())),
+                    entry.get("headless", True),
+                    entry.get("waitMinutes"),
+                )
+                if self.loaded.get(sid) == fingerprint:
+                    continue
+                try:
+                    trigger = trigger_for(entry["cron"])
+                except ScheduleError as err:
+                    self.log(f"! schedule {sid} skipped: {err}")
+                    continue
+                self.aps.add_job(run_entry, trigger, args=[entry, self.log], id=sid, replace_existing=True)
+                self.loaded[sid] = fingerprint
+                self.log(f'  schedule {sid}: {entry["skill"]} at "{entry["cron"]}", next {self.next_of(sid)}')
+
+    def next_of(self, sid):
+        job = self.aps.get_job(sid)
+        when = getattr(job, "next_run_time", None) if job else None
+        if when is None and sid in self.loaded:
+            if sid.startswith("bloc:"):
+                when = next_run(self.loaded[sid])
+            else:
+                entry = next((s for s in load() if s["id"] == sid), None)
+                when = next_run(entry["cron"]) if entry else None
+        return when.strftime("%a %d %b %H:%M") if when else "never"

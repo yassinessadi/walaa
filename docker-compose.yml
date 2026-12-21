@@ -1,0 +1,38 @@
+# Walaa + its own SearXNG (for web, YouTube and review searches).
+#
+#   copy .env.example .env      then put a long random SEARXNG_SECRET in .env
+#   docker compose up -d --build
+#   open http://localhost:4317
+#
+# Walaa's port is published on 127.0.0.1 only: other computers on your network can't reach it.
+# SearXNG isn't published at all: only Walaa talks to it, inside this compose network.
+
+services:
+  walaa:
+    build: .
+    image: walaa:0.2.0
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:4317:4317"
+    volumes:
+      - walaa-data:/data
+    environment:
+      WALAA_SEARCH_ENGINE: searxng
+      WALAA_SEARXNG_URL: http://searxng:8080
+      # Ollama (or LM Studio) running on your computer, outside Docker:
+      WALAA_LOCAL_URL: http://host.docker.internal:11434/v1
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      - searxng
+
+  searxng:
+    image: searxng/searxng:latest
+    restart: unless-stopped
+    volumes:
+      - ./docker/searxng:/etc/searxng:ro
+    environment:
+      SEARXNG_SECRET: ${SEARXNG_SECRET:?put a long random SEARXNG_SECRET in .env (see .env.example)}
+
+volumes:
+  walaa-data:
