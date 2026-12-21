@@ -1,0 +1,234 @@
+"""The visual editor: a bloc as nodes and back, with nothing lost, and its endpoints."""
+
+import re
+from pathlib import Path
+
+import pytest
+
+from tests.test_remote import env  # noqa: F401 (fixture)
+from walaa.blocs import graph
+from walaa.blocs import lang as bloc
+
+BLOCS_JS = Path(bloc.__file__).parent.parent / "web" / "static" / "js" / "views" / "blocs.js"
+EXAMPLES = re.findall(r"`(bloc \"[^`]*)`", BLOCS_JS.read_text(encoding="utf-8"))
+
+SAMPLE = """# watches prices
+bloc "Price watch"
+about "Tells me when it's cheaper"
+input limit = 300
+when daily at 09:00
+
+try 2 times:
+  find "PS5 slim price" -> found
+if it fails:
+  stop "no results"
+for each offer in found:
+  if offer.price < limit:  # a good one
+    tell me "Cheap: {offer.title}"
+  else if offer.price < limit + 50:
+    tell me "Close: {offer.title}"
+  else:
+    next
+agent "helper" -> answer:
+  goal "Find reviews of {found}"
+  can find, read page, use tool web.search
+  max steps 4
+use tool sheet.add_row with sheet = "prices", title = answer -> row
+
+define double(x):
+  return x * 2
+# the end
+"""
+
+
+def program(text):
+    """What a bloc does, without line numbers (they move when comments are rewritten)."""
+
+    def strip(x):
+        if isinstance(x, dict):
+            return {k: strip(v) for k, v in x.items() if k != "line"}
+        if isinstance(x, (list, tuple)):
+            return [strip(v) for v in x]
+        return x
+
+    return strip(bloc.parse(text))
+
+
+def by_text(g, start):
+    return next(n for n in g["nodes"] if (n.get("text") or "").startswith(start))
+
+
+def out(g, node, handle):
+    return next((e["target"] for e in g["edges"] if e["source"] == node["id"] and e["sourceHandle"] == handle), None)
+
+
+@pytest.mark.parametrize("text", EXAMPLES + [SAMPLE], ids=lambda t: t.split("\n")[0][:30])
+def test_every_bloc_comes_back_the_same(text):
+    code = graph.code_of(graph.graph_of(text))
+    assert program(code) == program(text)
+    assert graph.code_of(graph.graph_of(code)) == code  # and stays that way
+
+
+def test_the_graph_has_the_shape_of_the_bloc():
+    g = graph.graph_of(SAMPLE)
+    start = g["nodes"][0]
+    assert start["fields"] == {
+        "name": "Price watch",
+        "about": "Tells me when it's cheaper",
+        "when": "daily at 09:00",
+        "inputs": [["limit", "300"]],
+    }
+    assert start["note"] == ["# watches prices"]
+    try_, fails, each = by_text(g, "try"), by_text(g, "if it fails"), by_text(g, "for each")
+    assert out(g, start, "next") == try_["id"] and out(g, try_, "fails") == fails["id"] and out(g, try_, "next") == each["id"]
+    if_, elif_, else_ = by_text(g, "if offer"), by_text(g, "else if"), by_text(g, "else:")
+    assert out(g, each, "body") == if_["id"] and out(g, if_, "else") == elif_["id"] and out(g, elif_, "else") == else_["id"]
+    assert if_["note"] == ["# a good one"]
+    agent = next(n for n in g["nodes"] if n["kind"] == "agent")
+    assert agent["fields"] == {
+        "name": "helper",
+        "into": "answer",
+        "goal": "Find reviews of {found}",
+        "can": ["find", "read page", "use tool web.search"],
+        "max": "4",
+    }
+    tool = next(n for n in g["nodes"] if n["kind"] == "use tool")
+    assert tool["fields"] == {
+        "tool": "sheet",
+        "action": "add_row",
+        "values": [["sheet", '"prices"'], ["title", "answer"]],
+        "into": "row",
+    }
+    define = next(n for n in g["nodes"] if n["kind"] == "define")
+    assert not any(e["target"] == define["id"] for e in g["edges"])  # a chain of its own
+    assert g["endNote"] == ["# the end"]
+
+
+def test_forms_write_the_lines():
+    g = graph.graph_of(SAMPLE)
+    tool = next(n for n in g["nodes"] if n["kind"] == "use tool")
+    tool["fields"]["values"] = [["sheet", '"prix"'], ["title", "answer"], ["", ""], ["note", '"عربي"']]
+    agent = next(n for n in g["nodes"] if n["kind"] == "agent")
+    agent["fields"].update(goal='Say "hi"', can=["find", "find", "use bloc other"], max="12")
+    g["nodes"][0]["fields"].update(name="Prix", when="", inputs=[["limit", "250"], ["", ""]])
+    code = graph.code_of(g)
+    assert 'use tool sheet.add_row with sheet = "prix", title = answer, note = "عربي" -> row' in code
+    assert 'agent "helper" -> answer:\n  goal "Say \'hi\'"\n  can find, use bloc other\n  max steps 12' in code
+    assert code.startswith('# watches prices\nbloc "Prix"\nabout "Tells me when it\'s cheaper"\ninput limit = 250\n\ntry')
+    assert "\nwhen " not in code
+
+
+@pytest.mark.parametrize(
+    "breaks, message",
+    [
+        (lambda g: g.update(edges=[e for e in g["edges"] if e["source"] != "start"]), "isn't connected"),
+        (
+            lambda g: add_tell(g) or g["edges"].append({"id": "x", "source": "start", "sourceHandle": "body", "target": "z"}),
+            "has no “body”",
+        ),
+        (
+            lambda g: g["edges"].append({"id": "x", "source": by_id(g, "if offer"), "sourceHandle": "next", "target": "n2"}),
+            "two arrows",
+        ),
+        (
+            lambda g: [e for e in g["edges"] if e["sourceHandle"] == "body"][0].update(sourceHandle="next"),
+            "one connection goes out",
+        ),
+        (lambda g: g["nodes"].append({"id": "z", "kind": "tell me", "text": "tell me 1", "note": []}), "isn't connected"),
+        (lambda g: g["nodes"].append({"id": "z", "kind": "tell me", "text": "  ", "note": []}) or link(g, "z"), "empty"),
+        (
+            lambda g: next(n for n in g["nodes"] if n["kind"] == "use tool")["fields"]["values"].append(["bad name", "1"]),
+            "name and what",
+        ),
+        (lambda g: next(n for n in g["nodes"] if n["kind"] == "agent")["fields"].update(name=""), "name"),
+    ],
+)
+def test_a_graph_that_isnt_a_program_says_where(breaks, message):
+    g = graph.graph_of(SAMPLE)
+    breaks(g)
+    result = graph.check_graph(g)
+    assert not result["ok"] and result["code"] is None and message in result["error"] and result["node"]
+
+
+def add_tell(g):
+    g["nodes"].append({"id": "z", "kind": "tell me", "text": "tell me 1", "note": []})
+
+
+def by_id(g, start):
+    return by_text(g, start)["id"]
+
+
+def link(g, target):
+    last = [n for n in g["nodes"] if n["kind"] == "use tool"][0]
+    g["edges"].append({"id": "y", "source": last["id"], "sourceHandle": "next", "target": target})
+
+
+def test_circles_and_empty_blocks_are_caught():
+    g = graph.graph_of('tell me "a"\ntell me "b"\n')
+    a, b = g["nodes"][1], g["nodes"][2]
+    g["edges"].append({"id": "c", "source": b["id"], "sourceHandle": "next", "target": a["id"]})
+    g["edges"] = [e for e in g["edges"] if e["source"] != "start"]
+    assert "isn't connected" in graph.check_graph(g)["error"] or "circle" in graph.check_graph(g)["error"]
+    g = graph.graph_of("repeat 2 times:\n  tell me 1\n")
+    g["edges"] = [e for e in g["edges"] if e["sourceHandle"] != "body"]
+    g["nodes"] = g["nodes"][:2]
+    assert "at least one step inside" in graph.check_graph(g)["error"]
+
+
+def test_a_mistake_in_a_line_points_at_its_node_and_kinds_follow_the_text():
+    g = graph.graph_of('bloc "x"\ntell me "a"\ntell me "b"\n')
+    g["nodes"][2]["text"] = "tell me {nope}"
+    result = graph.check_graph(g)
+    assert not result["ok"] and result["node"] == g["nodes"][2]["id"] and "nope" in result["check"]["errors"][0]["message"]
+    g["nodes"][2]["text"] = "wait 5 seconds"
+    result = graph.check_graph(g)
+    assert result["ok"] and result["kinds"][g["nodes"][2]["id"]] == "wait"
+
+
+# ------------------------------------------------------------------ endpoints
+
+
+def test_editor_endpoints_open_check_and_save(env, tmp_path):
+    c = env["client"]
+    assert c.put("/blocs/price-watch", json={"text": SAMPLE}).status_code == 200
+    g = c.get("/blocs/price-watch/graph").json()["graph"]
+    assert g["check"]["ok"] and "position" not in g["nodes"][1]
+    for i, n in enumerate(g["nodes"]):
+        n["position"] = {"x": 10 * i, "y": 20 * i}
+    g["nodes"][0]["fields"]["name"] = "Price watch 2"
+    g.pop("check")
+    r = c.put("/blocs/price-watch/graph", json=g)
+    assert r.status_code == 200 and r.json()["check"]["ok"]
+    saved = c.get("/blocs/price-watch").json()["text"]
+    assert saved.startswith('# watches prices\nbloc "Price watch 2"') and saved == r.json()["code"]
+    again = c.get("/blocs/price-watch/graph").json()["graph"]
+    assert again["nodes"][3]["position"] == {"x": 30, "y": 60}  # where they were left
+    # changed by hand: the ids may have moved, so the positions are dropped
+    c.put("/blocs/price-watch", json={"text": "tell me 1\n" + saved})
+    assert "position" not in c.get("/blocs/price-watch/graph").json()["graph"]["nodes"][1]
+    assert c.post("/blocs/code", json=g).json()["ok"]
+    assert c.post("/blocs/graph", json={"text": 'tell me "hi"'}).json()["graph"]["nodes"][1]["kind"] == "tell me"
+    g["edges"] = g["edges"][1:]
+    bad = c.put("/blocs/price-watch/graph", json=g)
+    assert bad.status_code == 400 and bad.json()["detail"]["node"]
+    assert c.get("/blocs/nothing/graph").status_code == 404
+    assert c.delete("/blocs/price-watch").status_code == 200
+    assert not (bloc.BLOCS / "price-watch.layout.json").exists()
+
+
+def test_the_editor_page(env, tmp_path, monkeypatch):
+    from walaa.web import server
+
+    c = env["client"]
+    monkeypatch.setattr(server, "EDITOR", tmp_path / "missing")
+    assert "isn't built yet" in c.get("/editor").text
+    built = tmp_path / "editor"
+    (built / "assets").mkdir(parents=True)
+    (built / "index.html").write_text("<div id=root></div>", encoding="utf-8")
+    (built / "assets" / "app.js").write_text("console.log(1)", encoding="utf-8")
+    (tmp_path / "secret.txt").write_text("no", encoding="utf-8")
+    monkeypatch.setattr(server, "EDITOR", built)
+    assert c.get("/editor/").text == "<div id=root></div>"
+    assert c.get("/editor/assets/app.js").text == "console.log(1)"
+    assert c.get("/editor/some/route").text == "<div id=root></div>"
+    assert "no" != c.get("/editor/..%2Fsecret.txt").text

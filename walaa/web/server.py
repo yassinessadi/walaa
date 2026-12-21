@@ -1196,11 +1196,101 @@ def delete_bloc(name: str):
     try:
         if not bloc.delete(name):
             raise HTTPException(404, f'No bloc called "{name}"')
+        from walaa.blocs import graph
+
+        graph.delete_layout(name)
     except bloc.BlocError as err:
         raise bloc_error(err)
     if STATE["scheduler"]:
         STATE["scheduler"].sync()
     return {"deleted": name}
+
+
+# ------------------------------------------------------------------- the visual editor
+
+
+class Graph(BaseModel):
+    nodes: list[dict] = Field(max_length=2000)
+    edges: list[dict] = Field(max_length=4000)
+    endNote: list[str] = Field([], max_length=200)  # noqa: N815 (the editor's JSON)
+
+
+@app.get("/blocs/{name}/graph")
+def bloc_graph(name: str):
+    """A saved bloc as nodes, with where they were placed when it was saved from the editor."""
+    from walaa.blocs import graph
+    from walaa.blocs import lang as bloc
+
+    text = bloc.load_text(name)
+    if text is None:
+        raise HTTPException(404, f'No bloc called "{name}"')
+    try:
+        return {"name": name, "graph": graph.open_bloc(text, name)}
+    except bloc.BlocError as err:
+        raise bloc_error(err)
+
+
+@app.post("/blocs/graph")
+def text_to_graph(body: BlocText):
+    """Any bloc text (pasted, written by the AI) as nodes."""
+    from walaa.blocs import graph
+    from walaa.blocs import lang as bloc
+
+    try:
+        return {"graph": graph.open_bloc(body.text)}
+    except bloc.BlocError as err:
+        raise bloc_error(err)
+
+
+@app.post("/blocs/code")
+def graph_to_text(body: Graph):
+    """The text the nodes write, and the check, without saving."""
+    from walaa.blocs import graph
+
+    return graph.check_graph(body.model_dump())
+
+
+@app.put("/blocs/{name}/graph")
+def save_bloc_graph(name: str, body: Graph):
+    """Save from the editor: the text the nodes write is the bloc; where they sit goes on the side."""
+    from walaa.blocs import graph
+    from walaa.blocs import lang as bloc
+
+    result = graph.check_graph(body.model_dump())
+    if result["code"] is None:
+        raise HTTPException(400, {"node": result["node"], "message": result["error"]})
+    try:
+        check = bloc.save_text(name, result["code"])
+        graph.save_layout(name, result["code"], body.model_dump())
+    except bloc.BlocError as err:
+        raise bloc_error(err)
+    if STATE["scheduler"]:
+        STATE["scheduler"].sync()
+    return {"name": name, "code": result["code"], "check": check}
+
+
+EDITOR = Path(__file__).resolve().parent / "editor"
+EDITOR_MISSING = """<!doctype html><meta charset="utf-8"><title>Walaa editor</title>
+<body style="font-family:system-ui;max-width:40rem;margin:4rem auto;line-height:1.6">
+<h1>The editor isn't built yet</h1><p>It needs Node.js once. In the Walaa folder:</p>
+<pre>cd frontend
+npm install
+npm run build</pre><p>Then reload this page. (The Docker image builds it for you.)</p></body>"""
+
+
+@app.get("/editor")
+@app.get("/editor/{path:path}")
+def editor(path: str = ""):
+    """The visual editor (frontend/, built with Vite into walaa/web/editor/)."""
+    from fastapi.responses import HTMLResponse
+
+    index = EDITOR / "index.html"
+    if not index.is_file():
+        return HTMLResponse(EDITOR_MISSING)
+    file = (EDITOR / path).resolve()
+    if path and file.is_file() and file.is_relative_to(EDITOR.resolve()):
+        return FileResponse(file)
+    return FileResponse(index, media_type="text/html")  # the editor's own routes
 
 
 class BlocStart(BaseModel):

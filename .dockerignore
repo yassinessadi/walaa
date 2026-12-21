@@ -1,5 +1,7 @@
 # Only the code goes into the image; your data stays in the /data volume.
 .venv/
+frontend/node_modules/
+walaa/web/editor/
 data/
 tests/
 extension/

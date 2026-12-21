@@ -4,6 +4,15 @@
 #
 #   docker compose up -d --build        (see docker-compose.yml)
 
+# 1. The visual editor (React Flow), built once; only its files go into the image.
+FROM node:22-slim AS editor
+WORKDIR /frontend
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY frontend/ ./
+RUN npx tsc --noEmit && npx vite build --outDir /editor
+
+# 2. Walaa.
 FROM python:3.11-slim
 
 ENV PYTHONUNBUFFERED=1 \
@@ -23,6 +32,7 @@ RUN pip install -r requirements.txt \
     && rm -rf /var/lib/apt/lists/*
 
 COPY walaa ./walaa
+COPY --from=editor /editor ./walaa/web/editor
 
 # Run as a normal user; everything Walaa keeps goes to the /data volume.
 RUN useradd --create-home --uid 10001 walaa \

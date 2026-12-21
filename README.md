@@ -24,6 +24,7 @@ Chrome extension  ──►  Python server  ──►  data/recordings/*.json
 |---|---|---|
 | Recorder | `extension/` | Records clicks, typing and choices on allowed sites only. Never saves passwords or card numbers. (Chrome extensions must be JavaScript; everything else is Python.) |
 | Server | `walaa/web/server.py` | Saves recordings on your computer, serves the dashboard at http://localhost:4317 and a practice page at `/demo`. |
+| Visual editor | `frontend/` (built into `walaa/web/editor/`) | Build blocs by dragging steps, tools and agents and joining them, at http://localhost:4317/editor. |
 | Dashboard | `walaa/web/static/` | Make skills from recordings, run and schedule them, answer "Go ahead?", see the history. |
 | Skill writer | `walaa/skills/build.py` | Cleans the recording, finds what changes between two runs, writes `SKILL.md`. |
 | AI skill writer | `walaa/ai/core.py` | Asks Claude to give variables clear names, describe steps in plain words, and suggest extra "asks you first" checkpoints. Optional. |
@@ -40,12 +41,13 @@ walaa/
   __main__.py      the commands (python -m walaa …)
   core/            data on disk: store, vault (secrets), settings, approvals, history
   skills/          skills: build (recording → skill), runner (Playwright), schedules, insights
-  blocs/           lang-bloc: lang (the language), expr (expressions)
+  blocs/           lang-bloc: lang (the language), expr (expressions), graph (a bloc as nodes, for the editor)
   ai/              AI: core (asking a model), providers (Claude, ChatGPT, Gemini, local), assistant (Ask Walaa)
   find/            Find for me: finder, websearch (SearXNG, Brave), pages (Read this page)
   tools/           one file per tool: registry, youtube, web, sheets, titles, opener
   web/             server.py (FastAPI) and static/ (the dashboard)
   channels/        telegram, mcp_server (Claude Desktop), claude_desktop (its setup)
+frontend/          the visual editor: React, React Flow, Vite, TypeScript
 extension/         the Chrome extension
 tests/             pytest
 docker/            settings for the containers (SearXNG)
@@ -202,6 +204,23 @@ The editor colors the words of a bloc, numbers the lines, saves with Ctrl+S and 
 Safety stays the same: a skill run from a bloc still stops at every risky step, `ask me` waits for you (Approve/Skip/Stop, also in Telegram), and limits keep a bloc from running away (2000 steps, 200 loop rounds, 5 blocs deep, waits of at most 1 hour). Text from the web is passed to the AI as data, not as orders.
 
 Also from the terminal: `python -m walaa bloc list`, `python -m walaa bloc check <name>`, `python -m walaa bloc run <name> -v item=PS5`; from Telegram (`/blocs`, `/bloc`); and from Claude Desktop (it can read the reference, write, save and run blocs; it still can't approve).
+
+#### The visual editor: blocs as steps you drag and join
+
+Open http://localhost:4317/editor (or **◇ Visual editor** on the Blocs page, or **◇ Open as steps** on a bloc). Steps and tools are on the left: drag one onto the page, or click it to add it after the selected step. Each step has dots: the bottom one is the step after, **do** holds the steps inside an If, For each, Repeat, While or Try, **else** leads to an Else if / Else, and **if it fails** to what happens when a Try fails. Click a step to change it on the right: a Tool step shows the tool's own values, an **Agent** step its goal and a checklist of what it may use, Start the name, inputs and when it runs by itself.
+
+- **It is still a bloc.** The editor writes the same text you would type (shown at the bottom, checked as you go, with the step that has a mistake outlined in red). Every bloc opens in it, and a bloc saved from it can be changed by hand. Comments are kept as notes on the step below them. Only where the steps sit is kept on the side, in `data/blocs/<name>.layout.json`; change the bloc by hand and the steps are placed again (**Tidy up** does that too).
+- **Agents working together:** an Agent can use another bloc (`use bloc …`) that has its own agent, so one agent can hand work to another. Agents still can't send, pay or delete without your yes: risky tool actions aren't offered to them, and **Ask me** steps are marked *asks you*.
+- **Paste text** opens any bloc text (from a file, a friend or the AI) as steps. **Ctrl+S** saves.
+
+It is built once with Node.js (`setup.bat` does it when Node.js is installed; the Docker image always does):
+
+```
+cd frontend
+npm ci
+npm run build        (into walaa/web/editor/, served at /editor)
+npm run dev          (while changing it: http://localhost:5173/editor/, talks to the server on 4317)
+```
 
 #### What people use blocs for (examples on the Blocs page)
 
@@ -372,7 +391,7 @@ The dashboard has no build step. `walaa/static/index.html` loads `js/theme.js` i
 
 Colors are CSS variables in `app.css`: `:root` for light and `:root[data-theme="dark"]` for dark. Use a variable, not a color, in new CSS; a test checks every variable exists in both themes.
 
-Ask Walaa: `POST /ask {"text": …}` returns a checked proposal (`walaa/ai/assistant.py`); it never runs anything. History endpoints: `GET /runs?skill=&limit=`, `DELETE /runs/{id}`, `POST /runs/clear` (`skill`, `status`, `olderThanDays`), `GET /trash`, `POST /trash/{id}/restore`, `DELETE /trash/{id}`, `POST /trash/empty`, `GET /skills/{name}/stats` (with `lastScore`), `GET /runs/shots/{file}` (failure pictures), `PATCH /skills/{name}` with `{"skips": {"2": false}}` to skip or bring back steps, `POST /blocs/runs/clear`, `DELETE /blocs/runs/{file}`. Pages: `POST /pages` (from the extension), `GET /pages`, `DELETE /pages/{id}`; `POST /finds` with `"page": id` picks from that page. Web search settings: `PUT /settings/ai` with `localSearch`, `searchEngine` (`searxng` or `brave`), `searxngUrl`; `PUT` / `DELETE /settings/search-key` for the Brave key. Tools: `GET /tools`, `POST /tools/{tool}/{action}`, `PUT` / `DELETE /tools/{tool}/key` (the answer says only whether a key is set).
+Ask Walaa: `POST /ask {"text": …}` returns a checked proposal (`walaa/ai/assistant.py`); it never runs anything. History endpoints: `GET /runs?skill=&limit=`, `DELETE /runs/{id}`, `POST /runs/clear` (`skill`, `status`, `olderThanDays`), `GET /trash`, `POST /trash/{id}/restore`, `DELETE /trash/{id}`, `POST /trash/empty`, `GET /skills/{name}/stats` (with `lastScore`), `GET /runs/shots/{file}` (failure pictures), `PATCH /skills/{name}` with `{"skips": {"2": false}}` to skip or bring back steps, `POST /blocs/runs/clear`, `DELETE /blocs/runs/{file}`. Pages: `POST /pages` (from the extension), `GET /pages`, `DELETE /pages/{id}`; `POST /finds` with `"page": id` picks from that page. Web search settings: `PUT /settings/ai` with `localSearch`, `searchEngine` (`searxng` or `brave`), `searxngUrl`; `PUT` / `DELETE /settings/search-key` for the Brave key. Editor: `GET /blocs/{name}/graph`, `POST /blocs/graph` (text → nodes), `POST /blocs/code` (nodes → text and check), `PUT /blocs/{name}/graph` (save). Tools: `GET /tools`, `POST /tools/{tool}/{action}`, `PUT` / `DELETE /tools/{tool}/key` (the answer says only whether a key is set).
 
 ## Docker
 
@@ -392,7 +411,7 @@ The dashboard is then at http://localhost:4317 and SearXNG is reachable by Walaa
 - **Ports:** both are published on 127.0.0.1 only. `WALAA_HOST=0.0.0.0` is needed inside the container; the server still refuses requests whose `Host` isn't localhost.
 - Settings you save in the dashboard win over these environment values: `WALAA_SEARCH_ENGINE`, `WALAA_SEARXNG_URL`, `WALAA_LOCAL_URL`.
 
-The image is `walaa:0.2.0` (Python 3.11 and Playwright's Chromium, about 1.5 GB). The extension and Telegram work the same way; Claude Desktop needs the Windows install.
+The image is `walaa:0.2.0` (Python 3.11 and Playwright's Chromium, about 1.5 GB); it builds the visual editor in a first Node.js stage and keeps only its files. The extension and Telegram work the same way; Claude Desktop needs the Windows install.
 
 ## Tests
 
@@ -400,7 +419,7 @@ The image is `walaa:0.2.0` (Python 3.11 and Playwright's Chromium, about 1.5 GB)
 python -m pytest
 ```
 
-512 tests, about 30 seconds. They never touch your own `data/` folder (skills, blocs, searches, memory and trash go to a temporary folder).
+540 tests, about 30 seconds. The editor's TypeScript is checked with `npm run typecheck` in `frontend/`. They never touch your own `data/` folder (skills, blocs, searches, memory and trash go to a temporary folder).
 
 ## Code style
 
@@ -415,7 +434,7 @@ ruff check . --fix
 The dashboard (`walaa/web/static/`) and the Chrome extension (`extension/`) are formatted with [Prettier](https://prettier.io/) (settings in `.prettierrc.json`, same 130 characters; `data/` and the fonts are skipped by `.prettierignore`). It needs Node.js; `npx` downloads Prettier the first time:
 
 ```
-npx prettier@3 --write "walaa/web/static/**/*.{js,css,html}" "extension/**/*.{js,html,json}"
+npx prettier@3 --write "walaa/web/static/**/*.{js,css,html}" "extension/**/*.{js,html,json}" "frontend/src/**/*.{ts,tsx,css}"
 ```
 
 ## Next steps

@@ -1,0 +1,134 @@
+// Talking to the Walaa server (same origin: the server serves the editor at /editor).
+
+export type Pair = [string, string];
+
+export interface StartFields {
+  name: string;
+  about: string;
+  when: string;
+  inputs: Pair[];
+}
+
+export interface ToolFields {
+  tool: string;
+  action: string;
+  values: Pair[];
+  into: string;
+}
+
+export interface AgentFields {
+  name: string;
+  goal: string;
+  can: string[];
+  max: string;
+  into: string;
+  lines?: string[];
+}
+
+/** One line of a bloc, as the server sends it (and wants it back). */
+export interface GraphNode {
+  id: string;
+  kind: string;
+  text?: string;
+  note: string[];
+  fields?: StartFields | ToolFields | AgentFields;
+  position?: { x: number; y: number };
+}
+
+export interface GraphEdge {
+  id: string;
+  source: string;
+  sourceHandle: string;
+  target: string;
+}
+
+export interface Graph {
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+  endNote: string[];
+}
+
+export interface CheckResult {
+  ok: boolean;
+  errors: { line: number; message: string }[];
+}
+
+export interface CodeResult {
+  ok: boolean;
+  code: string | null;
+  check: CheckResult | null;
+  node: string | null;
+  error: string | null;
+  kinds: Record<string, string>;
+  lines: Record<string, string>;
+}
+
+export interface ToolAction {
+  name: string;
+  about: string;
+  params: Record<string, string>;
+  required: string[];
+  risky: boolean;
+  anyValues: boolean;
+  example: string;
+}
+
+export interface Tool {
+  name: string;
+  title: string;
+  about: string;
+  ready: boolean;
+  why: string;
+  actions: ToolAction[];
+}
+
+export interface BlocInfo {
+  name: string;
+  title: string;
+  about: string;
+  ok: boolean;
+}
+
+async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await fetch(path, {
+    method,
+    headers: body === undefined ? {} : { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const detail = (data as { detail?: unknown }).detail;
+    const message =
+      typeof detail === "string"
+        ? detail
+        : detail && typeof detail === "object" && "message" in detail
+          ? String((detail as { message: unknown }).message)
+          : `The server said ${res.status}`;
+    const err = new Error(message) as Error & { node?: string };
+    if (detail && typeof detail === "object" && "node" in detail) err.node = String((detail as { node: unknown }).node);
+    throw err;
+  }
+  return data as T;
+}
+
+export const api = {
+  blocs: () => call<BlocInfo[] | { blocs: BlocInfo[] }>("GET", "/blocs"),
+  graphOf: (name: string) => call<{ name: string; graph: Graph }>("GET", `/blocs/${encodeURIComponent(name)}/graph`),
+  graphOfText: (text: string) => call<{ graph: Graph }>("POST", "/blocs/graph", { text }),
+  code: (graph: Graph) => call<CodeResult>("POST", "/blocs/code", graph),
+  save: (name: string, graph: Graph) =>
+    call<{ name: string; code: string; check: CheckResult }>("PUT", `/blocs/${encodeURIComponent(name)}/graph`, graph),
+  tools: () => call<{ tools: Tool[] }>("GET", "/tools"),
+  skills: () => call<{ name: string }[] | { skills: { name: string }[] }>("GET", "/skills"),
+};
+
+export const NAME_RE = /^[a-z0-9][a-z0-9-]{0,49}$/;
+
+export function slug(text: string): string {
+  return text
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 50);
+}

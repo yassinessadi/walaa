@@ -6,3 +6,5 @@ data/
 .env
 .pytest_cache/
 .ruff_cache/
+# the built editor (npm run build in frontend/)
+walaa/web/editor/
