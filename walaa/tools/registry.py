@@ -142,7 +142,14 @@ def key_status(key: dict | None) -> dict | None:
     from walaa.core import vault
 
     info = vault.info(key["name"])
-    return {"label": key["label"], "help": key.get("help", ""), "set": bool(info), "hint": (info or {}).get("hint", "")}
+    return {
+        "label": key["label"],
+        "help": key.get("help", ""),
+        "set": bool(info),
+        "hint": (info or {}).get("hint", ""),
+        "env": vault.env_name(key["name"]),  # the .env name that can hold it instead
+        "fromEnv": bool(info) and info.get("from") != "vault",
+    }
 
 
 def key_of(tool: str) -> dict:

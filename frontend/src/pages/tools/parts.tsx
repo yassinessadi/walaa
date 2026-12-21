@@ -178,7 +178,16 @@ export function TryAction({ tool, action }: { tool: string; action: ToolAction }
     <Stack spacing={1.25}>
       <CopyLine text={lineOf(tool, action, values)} />
       {names.length > 0 && (
-        <Box sx={{ display: "grid", gap: 1, gridTemplateColumns: { xs: "1fr", sm: names.length > 1 ? "1fr 1fr" : "1fr" } }}>
+        <Box
+          sx={{
+            display: "grid",
+            gap: 1,
+            gridTemplateColumns: {
+              xs: "minmax(0, 1fr)",
+              sm: names.length > 1 ? "minmax(0, 1fr) minmax(0, 1fr)" : "minmax(0, 1fr)",
+            },
+          }}
+        >
           {names.map((n) => (
             <TextField
               key={n}

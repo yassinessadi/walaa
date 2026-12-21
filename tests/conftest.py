@@ -1,3 +1,5 @@
+import os
+
 import pytest
 
 from walaa.ai import agents
@@ -88,6 +90,8 @@ def private_settings(tmp_path, monkeypatch):
     for p in settings.PROVIDERS.values():
         if p["env"]:
             monkeypatch.delenv(p["env"], raising=False)
+    for var in [*vault.ENV_NAMES.values(), *(k for k in os.environ if k.startswith("CONNECTOR_") and k.endswith("_KEY"))]:
+        monkeypatch.delenv(var, raising=False)
     monkeypatch.setattr(connectors, "CONNECTORS", tmp_path / "connectors")
     connectors.reload()  # only the test's own connectors are tools
     yield

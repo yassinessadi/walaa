@@ -58,7 +58,7 @@ Older scripts that write `from walaa import runner` (or `toolkit`, `bloc`, `serv
 
 ## Setup (once)
 
-You need Python 3.11+ and Google Chrome. On Windows, double-click **`setup.bat`**: it creates `.venv`, installs the packages and opens VS Code.
+You need Python 3.11+ and Google Chrome. On Windows, double-click **`setup.bat`**: it creates `.venv`, installs the packages and opens VS Code. Rather run it in Docker? See [Docker](#docker): one step with `docker-setup.bat`.
 
 By hand, on any system:
 
@@ -73,7 +73,9 @@ python -m playwright install chromium
 
 Open the dashboard → **Settings → AI**, choose **Claude**, **ChatGPT** or **Gemini**, paste its API key and press **Test connection**. The key is encrypted with your Windows account (DPAPI) in `data/vault.json`; the dashboard can replace or remove it but never shows it again (only its last 4 characters). Without a key, Walaa keeps the rule-based skills and Find for me is off (or ask Claude Desktop to search and save results into Walaa).
 
-An `ANTHROPIC_API_KEY` (or `OPENAI_API_KEY`, `GEMINI_API_KEY`) in `.env` still works; a key saved in Settings wins.
+### Optional: keys in a `.env` file
+
+Every key can also go in a `.env` file next to Walaa (copy `.env.example`, which lists them all): `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TMDB_API_KEY`, `BRAVE_API_KEY`, and `CONNECTOR_<NAME>_KEY` for a connector (`CONNECTOR_NEWS_KEY` for `news`). It is handy with Docker or for setting up many computers the same way. A key saved in the app wins over `.env`; the app shows where each key comes from ("Key from .env", "From .env: TMDB_API_KEY"), and Remove or Disconnect only forget the saved one: take a line out of `.env` and restart Walaa to stop using it. `.env` is plain text, never committed (`.gitignore`) and never copied into the Docker image (`.dockerignore`); on a computer you share, the app's encrypted vault is the safer place.
 
 **A model on your own computer (free, nothing leaves it):** install [Ollama](https://ollama.com/download) (or LM Studio and start its server), get a model in a terminal, then Settings → AI → **Local model** → **Find my models** → pick one → **Use the local model**. The address is `http://localhost:11434/v1` for Ollama and `http://localhost:1234/v1` for LM Studio; any OpenAI-compatible server works. If the address points to another computer, Settings warns you: what Walaa asks the model goes there.
 
@@ -484,19 +486,26 @@ uvicorn walaa.web.server:app --host 127.0.0.1 --port 4317 --no-server-header --t
 
 ## Docker
 
-Walaa's server can run in Docker (Docker Desktop on Windows), next to its own SearXNG:
+Walaa's server can run in Docker, next to its own SearXNG. **One step:** install [Docker Desktop](https://www.docker.com/products/docker-desktop/) (Windows, macOS) or Docker Engine with the Compose plugin 2.24 or newer (Linux), then run
+
+```
+docker-setup.bat          (Windows: double-click it)
+./docker-setup.sh         (Linux, macOS)
+```
+
+It checks that Docker is running, makes `.env` from `.env.example` the first time with a long random `SEARXNG_SECRET`, builds and starts both containers, waits until Walaa answers and opens http://localhost:4317. Run it again after `git pull` to update: your data stays. By hand, it is:
 
 ```
 copy .env.example .env        (then put a long random text after SEARXNG_SECRET=)
 docker compose up -d --build
 ```
 
-The dashboard is then at http://localhost:4317 and SearXNG is reachable by Walaa only. What changes in Docker:
+Put your keys in `.env` (see above) or save them in the app; `docker compose down` stops everything, `docker compose logs -f walaa` shows what Walaa is doing. The dashboard is at http://localhost:4317, the practice page at http://localhost:4317/demo, and SearXNG is reachable by Walaa only. What changes in Docker:
 
 - **Your data** is in the `walaa-data` volume (`/data` inside, set by `WALAA_DATA`), not in `data/`. Back it up with `docker run --rm -v walaa_walaa-data:/d -v %cd%:/b alpine tar czf /b/walaa-data.tgz -C /d .`
 - **Headless only** (`WALAA_HEADLESS_ONLY=1`): skills run without a window, so **Sign in once** is turned off; skills that need you signed in, and steps you watch, belong to Walaa on Windows. Run dialogs still ask before risky steps, through the dashboard or Telegram.
 - **Secrets:** on Windows the vault is locked to your Windows account (DPAPI). In Linux containers it is a file only Walaa's user can read, inside the volume: keep the volume private.
-- **The local model:** Ollama keeps running on Windows; the container reaches it at `host.docker.internal:11434` (`WALAA_LOCAL_URL`).
+- **The local model:** Ollama keeps running on your computer; the container reaches it at `host.docker.internal:11434` (change it with `WALAA_LOCAL_URL` in `.env`).
 - **Ports:** both are published on 127.0.0.1 only. `WALAA_HOST=0.0.0.0` is needed inside the container; the server still refuses requests whose `Host` isn't localhost.
 - Settings you save in the dashboard win over these environment values: `WALAA_SEARCH_ENGINE`, `WALAA_SEARXNG_URL`, `WALAA_LOCAL_URL`.
 
@@ -508,7 +517,7 @@ The image is `walaa:0.2.0` (Python 3.11 and Playwright's Chromium, about 1.5 GB)
 python -m pytest
 ```
 
-576 tests, about 40 seconds. In `frontend/`, `npm run typecheck` checks the app's TypeScript and `npm run test` runs its Vitest tests. They never touch your own `data/` folder (skills, blocs, searches, memory and trash go to a temporary folder).
+578 tests, about 40 seconds. In `frontend/`, `npm run typecheck` checks the app's TypeScript and `npm run test` runs its Vitest tests. They never touch your own `data/` folder (skills, blocs, searches, memory and trash go to a temporary folder).
 
 ## Code style
 

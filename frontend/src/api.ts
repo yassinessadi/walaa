@@ -153,7 +153,8 @@ export interface Tool {
   why: string;
   actions: ToolAction[];
   /** A tool's own key (like TMDB's): saved encrypted, only its last 4 characters shown. */
-  key?: { set: boolean; label: string; hint?: string; help?: string } | null;
+  /** env: the .env name that can hold the key instead; fromEnv: it comes from there now. */
+  key?: { set: boolean; label: string; hint?: string; help?: string; env?: string | null; fromEnv?: boolean } | null;
   /** Built into Walaa, or a connector you made or installed. */
   kind?: "built-in" | "connector";
 }
@@ -517,6 +518,8 @@ export interface TelegramStatus {
   running: boolean;
   webhook?: string | null;
   problem?: string | null;
+  /** The token is in .env (TELEGRAM_BOT_TOKEN): Disconnect can't remove it. */
+  fromEnv?: boolean;
 }
 
 export interface DesktopStatus {

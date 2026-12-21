@@ -141,7 +141,7 @@ export default function Builder(props: {
       sx={{
         display: "grid",
         gap: 2.5,
-        gridTemplateColumns: { xs: "1fr", lg: "minmax(0, 1.5fr) minmax(320px, 1fr)" },
+        gridTemplateColumns: { xs: "minmax(0, 1fr)", lg: "minmax(0, 1.5fr) minmax(320px, 1fr)" },
         alignItems: "start",
       }}
     >
@@ -162,7 +162,9 @@ export default function Builder(props: {
               </Button>
             )}
           </Stack>
-          <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" } }}>
+          <Box
+            sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "minmax(0, 1fr)", sm: "minmax(0, 1fr) minmax(0, 1fr)" } }}
+          >
             <TextField
               label="Title"
               placeholder="My shop"
@@ -200,7 +202,9 @@ export default function Builder(props: {
           <Typography variant="subtitle2" gutterBottom>
             Key
           </Typography>
-          <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" } }}>
+          <Box
+            sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "minmax(0, 1fr)", sm: "minmax(0, 1fr) minmax(0, 1fr)" } }}
+          >
             <TextField
               select
               label="Does the API need a key?"
@@ -259,7 +263,13 @@ export default function Builder(props: {
                   </Tooltip>
                 )}
               </Stack>
-              <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr", sm: "1fr 2fr" } }}>
+              <Box
+                sx={{
+                  display: "grid",
+                  gap: 2,
+                  gridTemplateColumns: { xs: "minmax(0, 1fr)", sm: "minmax(0, 1fr) minmax(0, 2fr)" },
+                }}
+              >
                 <TextField
                   label="Name"
                   placeholder="search"

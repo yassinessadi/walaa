@@ -224,7 +224,14 @@ function Details(props: { t: Tool; spec?: Connector; onClose: () => void; onChan
               <Typography variant="subtitle2" gutterBottom>
                 {t.key.label}
               </Typography>
-              {t.key.set ? (
+              {t.key.set && t.key.fromEnv ? (
+                <Chip
+                  color="success"
+                  variant="outlined"
+                  icon={<KeyOutlined />}
+                  label={`From .env: ${t.key.env}${t.key.hint ? ` (…${t.key.hint})` : ""}`}
+                />
+              ) : t.key.set ? (
                 <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
                   <Chip
                     color="success"
@@ -253,6 +260,12 @@ function Details(props: { t: Tool; spec?: Connector; onClose: () => void; onChan
                       ) : (
                         t.key.help
                       )}
+                    </Typography>
+                  )}
+                  {t.key.env && (
+                    <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5 }}>
+                      Or put it in the .env file as <code>{t.key.env}=…</code> (handy with Docker; the app's encrypted vault is
+                      safer on a shared computer).
                     </Typography>
                   )}
                 </>
@@ -329,7 +342,17 @@ function Gallery({ items, onInstalled }: { items: GalleryConnector[] | null; onI
         Each one talks to one public API, only when a bloc, an agent or Try it uses it. Nothing is called when you install.
         Actions that send something always ask you first.
       </Alert>
-      <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr", xl: "1fr 1fr 1fr" } }}>
+      <Box
+        sx={{
+          display: "grid",
+          gap: 2,
+          gridTemplateColumns: {
+            xs: "minmax(0, 1fr)",
+            sm: "minmax(0, 1fr) minmax(0, 1fr)",
+            xl: "minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr)",
+          },
+        }}
+      >
         {items.map((g) => (
           <Card key={g.name} variant="outlined" sx={{ p: 2, display: "flex", flexDirection: "column" }}>
             <Stack direction="row" spacing={1.5} sx={{ alignItems: "center", mb: 1 }}>
@@ -526,7 +549,17 @@ export default function Tools() {
           {!tools ? (
             <CircularProgress />
           ) : shown.length ? (
-            <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr", xl: "1fr 1fr 1fr" } }}>
+            <Box
+              sx={{
+                display: "grid",
+                gap: 2,
+                gridTemplateColumns: {
+                  xs: "minmax(0, 1fr)",
+                  sm: "minmax(0, 1fr) minmax(0, 1fr)",
+                  xl: "minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr)",
+                },
+              }}
+            >
               {shown.map((t) => (
                 <ToolCard key={t.name} t={t} onOpen={() => openTool(t.name)} />
               ))}
@@ -572,7 +605,12 @@ export default function Tools() {
           />
         ))}
 
-      <Drawer anchor="right" open={!!opened} onClose={() => openTool(null)} sx={{ zIndex: (t) => t.zIndex.modal + 1 }}>
+      <Drawer
+        anchor="right"
+        open={!!opened}
+        onClose={() => openTool(null)}
+        sx={{ zIndex: (t) => t.zIndex.drawer + 2 }} /* above the top bar, below dialogs */
+      >
         {opened && <Details t={opened} spec={specs.get(opened.name)} onClose={() => openTool(null)} onChanged={load} />}
       </Drawer>
     </Stack>

@@ -6,11 +6,17 @@ them. Elsewhere the file is readable only by you (chmod 600) but not encrypted,
 and the dashboard says so.
 
 The dashboard can save, replace or remove a key, but it can never read one back:
-only the last 4 characters are shown."""
+only the last 4 characters are shown.
+
+A key can also come from the environment or the .env file next to Walaa (handy with
+Docker): ANTHROPIC_API_KEY, TELEGRAM_BOT_TOKEN, TMDB_API_KEY, CONNECTOR_NEWS_KEY…
+(ENV_NAMES below). A key saved in the dashboard wins; .env is plain text, so the vault
+stays the safer place on a computer you share."""
 
 import base64
 import ctypes
 import os
+import re
 import sys
 from datetime import UTC, datetime
 
@@ -22,8 +28,37 @@ ENTROPY = b"walaa-vault-v1"
 CRYPTPROTECT_UI_FORBIDDEN = 0x1
 
 
+# vault name -> the environment variable that may hold the same key
+ENV_NAMES = {
+    "claude_key": "ANTHROPIC_API_KEY",
+    "openai_key": "OPENAI_API_KEY",
+    "gemini_key": "GEMINI_API_KEY",
+    "telegram_token": "TELEGRAM_BOT_TOKEN",
+    "brave_key": "BRAVE_API_KEY",
+    "tmdb_key": "TMDB_API_KEY",
+}
+
+
 class VaultError(Exception):
     pass
+
+
+def env_name(name: str) -> str | None:
+    """The environment variable for a key: connector:news -> CONNECTOR_NEWS_KEY."""
+    if name in ENV_NAMES:
+        return ENV_NAMES[name]
+    m = re.fullmatch(r"connector:([a-z][a-z0-9_]{1,29})", name or "")
+    return f"CONNECTOR_{m.group(1).upper()}_KEY" if m else None
+
+
+def from_env(name: str) -> str | None:
+    var = env_name(name)
+    if not var:
+        return None
+    from walaa.core import settings
+
+    settings.load_env()
+    return (os.environ.get(var) or "").strip() or None
 
 
 class _Blob(ctypes.Structure):
@@ -101,9 +136,10 @@ def put(name: str, value: str):
 
 
 def get(name: str) -> str | None:
+    """The key saved in the dashboard; without one, the one in the environment or .env."""
     item = _items().get(name)
     if not item:
-        return None
+        return from_env(name)
     try:
         raw = base64.b64decode(item["data"])
         if item.get("protected"):
@@ -116,11 +152,19 @@ def get(name: str) -> str | None:
 
 
 def info(name: str) -> dict | None:
-    """What the dashboard may know about a key: that it exists, and its last 4 characters."""
+    """What the dashboard may know about a key: that it exists, where from, and its last 4 characters."""
     item = _items().get(name)
     if not item:
-        return None
-    return {"hint": item.get("hint", ""), "at": item.get("at"), "protected": bool(item.get("protected"))}
+        value = from_env(name)
+        if not value:
+            return None
+        return {"hint": value[-4:] if len(value) >= 12 else "", "at": None, "protected": False, "from": env_name(name)}
+    return {
+        "hint": item.get("hint", ""),
+        "at": item.get("at"),
+        "protected": bool(item.get("protected")),
+        "from": "vault",
+    }
 
 
 def delete(name: str) -> bool:

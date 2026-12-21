@@ -118,7 +118,17 @@ function AgentList() {
           </Typography>
         </Paper>
       ) : (
-        <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr", xl: "1fr 1fr 1fr" } }}>
+        <Box
+          sx={{
+            display: "grid",
+            gap: 2,
+            gridTemplateColumns: {
+              xs: "minmax(0, 1fr)",
+              sm: "minmax(0, 1fr) minmax(0, 1fr)",
+              xl: "minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr)",
+            },
+          }}
+        >
           {agents.map((a) => {
             const team = (a.tools ?? []).filter((t) => t.startsWith("ask agent ")).map((t) => t.slice(10));
             const tools = (a.tools ?? []).filter((t) => !t.startsWith("ask agent ") && t !== "team notes");

@@ -29,6 +29,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import { NAME_RE, api, slug, type AgentForm, type BlocInfo, type Models, type SavedAgent, type Tool } from "../../api";
 import { messageOf, useNotify } from "../../notify";
+import Abilities from "./Abilities";
 import Knowledge from "./Knowledge";
 import { AgentAvatar, ModelSelect, RULE_IDEAS, Section } from "./parts";
 import TryPanel from "./TryPanel";
@@ -49,38 +50,6 @@ input task = "…"
 ask agent ${a.name} "{task}" -> answer
 tell me "{answer}"
 `;
-
-function Group(props: { title: string; items: [string, string][]; value: string[]; onToggle: (t: string) => void }) {
-  if (!props.items.length) return null;
-  return (
-    <Box>
-      <Typography variant="overline" color="text.secondary">
-        {props.title}
-      </Typography>
-      <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" }, columnGap: 1 }}>
-        {props.items.map(([t, label]) => (
-          <FormControlLabel
-            key={t}
-            control={<Checkbox size="small" checked={props.value.includes(t)} onChange={() => props.onToggle(t)} />}
-            label={
-              <Box sx={{ minWidth: 0 }}>
-                <Typography variant="body2" noWrap>
-                  {label}
-                </Typography>
-                {label !== t && (
-                  <Typography variant="caption" color="text.secondary" sx={{ fontFamily: "'JetBrains Mono', monospace" }}>
-                    {t}
-                  </Typography>
-                )}
-              </Box>
-            }
-            sx={{ mr: 0, alignItems: "flex-start", "& .MuiCheckbox-root": { pt: 0.5 } }}
-          />
-        ))}
-      </Box>
-    </Box>
-  );
-}
 
 /** Make or change one agent: who it is, how it works (role and rules), what it knows, what it can use, its team. */
 export default function Builder({ name }: { name: string | null }) {
@@ -293,7 +262,12 @@ export default function Builder({ name }: { name: string | null }) {
       )}
 
       <Box
-        sx={{ display: "grid", gap: 2.5, gridTemplateColumns: { xs: "1fr", lg: "minmax(0, 1fr) 400px" }, alignItems: "start" }}
+        sx={{
+          display: "grid",
+          gap: 2.5,
+          gridTemplateColumns: { xs: "minmax(0, 1fr)", lg: "minmax(0, 1fr) 400px" },
+          alignItems: "start",
+        }}
       >
         <Stack spacing={2.5}>
           <Section n={1} title="Who it is" about="Its name, what it is for, and the AI it thinks with.">
@@ -426,10 +400,7 @@ export default function Builder({ name }: { name: string | null }) {
             about="Only what you tick. Actions that send, pay or delete are never offered here."
           >
             <Stack spacing={1.5}>
-              <Group title="Basics" items={BASICS} value={form.tools} onToggle={toggle} />
-              <Group title="Tools" items={groups.tools} value={form.tools} onToggle={toggle} />
-              <Group title="Skills you taught" items={groups.skills} value={form.tools} onToggle={toggle} />
-              <Group title="Blocs" items={groups.blocs} value={form.tools} onToggle={toggle} />
+              <Abilities tools={tools} skills={skills} blocs={blocs} value={form.tools} onToggle={toggle} />
               {missing.length > 0 && (
                 <Alert severity="warning" variant="outlined">
                   Not found any more: {missing.join(", ")}.{" "}
@@ -448,7 +419,13 @@ export default function Builder({ name }: { name: string | null }) {
           >
             <Stack spacing={2}>
               {others.length ? (
-                <Box sx={{ display: "grid", gap: 1, gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" } }}>
+                <Box
+                  sx={{
+                    display: "grid",
+                    gap: 1,
+                    gridTemplateColumns: { xs: "minmax(0, 1fr)", sm: "minmax(0, 1fr) minmax(0, 1fr)" },
+                  }}
+                >
                   {others.map((a) => {
                     const t = `ask agent ${a.name}`;
                     const on = form.tools.includes(t);

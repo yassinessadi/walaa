@@ -280,7 +280,14 @@ export default function Find() {
   return (
     <Stack spacing={3} sx={{ maxWidth: 1300 }}>
       <Typography variant="h5">Find anything</Typography>
-      <Box sx={{ display: "grid", gap: 2.5, gridTemplateColumns: { xs: "1fr", lg: "1fr 320px" }, alignItems: "start" }}>
+      <Box
+        sx={{
+          display: "grid",
+          gap: 2.5,
+          gridTemplateColumns: { xs: "minmax(0, 1fr)", lg: "minmax(0, 1fr) 320px" },
+          alignItems: "start",
+        }}
+      >
         <Stack spacing={2.5} sx={{ minWidth: 0 }}>
           <Paper variant="outlined" sx={{ p: 2.5 }}>
             <Box
@@ -312,7 +319,13 @@ export default function Find() {
                 <Typography variant="body2">More options</Typography>
               </AccordionSummary>
               <AccordionDetails>
-                <Box sx={{ display: "grid", gap: 1.5, gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr 1fr" } }}>
+                <Box
+                  sx={{
+                    display: "grid",
+                    gap: 1.5,
+                    gridTemplateColumns: { xs: "minmax(0, 1fr)", sm: "minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr)" },
+                  }}
+                >
                   <TextField
                     size="small"
                     label="Where"

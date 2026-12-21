@@ -87,7 +87,9 @@ export function TelegramCard({ tg, run }: { tg: TelegramStatus; run: Run }) {
   const disconnect = () =>
     ask({
       title: "Disconnect the Telegram bot?",
-      text: "Walaa forgets the token and your phone. The bot stays in your Telegram; delete it with @BotFather if you like.",
+      text: tg.fromEnv
+        ? "Walaa forgets your phone. The token is in the .env file (TELEGRAM_BOT_TOKEN): take it out there and restart Walaa to stop the bot."
+        : "Walaa forgets the token and your phone. The bot stays in your Telegram; delete it with @BotFather if you like.",
       label: "Disconnect",
       onYes: () => run(() => api.disconnectTelegram(), "Telegram disconnected."),
     });

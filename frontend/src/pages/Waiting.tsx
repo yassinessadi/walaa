@@ -48,7 +48,10 @@ export function Question({ a, onDone }: { a: Approval; onDone: () => void }) {
           </Typography>
         )}
         {values.length > 0 && (
-          <Box component="dl" sx={{ m: 0, display: "grid", gridTemplateColumns: "max-content 1fr", columnGap: 2, rowGap: 0.5 }}>
+          <Box
+            component="dl"
+            sx={{ m: 0, display: "grid", gridTemplateColumns: "max-content minmax(0, 1fr)", columnGap: 2, rowGap: 0.5 }}
+          >
             {values.map(([k, v]) => (
               <Box key={k} sx={{ display: "contents" }}>
                 <Typography component="dt" variant="body2" color="text.secondary">

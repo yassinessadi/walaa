@@ -281,7 +281,14 @@ export default function Sites() {
         </Stack>
       </Paper>
 
-      <Box sx={{ display: "grid", gap: 3, gridTemplateColumns: { xs: "1fr", lg: "minmax(0, 1fr) 340px" }, alignItems: "start" }}>
+      <Box
+        sx={{
+          display: "grid",
+          gap: 3,
+          gridTemplateColumns: { xs: "minmax(0, 1fr)", lg: "minmax(0, 1fr) 340px" },
+          alignItems: "start",
+        }}
+      >
         <Stack spacing={2}>
           <TextField
             size="small"

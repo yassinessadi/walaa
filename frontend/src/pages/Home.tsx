@@ -196,7 +196,14 @@ export default function Home() {
         </Stack>
       </Paper>
 
-      <Box sx={{ display: "grid", gap: 2.5, gridTemplateColumns: { xs: "1fr", md: "3fr 2fr" }, alignItems: "start" }}>
+      <Box
+        sx={{
+          display: "grid",
+          gap: 2.5,
+          gridTemplateColumns: { xs: "minmax(0, 1fr)", md: "minmax(0, 3fr) minmax(0, 2fr)" },
+          alignItems: "start",
+        }}
+      >
         <Stack spacing={2.5}>
           <AskCard health={health} skills={skills} blocTitle={blocs[0]?.title || blocs[0]?.name} />
           {pending[0] && (

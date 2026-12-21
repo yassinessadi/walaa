@@ -5,7 +5,6 @@ walaa/web/app/
 data/
 tests/
 extension/
-examples/
 docker/
 **/__pycache__/
 *.pyc

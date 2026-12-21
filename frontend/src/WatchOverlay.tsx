@@ -77,7 +77,7 @@ export default function WatchOverlay() {
       <Typography variant="h4" sx={{ fontWeight: 700, mb: 4 }}>
         {w.task || "Watching"}
       </Typography>
-      <Box sx={{ display: "grid", gap: 4, gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" } }}>
+      <Box sx={{ display: "grid", gap: 4, gridTemplateColumns: { xs: "minmax(0, 1fr)", md: "minmax(0, 1fr) minmax(0, 1fr)" } }}>
         <Box>
           <Typography variant="h6" sx={{ mb: 2 }}>
             What I can see right now

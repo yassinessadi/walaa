@@ -104,7 +104,7 @@ function Understood({
       <Typography variant="h6" gutterBottom>
         What I understood
       </Typography>
-      <Box sx={{ display: "grid", gridTemplateColumns: "max-content 1fr", gap: 1.5, alignItems: "center", mb: 2 }}>
+      <Box sx={{ display: "grid", gridTemplateColumns: "max-content minmax(0, 1fr)", gap: 1.5, alignItems: "center", mb: 2 }}>
         <Typography color="text.secondary">Task</Typography>
         <TextField
           size="small"
@@ -461,7 +461,14 @@ export default function Teach() {
       <Typography variant="h4" sx={{ fontWeight: 700 }}>
         What do you do every week that you wish you didn't?
       </Typography>
-      <Box sx={{ display: "grid", gap: 2.5, gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" }, alignItems: "start" }}>
+      <Box
+        sx={{
+          display: "grid",
+          gap: 2.5,
+          gridTemplateColumns: { xs: "minmax(0, 1fr)", md: "minmax(0, 1fr) minmax(0, 1fr)" },
+          alignItems: "start",
+        }}
+      >
         <Paper variant="outlined" sx={{ p: 2.5 }}>
           <Stack spacing={1.5} sx={{ mb: 2, minHeight: 120 }}>
             {messages.length === 0 && (

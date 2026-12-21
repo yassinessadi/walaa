@@ -51,7 +51,14 @@ export default function Settings() {
   return (
     <Stack spacing={3} sx={{ maxWidth: 1200 }}>
       <Typography variant="h5">Settings</Typography>
-      <Box sx={{ display: "grid", gap: 2.5, gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" }, alignItems: "start" }}>
+      <Box
+        sx={{
+          display: "grid",
+          gap: 2.5,
+          gridTemplateColumns: { xs: "minmax(0, 1fr)", md: "minmax(0, 1fr) minmax(0, 1fr)" },
+          alignItems: "start",
+        }}
+      >
         <Stack spacing={2.5}>
           <AiCard ai={st.ai} reload={reload} />
           <PrivacyCard />

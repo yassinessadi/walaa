@@ -2,7 +2,7 @@
 # Skills run in headless Chromium (no screen here). Recording still happens in your
 # Chrome with the extension, which talks to http://localhost:4317 on your computer.
 #
-#   docker compose up -d --build        (see docker-compose.yml)
+#   docker-setup.bat  or  ./docker-setup.sh   (one step), or: docker compose up -d --build
 
 # 1. The app (React + MUI, with the visual editor), built once; only its files go into the image.
 FROM node:22-slim AS app
@@ -32,6 +32,7 @@ RUN pip install -r requirements.txt \
     && rm -rf /var/lib/apt/lists/*
 
 COPY walaa ./walaa
+COPY examples ./examples
 COPY --from=app /app-build ./walaa/web/app
 
 # Run as a normal user; everything Walaa keeps goes to the /data volume.

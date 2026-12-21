@@ -110,7 +110,7 @@ function SkillRunRow({ r, task, onChanged }: { r: SkillRun; task: string; onChan
           </Typography>
         )}
         {reads.length > 0 && (
-          <Box component="dl" sx={{ my: 0.5, display: "grid", gridTemplateColumns: "max-content 1fr", columnGap: 2 }}>
+          <Box component="dl" sx={{ my: 0.5, display: "grid", gridTemplateColumns: "max-content minmax(0, 1fr)", columnGap: 2 }}>
             {reads.map(([k, v]) => (
               <Box key={k} sx={{ display: "contents" }}>
                 <Typography component="dt" variant="body2" color="text.secondary">

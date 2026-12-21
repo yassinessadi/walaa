@@ -110,7 +110,14 @@ export default function Skill() {
       </Stack>
       <LiveRun name={skill.name} tick={tick} />
       <TrackRecord skill={skill} stats={stats} onCleared={load} />
-      <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr", md: "3fr 2fr" }, alignItems: "start" }}>
+      <Box
+        sx={{
+          display: "grid",
+          gap: 2,
+          gridTemplateColumns: { xs: "minmax(0, 1fr)", md: "minmax(0, 3fr) minmax(0, 2fr)" },
+          alignItems: "start",
+        }}
+      >
         <Stack spacing={2}>
           <StepsCard skill={skill} onChanged={setSkill} />
           <AiChanges skill={skill} />

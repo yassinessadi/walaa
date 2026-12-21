@@ -200,6 +200,8 @@ def test_a_tool_key_is_saved_never_shown(env):
         "help": "https://www.themoviedb.org/settings/api",
         "set": False,
         "hint": "",
+        "env": "TMDB_API_KEY",
+        "fromEnv": False,
     }
     r = c.put("/tools/titles/key", json={"value": "  abcdef123456  "})
     assert r.status_code == 200 and r.json()["key"]["set"] and "abcdef123456" not in r.text

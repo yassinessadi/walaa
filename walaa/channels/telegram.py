@@ -191,7 +191,8 @@ def disconnect():
 
 def status() -> dict:
     tg = settings.load()["telegram"]
-    connected = bool(vault.info(VAULT_KEY))
+    found = vault.info(VAULT_KEY)
+    connected = bool(found)
     code = tg.get("pairCode") if tg.get("pairExpires") and now() < datetime.fromisoformat(tg["pairExpires"]) else None
     link = f"https://t.me/{tg['botName']}?start={code}" if connected and code and tg.get("botName") else None
     return {
@@ -205,6 +206,7 @@ def status() -> dict:
         "running": BOT["bot"] is not None,
         "webhook": tg.get("webhook") if connected else None,
         "problem": BOT["problem"] if connected else None,
+        "fromEnv": bool(found) and found.get("from") != "vault",  # Disconnect can't remove it: it is in .env
     }
 
 
@@ -1214,6 +1216,13 @@ def start():
     if not token or BOT["bot"]:
         return
     from walaa.skills import schedules
+
+    if not settings.load()["telegram"].get("botName"):  # a token from .env: learn the bot's name once
+        try:
+            settings.update("telegram", botName=call(token, "getMe").get("username"))
+        except TelegramError as err:
+            print(f"[telegram] the token in .env didn't work: {err}", flush=True)
+            return
 
     bot = Bot(token)
     BOT["bot"] = bot

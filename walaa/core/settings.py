@@ -167,8 +167,9 @@ def api_key(p: str | None = None) -> str | None:
 
 
 def key_source(p: str) -> str | None:
-    if vault.info(f"{p}_key"):
-        return "dashboard"
+    found = vault.info(f"{p}_key")
+    if found:
+        return "dashboard" if found["from"] == "vault" else ".env"
     if not PROVIDERS[p]["env"]:
         return None
     load_env()
