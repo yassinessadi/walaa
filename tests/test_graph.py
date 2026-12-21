@@ -232,3 +232,59 @@ def test_the_editor_page(env, tmp_path, monkeypatch):
     assert c.get("/editor/assets/app.js").text == "console.log(1)"
     assert c.get("/editor/some/route").text == "<div id=root></div>"
     assert "no" != c.get("/editor/..%2Fsecret.txt").text
+
+
+# ------------------------------------------------------------------ running from the editor
+
+
+def test_each_line_knows_its_node():
+    g = graph.graph_of('bloc "x"\n\n# hi\nagent "a":\n  goal "g"\n  can find\ntell me 1\n')
+    agent, tell = g["nodes"][1]["id"], g["nodes"][2]["id"]
+    assert g["lineNodes"] == {"1": "start", "4": agent, "5": agent, "6": agent, "7": tell}
+    result = graph.check_graph(g)
+    assert result["lineNodes"] == ["start", None, agent, agent, agent, agent, tell]  # the comment is a note on the agent
+
+
+def test_following_a_run_and_answering_it(env):
+    import time
+
+    c = env["client"]
+    text = 'bloc "Ask"\ntell me "one"\nask me "Go on" -> ok\nif ok:\n  tell me "yes"\nelse:\n  tell me "no"\n'
+    sent = graph.graph_of(text)
+    saved = c.put("/blocs/ask/graph", json=sent)
+    assert saved.status_code == 200
+    line_nodes, code = saved.json()["lineNodes"], saved.json()["code"].splitlines()
+
+    def line(start):
+        return next(i for i, x in enumerate(code, 1) if x.strip().startswith(start))
+
+    ask_node = next(n["id"] for n in sent["nodes"] if n.get("kind") == "ask me")
+    started = c.post("/blocs/ask/run", json={}).json()
+    run_id = started["id"]
+    deadline, state = time.time() + 10, None
+    while time.time() < deadline:
+        state = c.get(f"/blocs/runs/{run_id}").json()
+        if state.get("waiting"):
+            break
+        time.sleep(0.1)
+    assert state["status"] == "running" and state["waiting"]["question"] == "Go on"
+    assert state["line"] == line("ask me") and line_nodes[state["line"] - 1] == ask_node  # the editor lights this node
+    assert line('tell me "one"') in state["visited"] and line('tell me "yes"') not in state["visited"]
+    assert c.post(f"/approvals/{state['waiting']['id']}", json={"decision": "approve"}).status_code == 200
+    while time.time() < deadline:
+        state = c.get(f"/blocs/runs/{run_id}").json()
+        if state["status"] != "running":
+            break
+        time.sleep(0.1)
+    assert state["status"] == "done" and state["waiting"] is None
+    assert (
+        "💬 yes" in state["lines"] and line('tell me "yes"') in state["visited"] and line('tell me "no"') not in state["visited"]
+    )
+    assert c.get("/blocs/runs/nope").status_code == 404
+
+
+def test_a_question_without_a_run_keeps_the_old_file_format():
+    from walaa.core import approvals
+
+    a = approvals.create("skill", 1, 2, "Pay?")
+    assert "run" not in a and approvals.create("bloc: x", 3, 0, "Go?", run="ab12")["run"] == "ab12"

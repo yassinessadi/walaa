@@ -10,6 +10,7 @@ export interface StepData extends Record<string, unknown> {
   fields?: StartFields | ToolFields | AgentFields;
   error?: string;
   risky?: boolean;
+  run?: "now" | "done"; // while a run is followed: the step running now, or one it went through
 }
 
 export type StepNodeType = Node<StepData, "step">;
@@ -46,7 +47,10 @@ function StepNode({ data, selected }: NodeProps<StepNodeType>) {
   const handles = handlesOf(data.kind);
   const isStart = data.kind === "start";
   return (
-    <div className={`step${selected ? " selected" : ""}${data.error ? " has-error" : ""}`} style={{ borderColor: color }}>
+    <div
+      className={`step${selected ? " selected" : ""}${data.error ? " has-error" : ""}${data.run ? ` run-${data.run}` : ""}`}
+      style={{ borderColor: color }}
+    >
       {!isStart && data.kind !== "define" && <Handle type="target" position={Position.Top} />}
       <div className="step-head" style={{ background: color }}>
         <span>{labelOf(data.kind)}</span>

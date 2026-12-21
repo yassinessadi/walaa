@@ -212,6 +212,7 @@ Open http://localhost:4317/editor (or **◇ Visual editor** on the Blocs page, o
 - **It is still a bloc.** The editor writes the same text you would type (shown at the bottom, checked as you go, with the step that has a mistake outlined in red). Every bloc opens in it, and a bloc saved from it can be changed by hand. Comments are kept as notes on the step below them. Only where the steps sit is kept on the side, in `data/blocs/<name>.layout.json`; change the bloc by hand and the steps are placed again (**Tidy up** does that too).
 - **Agents working together:** an Agent can use another bloc (`use bloc …`) that has its own agent, so one agent can hand work to another. Agents still can't send, pay or delete without your yes: risky tool actions aren't offered to them, and **Ask me** steps are marked *asks you*.
 - **Paste text** opens any bloc text (from a file, a friend or the AI) as steps. **Ctrl+S** saves.
+- **▶ Run** saves the bloc (what runs is always the saved bloc), asks for its inputs if it has any, and runs it. The step running now has a blue frame, the steps it went through a green one, so you see which way an If went. The **Run** tab below shows what the bloc says; when it asks you (`ask me`), the question shows there with **Yes**, **No** and **Stop the bloc** (the same question is in the dashboard and Telegram, and the first answer counts). **■ Stop** ends it after the current step. A bloc run elsewhere (schedule, Telegram) isn't followed here: see it in the dashboard's history.
 
 It is built once with Node.js (`setup.bat` does it when Node.js is installed; the Docker image always does):
 
@@ -391,7 +392,7 @@ The dashboard has no build step. `walaa/static/index.html` loads `js/theme.js` i
 
 Colors are CSS variables in `app.css`: `:root` for light and `:root[data-theme="dark"]` for dark. Use a variable, not a color, in new CSS; a test checks every variable exists in both themes.
 
-Ask Walaa: `POST /ask {"text": …}` returns a checked proposal (`walaa/ai/assistant.py`); it never runs anything. History endpoints: `GET /runs?skill=&limit=`, `DELETE /runs/{id}`, `POST /runs/clear` (`skill`, `status`, `olderThanDays`), `GET /trash`, `POST /trash/{id}/restore`, `DELETE /trash/{id}`, `POST /trash/empty`, `GET /skills/{name}/stats` (with `lastScore`), `GET /runs/shots/{file}` (failure pictures), `PATCH /skills/{name}` with `{"skips": {"2": false}}` to skip or bring back steps, `POST /blocs/runs/clear`, `DELETE /blocs/runs/{file}`. Pages: `POST /pages` (from the extension), `GET /pages`, `DELETE /pages/{id}`; `POST /finds` with `"page": id` picks from that page. Web search settings: `PUT /settings/ai` with `localSearch`, `searchEngine` (`searxng` or `brave`), `searxngUrl`; `PUT` / `DELETE /settings/search-key` for the Brave key. Editor: `GET /blocs/{name}/graph`, `POST /blocs/graph` (text → nodes), `POST /blocs/code` (nodes → text and check), `PUT /blocs/{name}/graph` (save). Tools: `GET /tools`, `POST /tools/{tool}/{action}`, `PUT` / `DELETE /tools/{tool}/key` (the answer says only whether a key is set).
+Ask Walaa: `POST /ask {"text": …}` returns a checked proposal (`walaa/ai/assistant.py`); it never runs anything. History endpoints: `GET /runs?skill=&limit=`, `DELETE /runs/{id}`, `POST /runs/clear` (`skill`, `status`, `olderThanDays`), `GET /trash`, `POST /trash/{id}/restore`, `DELETE /trash/{id}`, `POST /trash/empty`, `GET /skills/{name}/stats` (with `lastScore`), `GET /runs/shots/{file}` (failure pictures), `PATCH /skills/{name}` with `{"skips": {"2": false}}` to skip or bring back steps, `POST /blocs/runs/clear`, `DELETE /blocs/runs/{file}`. Pages: `POST /pages` (from the extension), `GET /pages`, `DELETE /pages/{id}`; `POST /finds` with `"page": id` picks from that page. Web search settings: `PUT /settings/ai` with `localSearch`, `searchEngine` (`searxng` or `brave`), `searxngUrl`; `PUT` / `DELETE /settings/search-key` for the Brave key. Editor: `GET /blocs/{name}/graph`, `POST /blocs/graph` (text → nodes), `POST /blocs/code` (nodes → text and check), `PUT /blocs/{name}/graph` (save); each answers `lineNodes`, the node each line of the text belongs to. `GET /blocs/runs/{id}` follows one run: `status`, `line` (running now), `visited`, `lines`, and `waiting` (the question it waits on, answered with `POST /approvals/{id}`). A bloc's run log now also keeps `line` and `visited`, and a bloc's question keeps its `run`. Tools: `GET /tools`, `POST /tools/{tool}/{action}`, `PUT` / `DELETE /tools/{tool}/key` (the answer says only whether a key is set).
 
 ## Docker
 
@@ -419,7 +420,7 @@ The image is `walaa:0.2.0` (Python 3.11 and Playwright's Chromium, about 1.5 GB)
 python -m pytest
 ```
 
-540 tests, about 30 seconds. The editor's TypeScript is checked with `npm run typecheck` in `frontend/`. They never touch your own `data/` folder (skills, blocs, searches, memory and trash go to a temporary folder).
+543 tests, about 35 seconds. The editor's TypeScript is checked with `npm run typecheck` in `frontend/`. They never touch your own `data/` folder (skills, blocs, searches, memory and trash go to a temporary folder).
 
 ## Code style
 

@@ -46,6 +46,20 @@ export interface Graph {
   nodes: GraphNode[];
   edges: GraphEdge[];
   endNote: string[];
+  /** From the server only: line number in the bloc's text -> the node it became. */
+  lineNodes?: Record<string, string>;
+}
+
+/** A bloc run, while it runs and after. */
+export interface RunState {
+  id: string;
+  status: "running" | "done" | "failed" | "stopped" | string;
+  lines: string[];
+  line?: number;
+  visited?: number[];
+  result?: string | null;
+  error?: string;
+  waiting: { id: string; question: string; line: number } | null;
 }
 
 export interface CheckResult {
@@ -61,6 +75,7 @@ export interface CodeResult {
   error: string | null;
   kinds: Record<string, string>;
   lines: Record<string, string>;
+  lineNodes: (string | null)[];
 }
 
 export interface ToolAction {
@@ -117,7 +132,17 @@ export const api = {
   graphOfText: (text: string) => call<{ graph: Graph }>("POST", "/blocs/graph", { text }),
   code: (graph: Graph) => call<CodeResult>("POST", "/blocs/code", graph),
   save: (name: string, graph: Graph) =>
-    call<{ name: string; code: string; check: CheckResult }>("PUT", `/blocs/${encodeURIComponent(name)}/graph`, graph),
+    call<{ name: string; code: string; check: CheckResult; lineNodes: (string | null)[] }>(
+      "PUT",
+      `/blocs/${encodeURIComponent(name)}/graph`,
+      graph,
+    ),
+  run: (name: string, inputs: Record<string, string>) =>
+    call<{ started: boolean; id: string }>("POST", `/blocs/${encodeURIComponent(name)}/run`, { inputs }),
+  runState: (id: string) => call<RunState>("GET", `/blocs/runs/${encodeURIComponent(id)}`),
+  stop: (id: string) => call<unknown>("POST", `/blocs/runs/${encodeURIComponent(id)}/stop`),
+  answer: (approval: string, decision: "approve" | "skip" | "stop") =>
+    call<unknown>("POST", `/approvals/${encodeURIComponent(approval)}`, { decision }),
   tools: () => call<{ tools: Tool[] }>("GET", "/tools"),
   skills: () => call<{ name: string }[] | { skills: { name: string }[] }>("GET", "/skills"),
 };

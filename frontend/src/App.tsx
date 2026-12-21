@@ -22,8 +22,10 @@ import {
   type StartFields,
   type Tool,
   type ToolFields,
+  type RunState,
 } from "./api";
 import Inspector from "./Inspector";
+import RunPanel from "./RunPanel";
 import { autoLayout } from "./layout";
 import StepNode, { type StepData, type StepNodeType } from "./StepNode";
 import { GROUPS, STEPS, colorOf } from "./steps";
@@ -78,6 +80,12 @@ function toGraph(nodes: StepNodeType[], edges: Edge[], endNote: string[]): Graph
   };
 }
 
+/** "PS5" -> PS5 (the form shows the value, not how it is written). */
+function unquote(v: string): string {
+  const t = (v ?? "").trim();
+  return t.length >= 2 && t.startsWith('"') && t.endsWith('"') ? t.slice(1, -1).replace(/\\"/g, '"') : t;
+}
+
 const blank = (): Graph => ({
   nodes: [{ id: "start", kind: "start", note: [], fields: { ...EMPTY_START } }],
   edges: [],
@@ -98,6 +106,13 @@ export default function App() {
   const [status, setStatus] = useState("");
   const [showCode, setShowCode] = useState(true);
   const [paste, setPaste] = useState<string | null>(null);
+  const [tab, setTab] = useState<"text" | "run">("text");
+  // line number in the saved bloc -> its node: what a run of the saved bloc is on
+  const [savedLines, setSavedLines] = useState<Record<string, string>>({});
+  const [runId, setRunId] = useState<string | null>(null);
+  const [run, setRun] = useState<RunState | null>(null);
+  const [runLines, setRunLines] = useState<Record<string, string>>({});
+  const [askInputs, setAskInputs] = useState<[string, string][] | null>(null);
   const flow = useReactFlow<StepNodeType, Edge>();
   const wrapper = useRef<HTMLDivElement>(null);
 
@@ -136,6 +151,9 @@ export default function App() {
       setNewName("");
       setDirty(false);
       setResult(null);
+      setSavedLines(as ? (graph.lineNodes ?? {}) : {});
+      setRunId(null);
+      setRun(null);
       const url = new URL(window.location.href);
       if (as) url.searchParams.set("bloc", as);
       else url.searchParams.delete("bloc");
@@ -210,6 +228,17 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shape]);
 
+  // The step a run is on, and the ones it went through.
+  const marks = useMemo(() => {
+    const done = new Set<string>();
+    for (const line of run?.visited ?? []) {
+      const id = runLines[String(line)];
+      if (id && id !== "start") done.add(id);
+    }
+    const now = run?.status === "running" && run.line ? runLines[String(run.line)] : undefined;
+    return { now, done };
+  }, [run, runLines]);
+
   // Risky tool actions get an "asks you" badge.
   const risky = useMemo(() => {
     const out = new Set<string>();
@@ -221,9 +250,10 @@ export default function App() {
       nodes.map((n) => {
         const f = n.data.fields as ToolFields | undefined;
         const r = n.data.kind === "ask me" || (n.data.kind === "use tool" && !!f && risky.has(`${f.tool}.${f.action}`));
-        return r === !!n.data.risky ? n : { ...n, data: { ...n.data, risky: r } };
+        const mark: StepData["run"] = n.id === marks.now ? "now" : marks.done.has(n.id) ? "done" : undefined;
+        return r === !!n.data.risky && mark === n.data.run ? n : { ...n, data: { ...n.data, risky: r, run: mark } };
       }),
-    [nodes, risky],
+    [nodes, risky, marks],
   );
 
   // ------------------------------------------------------------------ editing
@@ -304,14 +334,21 @@ export default function App() {
   const start = nodes.find((n) => n.id === "start")?.data.fields as StartFields | undefined;
   const target = name ?? (newName || slug(start?.name ?? ""));
 
-  const save = useCallback(async () => {
+  /** Saves; returns the saved bloc's line -> node map, or null when it couldn't. */
+  const save = useCallback(async (): Promise<Record<string, string> | null> => {
     if (!NAME_RE.test(target)) {
       setStatus("Give the bloc a name first (Start → Name), with letters or digits.");
-      return;
+      return null;
     }
-    if (!name && blocs.some((b) => b.name === target) && !window.confirm(`A bloc called “${target}” exists. Replace it?`)) return;
+    if (!name && blocs.some((b) => b.name === target) && !window.confirm(`A bloc called “${target}” exists. Replace it?`))
+      return null;
     try {
       const r = await api.save(target, toGraph(nodes, edges, endNote));
+      const lines: Record<string, string> = {};
+      r.lineNodes.forEach((id, i) => {
+        if (id) lines[String(i + 1)] = id;
+      });
+      setSavedLines(lines);
       setName(target);
       setDirty(false);
       const url = new URL(window.location.href);
@@ -319,12 +356,97 @@ export default function App() {
       window.history.replaceState(null, "", url);
       setStatus(r.check.ok ? `Saved “${target}”` : `Saved “${target}”, but it has a mistake: line ${r.check.errors[0]?.line}`);
       refreshLists();
+      return r.check.ok ? lines : null;
     } catch (err) {
       const e = err as Error & { node?: string };
       setStatus(e.message);
       if (e.node) setNodes((all) => all.map((n) => ({ ...n, selected: n.id === e.node })));
+      return null;
     }
   }, [target, name, blocs, nodes, edges, endNote, refreshLists, setNodes]);
+
+  // ------------------------------------------------------------------ running
+
+  const startRun = useCallback(
+    async (inputs: Record<string, string>) => {
+      setAskInputs(null);
+      // What runs is the saved bloc: save changes first, so the steps that light up are these.
+      const lines = dirty || !name ? await save() : savedLines;
+      if (!lines) return;
+      const bloc = name ?? target;
+      try {
+        const r = await api.run(bloc, inputs);
+        setRunLines(lines);
+        setRun({ id: r.id, status: "running", lines: [], waiting: null });
+        setRunId(r.id);
+        setTab("run");
+        setShowCode(true);
+      } catch (err) {
+        setStatus((err as Error).message);
+      }
+    },
+    [dirty, name, target, save, savedLines],
+  );
+
+  const runIt = () => {
+    if (result && !result.ok) {
+      setStatus("Fix the step outlined in red first.");
+      showError();
+      return;
+    }
+    const inputs = (nodes.find((n) => n.id === "start")?.data.fields as StartFields | undefined)?.inputs ?? [];
+    const named = inputs.filter(([k]) => k.trim());
+    if (named.length) setAskInputs(named.map(([k, v]) => [k.trim(), unquote(v)]));
+    else startRun({});
+  };
+
+  // Follow the run until it ends.
+  useEffect(() => {
+    if (!runId) return;
+    let alive = true;
+    let misses = 0;
+    const tick = async () => {
+      try {
+        const r = await api.runState(runId);
+        if (!alive) return;
+        setRun(r);
+        if (r.status !== "running") return;
+      } catch {
+        if (++misses > 5) return;
+      }
+      if (alive) timer = setTimeout(tick, 700);
+    };
+    let timer = setTimeout(tick, 300);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [runId]);
+
+  const answer = async (decision: "approve" | "skip" | "stop") => {
+    if (!run?.waiting) return;
+    try {
+      await api.answer(run.waiting.id, decision);
+      setRun({ ...run, waiting: null });
+    } catch (err) {
+      setStatus((err as Error).message);
+    }
+  };
+
+  const stopRun = async () => {
+    if (!runId) return;
+    try {
+      await api.stop(runId);
+    } catch (err) {
+      setStatus((err as Error).message);
+    }
+  };
+
+  const showRunning = () => {
+    if (!marks.now) return;
+    const n = nodes.find((x) => x.id === marks.now);
+    if (n) flow.setCenter(n.position.x + 120, n.position.y + 40, { zoom: 1, duration: 300 });
+  };
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -406,8 +528,16 @@ export default function App() {
           {dirty ? "● not saved · " : ""}
           {status}
         </span>
-        <button className="primary" onClick={save} title="Ctrl+S">
+        <button onClick={() => save()} title="Ctrl+S">
           Save
+        </button>
+        <button
+          className="primary"
+          onClick={runIt}
+          disabled={run?.status === "running"}
+          title="Saves, then runs the bloc and shows each step as it runs"
+        >
+          {run?.status === "running" ? "Running…" : "▶ Run"}
         </button>
       </header>
 
@@ -499,8 +629,15 @@ export default function App() {
 
       <footer className={`code${showCode ? "" : " closed"}`}>
         <div className="code-head">
-          <button className="small" onClick={() => setShowCode(!showCode)}>
-            {showCode ? "▾" : "▸"} The bloc as text
+          <button className="small" onClick={() => setShowCode(!showCode)} title={showCode ? "Hide" : "Show"}>
+            {showCode ? "▾" : "▸"}
+          </button>
+          <button className={`tab${tab === "text" ? " on" : ""}`} onClick={() => (setTab("text"), setShowCode(true))}>
+            The bloc as text
+          </button>
+          <button className={`tab${tab === "run" ? " on" : ""}`} onClick={() => (setTab("run"), setShowCode(true))}>
+            Run{run?.status === "running" ? " ●" : ""}
+            {run?.waiting ? " · waiting for you" : ""}
           </button>
           {errors.map((e, i) => (
             <button key={i} className="err" dir="auto" onClick={showError}>
@@ -509,7 +646,8 @@ export default function App() {
             </button>
           ))}
         </div>
-        {showCode && (
+        {showCode && tab === "run" && <RunPanel run={run} onStop={stopRun} onAnswer={answer} onShowStep={showRunning} />}
+        {showCode && tab === "text" && (
           <pre dir="auto">
             {(result?.code ?? "").split("\n").map((l, i) => (
               <div key={i} className={errors.some((e) => e.line === i + 1) ? "bad-line" : ""}>
@@ -520,6 +658,42 @@ export default function App() {
           </pre>
         )}
       </footer>
+
+      {askInputs !== null && (
+        <div className="modal" onClick={() => setAskInputs(null)}>
+          <div className="dialog" onClick={(e) => e.stopPropagation()}>
+            <h2>Run with</h2>
+            {askInputs.map(([k, v], i) => (
+              <label className="field" key={k}>
+                <span className="field-label">{k}</span>
+                <input
+                  dir="auto"
+                  value={v}
+                  autoFocus={i === 0}
+                  onChange={(e) => setAskInputs(askInputs.map((p, j) => (j === i ? [p[0], e.target.value] : p)))}
+                />
+              </label>
+            ))}
+            <div className="row">
+              <button onClick={() => setAskInputs(null)}>Cancel</button>
+              <button
+                className="primary"
+                onClick={() => {
+                  // only the values you changed: the others keep their own defaults (numbers stay numbers)
+                  const defaults = new Map(
+                    ((nodes.find((n) => n.id === "start")?.data.fields as StartFields | undefined)?.inputs ?? []).map(
+                      ([k, d]) => [k.trim(), unquote(d)],
+                    ),
+                  );
+                  startRun(Object.fromEntries(askInputs.filter(([k, v]) => defaults.get(k) !== v)));
+                }}
+              >
+                ▶ Run
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {paste !== null && (
         <div className="modal" onClick={() => setPaste(null)}>

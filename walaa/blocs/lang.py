@@ -868,6 +868,7 @@ class Tools:
             reason="A bloc is asking you",
             source=self.run.source,
             timeout_s=3600,
+            run=self.run.run_id,
         )
         self.run.say(f"⏸ Waiting for your answer: {question}")
         return approvals.wait(a["id"], poll_s=1.0)
@@ -1017,6 +1018,7 @@ class Run:
         self.stop_event = stop_event or threading.Event()
         self.on_line = on_line
         self.lines, self.steps, self.current_line = [], 0, 0
+        self.run_id, self.visited = None, set()  # for the editor: which lines ran
         self.functions, self.call_depth = self.program.get("functions") or {}, 0
         self.vars = {}
         for k, v in self.program["inputs"].items():
@@ -1195,6 +1197,8 @@ class Run:
 
     def tick(self, s):
         self.current_line = s["line"]
+        if len(self.visited) < MAX_STEPS:
+            self.visited.add(s["line"])
         self.steps += 1
         if self.stop_event.is_set():
             raise Stop("Stopped by you.", "stopped")
@@ -1885,6 +1889,8 @@ def execute(name: str, inputs: dict | None = None, source: str = "dashboard", te
     print(f"[bloc {name}] started ({source})", flush=True)
     try:
         run = Run(text, name, inputs, source, stop_event=stop, on_line=ACTIVE[run_id]["lines"].append)
+        run.run_id = run_id
+        ACTIVE[run_id]["run"] = run
         status, result = run.start()
         record["result"] = to_text(result)[:TEXT_LIMIT] if result is not None else None
     except BlocError as err:
@@ -1897,9 +1903,14 @@ def execute(name: str, inputs: dict | None = None, source: str = "dashboard", te
         ACTIVE[run_id]["lines"].append(f"✗ {record['error']}")
     finally:
         with ACTIVE_LOCK:
-            active = ACTIVE.pop(run_id, {})
+            active = ACTIVE.get(run_id, {})
+    ran = active.get("run")
     record.update(status=status, lines=active.get("lines", [])[-500:], endedAt=datetime.now(UTC).isoformat(timespec="seconds"))
+    if ran is not None:
+        record.update(line=ran.current_line, visited=sorted(ran.visited))
     write_json(BLOC_RUNS / f"{name}-{int(time.time() * 1000)}.json", record)
+    with ACTIVE_LOCK:  # only now: someone following the run always finds it, running or in the log
+        ACTIVE.pop(run_id, None)
     print(f"[bloc {name}] ended: {status}", flush=True)
     return record
 
@@ -1911,9 +1922,30 @@ def start(name: str, inputs: dict | None = None, source: str = "dashboard") -> s
     return run_id
 
 
+def live(r: dict) -> dict:
+    """A running bloc as the dashboard and the editor see it: what it said, and the line it is on."""
+    out = {k: v for k, v in r.items() if k not in ("stop", "run")} | {"lines": list(r["lines"])[-200:]}
+    ran = r.get("run")
+    if ran is not None:
+        out |= {"line": ran.current_line, "visited": sorted(ran.visited)}
+    return out
+
+
 def active() -> list:
     with ACTIVE_LOCK:
-        return [{k: v for k, v in r.items() if k != "stop"} | {"lines": list(r["lines"])[-200:]} for r in ACTIVE.values()]
+        return [live(r) for r in ACTIVE.values()]
+
+
+def run_state(run_id: str) -> dict | None:
+    """One run, running or ended (the editor follows it with this)."""
+    with ACTIVE_LOCK:
+        r = ACTIVE.get(run_id)
+        if r is not None:
+            return live(r)
+    for r in runs(100):
+        if r.get("id") == run_id:
+            return r
+    return None
 
 
 def stop_run(run_id: str) -> bool:

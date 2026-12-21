@@ -1122,6 +1122,22 @@ def delete_bloc_run(file: str):
     return {"deleted": file}
 
 
+@app.get("/blocs/runs/{run_id}")
+def bloc_run(run_id: str):
+    """One run: running or ended, the line it is on, the lines it went through, and the
+    question it is waiting on (answer it with POST /approvals/{id})."""
+    from walaa.blocs import lang as bloc
+    from walaa.core import approvals
+
+    state = bloc.run_state(run_id)
+    if state is None:
+        raise HTTPException(404, "No such run")
+    waiting = None
+    if state.get("status") == "running":
+        waiting = next((a for a in approvals.list_all("pending") if a.get("run") == run_id), None)
+    return {**state, "waiting": waiting and {"id": waiting["id"], "question": waiting["description"], "line": waiting["step"]}}
+
+
 @app.post("/blocs/runs/{run_id}/stop")
 def stop_bloc(run_id: str):
     from walaa.blocs import lang as bloc
@@ -1266,7 +1282,7 @@ def save_bloc_graph(name: str, body: Graph):
         raise bloc_error(err)
     if STATE["scheduler"]:
         STATE["scheduler"].sync()
-    return {"name": name, "code": result["code"], "check": check}
+    return {"name": name, "code": result["code"], "check": check, "lineNodes": result["lineNodes"]}
 
 
 EDITOR = Path(__file__).resolve().parent / "editor"

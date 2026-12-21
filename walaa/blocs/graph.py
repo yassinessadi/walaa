@@ -132,6 +132,7 @@ def graph_of(text: str) -> dict:
     items, notes, tail = read_lines(text)
     tree, _ = nest(items)
     nodes, edges = [], []
+    owner = {}  # line number in this text -> the node it became (to follow a run of this text)
     start = {"id": "start", "kind": "start", "fields": {"name": "", "about": "", "when": "", "inputs": []}, "note": []}
     nodes.append(start)
 
@@ -154,6 +155,7 @@ def graph_of(text: str) -> dict:
             kind = kind_of(text)
             note = notes.get(n, [])
             if top and kind in HEADER:
+                owner[n] = "start"
                 f = start["fields"]
                 start["note"] += note
                 m = re.fullmatch(dict(PATTERNS)[kind], text, re.IGNORECASE)
@@ -169,10 +171,12 @@ def graph_of(text: str) -> dict:
             if kind == "agent":
                 fields, more = agent_fields(text, children, notes)
                 node = add("agent", text, note + more, fields)
+                owner.update({cn: node["id"] for cn, _, _ in children})
                 children = []
             else:
                 fields = tool_fields(text) if kind == "use tool" else None
                 node = add(kind, text, note, fields)
+            owner[n] = node["id"]
             if children:
                 link(node, "body", chain(children))
             if kind in ("else if", "else") and head is not None and head["kind"] in ("if", "else if"):
@@ -198,7 +202,7 @@ def graph_of(text: str) -> dict:
     first = chain(tree, top=True)
     if first is not None:
         link(start, "next", first)
-    return {"version": 1, "nodes": nodes, "edges": edges, "endNote": tail}
+    return {"version": 1, "nodes": nodes, "edges": edges, "endNote": tail, "lineNodes": {str(k): v for k, v in owner.items()}}
 
 
 # ---------------------------------------------------------------------- graph -> text
@@ -391,7 +395,16 @@ def check_graph(graph: dict) -> dict:
     try:
         code = code_of(graph, owners)
     except GraphError as err:
-        return {"ok": False, "code": None, "check": None, "node": err.node, "error": err.message, "kinds": {}, "lines": {}}
+        return {
+            "ok": False,
+            "code": None,
+            "check": None,
+            "node": err.node,
+            "error": err.message,
+            "kinds": {},
+            "lines": {},
+            "lineNodes": [],
+        }
     result = check(code)
     node = None
     for e in result["errors"]:
@@ -401,7 +414,16 @@ def check_graph(graph: dict) -> dict:
     kinds = {n["id"]: n.get("kind") for n in graph.get("nodes") or [] if isinstance(n, dict)}
     # the line each tool node writes, for "edit as text"
     lines = {n["id"]: line_of(n) for n in graph.get("nodes") or [] if isinstance(n, dict) and n.get("kind") == "use tool"}
-    return {"ok": result["ok"], "code": code, "check": result, "node": node, "error": None, "kinds": kinds, "lines": lines}
+    return {
+        "ok": result["ok"],
+        "code": code,
+        "check": result,
+        "node": node,
+        "error": None,
+        "kinds": kinds,
+        "lines": lines,
+        "lineNodes": owners,  # the node that wrote each line: line n is lineNodes[n - 1]
+    }
 
 
 # ---------------------------------------------------------------------- where the nodes sit

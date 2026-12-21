@@ -3,7 +3,7 @@ import react from "@vitejs/plugin-react";
 
 // Built into walaa/web/editor/, which the Walaa server serves at /editor.
 // `npm run dev` serves it at http://localhost:5173/editor/ and sends API calls to the server.
-const API = ["/blocs", "/tools", "/skills", "/static", "/health"];
+const API = ["/blocs", "/tools", "/skills", "/approvals", "/static", "/health"];
 
 export default defineConfig({
   base: "/editor/",

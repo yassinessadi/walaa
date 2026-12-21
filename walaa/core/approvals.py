@@ -39,6 +39,7 @@ def create(
     values: dict | None = None,
     source: str = "",
     timeout_s: float = 3600,
+    run: str | None = None,
 ) -> dict:
     while True:
         approval_id = secrets.token_hex(4)
@@ -60,6 +61,8 @@ def create(
         "decidedAt": None,
         "decidedBy": None,
     }
+    if run:
+        approval["run"] = run  # the bloc run asking (so the editor shows its own questions)
     write_json(path_of(approval_id), approval)
     return approval
 
