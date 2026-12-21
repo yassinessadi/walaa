@@ -1,6 +1,7 @@
 import { lazy } from "react";
 import { Navigate, Route, Routes } from "react-router";
 const Home = lazy(() => import("./pages/Home"));
+const Lists = lazy(() => import("./pages/Lists"));
 import Shell from "./Shell";
 
 // Each page loads when you first open it, so the app starts fast (the editor's React Flow is the biggest).
@@ -24,6 +25,9 @@ export default function App() {
       <Route element={<Shell />}>
         <Route index element={<Home />} />
         <Route path="waiting" element={<Waiting />} />
+        <Route path="lists" element={<Lists />} />
+        <Route path="lists/:name" element={<Lists />} />
+        <Route path="notes/:note" element={<Lists />} />
         <Route path="editor" element={<EditorPage />} />
         <Route path="skills" element={<Skills />} />
         <Route path="skills/:name" element={<Skill />} />

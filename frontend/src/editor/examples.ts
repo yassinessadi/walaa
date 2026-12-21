@@ -148,6 +148,62 @@ remember seen = join(pick(top, "url"), " ")
 tell me "Saved in the sheet “top {kind} {year}” (data/sheets)"`,
   ],
   [
+    "Find, check, keep",
+    "You in the loop: finds the best anime of a year, you check the list, it keeps what you left",
+    `bloc "Best anime to my list"
+about "Finds the best-rated anime of a year, lets me check the list, then adds what I kept to My anime"
+input year = "2026"
+
+try 2 times:
+  use tool titles.top with kind = "anime", year = year, count = 15 -> top
+if it fails:
+  stop "Couldn't get the ratings: {error}"
+# waits in Needs you: untick what you don't want, fix a title, then approve
+review "Best anime of {year}: keep what you want to watch" with top -> picked
+if picked is empty:
+  stop "You kept none"
+use tool lists.add with list = "my-anime", items = picked, statuses = "to watch, watching, watched" -> saved
+tell me "Added {saved.added} to My anime ({saved.skipped} were already there)"`,
+  ],
+  [
+    "Watch next",
+    "Takes the next show from your list, asks you, opens it, and marks it watching",
+    `bloc "Watch next"
+about "Takes the next anime from My anime, asks me, opens it, then marks it watching"
+input episode = "1"
+input site = "youtube"
+
+use tool lists.read with list = "my-anime", status = "to watch" -> waiting
+if waiting is empty:
+  stop "Nothing left to watch in My anime"
+set show = {waiting.first}
+ask me "Watch {show.title}, episode {episode}, now?" -> ok
+if ok is no:
+  stop "Not now"
+# Taught Walaa a skill that plays an episode on your site? Use it instead of the next line:
+#   run skill watch-anime with search = "{show.title}", episode = "{episode}" -> status
+use tool browser.open with site = "{site} {show.title} episode {episode}"
+use tool lists.mark with list = "my-anime", item = show.id, status = "watching"
+tell me "Enjoy {show.title}! It's “watching” now in My anime"`,
+  ],
+  [
+    "Form for each row",
+    "Reads a sheet, you check the rows, then a taught skill fills the form for each one",
+    `bloc "Form for each row"
+about "Reads a sheet, lets me check and fix each row, then fills the form with my taught skill (which still asks before it sends)"
+input sheet = "people"
+
+use tool sheet.read with sheet = sheet -> rows
+if rows is empty:
+  stop "The sheet “{sheet}” is empty (data/sheets/{sheet}.csv)"
+review "Rows for the form: untick or fix any before Walaa fills it" with rows -> checked
+for each r in checked:
+  # teach a skill called fill-form first (Teach a task), with the inputs name and email
+  run skill fill-form with name = "{r.name}", email = "{r.email}" -> status
+  tell me "{r.name}: {status}"
+use tool notes.write with note = "forms-sent", text = "Filled {len(checked)} forms from {sheet}"`,
+  ],
+  [
     "Save to a sheet",
     "Tools together: search YouTube, keep each video as a row you open in Excel",
     `bloc "Save to a sheet"

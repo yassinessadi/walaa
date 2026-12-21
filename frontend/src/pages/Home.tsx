@@ -1,8 +1,14 @@
+import AccountTreeOutlined from "@mui/icons-material/AccountTreeOutlined";
+import AddCircleOutlineOutlined from "@mui/icons-material/AddCircleOutlineOutlined";
 import CheckCircleOutlined from "@mui/icons-material/CheckCircleOutlined";
+import ChecklistOutlined from "@mui/icons-material/ChecklistOutlined";
+import SmartToyOutlined from "@mui/icons-material/SmartToyOutlined";
+import StopCircleOutlined from "@mui/icons-material/StopCircleOutlined";
+import TravelExploreOutlined from "@mui/icons-material/TravelExploreOutlined";
 import RadioButtonUncheckedOutlined from "@mui/icons-material/RadioButtonUncheckedOutlined";
 import TipsAndUpdatesOutlined from "@mui/icons-material/TipsAndUpdatesOutlined";
 import { Box, Button, Chip, LinearProgress, Link, Paper, Stack, Typography } from "@mui/material";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link as RouterLink, useNavigate } from "react-router";
 import {
   api,
@@ -10,6 +16,7 @@ import {
   type BlocInfo,
   type Health,
   type Insight,
+  type ListInfo,
   type Overview,
   type Schedule,
   type SkillSummary,
@@ -24,7 +31,7 @@ import { Question } from "./Waiting";
 const SKILLS_SHOWN = 6;
 const TODAY_SHOWN = 6;
 
-function Card({ title, action, children }: { title: string; action?: React.ReactNode; children: React.ReactNode }) {
+function Card({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
   return (
     <Paper variant="outlined" sx={{ p: 2.5 }}>
       <Stack direction="row" sx={{ justifyContent: "space-between", alignItems: "center", mb: 1.5 }}>
@@ -49,16 +56,27 @@ function Count({ n, label }: { n: number; label: string }) {
   );
 }
 
-/** What a run is doing right now. */
+type ActiveBloc = Awaited<ReturnType<typeof api.activeBlocs>>[number];
+
+/** Steps worth showing from a run's output: the last few that say something. */
+const tail = (lines: string[], n: number, only?: RegExp) =>
+  lines
+    .map((l) => l.trim())
+    .filter((l) => l && (!only || only.test(l)))
+    .slice(-n);
+
+/** What runs right now: a skill in the browser, and blocs (which may be waiting for you). */
 function Working() {
   const [run, setRun] = useState<Awaited<ReturnType<typeof api.activeRun>>>(null);
+  const [blocs, setBlocs] = useState<ActiveBloc[]>([]);
   useEffect(() => {
     let stop = false;
     const look = () =>
-      api
-        .activeRun()
-        .then((r) => !stop && setRun(r))
-        .catch(() => !stop && setRun(null));
+      Promise.all([api.activeRun().catch(() => null), api.activeBlocs().catch(() => [] as ActiveBloc[])]).then(([r, b]) => {
+        if (stop) return;
+        setRun(r);
+        setBlocs(Array.isArray(b) ? b : []);
+      });
     void look();
     const timer = window.setInterval(look, 2000);
     return () => {
@@ -66,27 +84,70 @@ function Working() {
       window.clearInterval(timer);
     };
   }, []);
-  if (!run) return null;
-  const lines = run.lines.filter((l) => /^[✓✗⏸↷◌]/.test(l.trim())).slice(-4);
+  if (!run && blocs.length === 0) return null;
   return (
-    <Card
-      title="Working now"
-      action={
-        <Typography
-          variant="caption"
-          color="text.secondary"
-        >{`${run.skill} · ${sourceText(run.source)} · started ${when(run.startedAt)}`}</Typography>
-      }
-    >
-      <LinearProgress sx={{ mb: 1.5 }} />
-      {(lines.length ? lines : ["Starting the browser…"]).map((l, i) => (
-        <Typography key={i} variant="body2">
-          {l.trim()}
-        </Typography>
-      ))}
+    <Card title="Working now" action={<Chip size="small" color="primary" label={plural((run ? 1 : 0) + blocs.length, "run")} />}>
+      <LinearProgress sx={{ mb: 1.5, borderRadius: 1 }} />
+      <Stack spacing={1.5}>
+        {run && (
+          <Box>
+            <Typography variant="subtitle2">
+              {run.skill}{" "}
+              <Typography component="span" variant="caption" color="text.secondary">
+                skill · {sourceText(run.source)} · started {when(run.startedAt)}
+              </Typography>
+            </Typography>
+            {(tail(run.lines, 3, /^[✓✗⏸↷◌]/).length ? tail(run.lines, 3, /^[✓✗⏸↷◌]/) : ["Starting the browser…"]).map((l, i) => (
+              <Typography key={i} variant="body2" color="text.secondary" noWrap>
+                {l}
+              </Typography>
+            ))}
+          </Box>
+        )}
+        {blocs.map((b) => (
+          <Box key={b.id ?? b.startedAt}>
+            <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+              <Typography variant="subtitle2" sx={{ flex: 1, minWidth: 0 }} noWrap>
+                {b.title || b.bloc}{" "}
+                <Typography component="span" variant="caption" color="text.secondary">
+                  bloc · {sourceText(b.source)} · started {when(b.startedAt)}
+                </Typography>
+              </Typography>
+              {b.id && (
+                <Button
+                  size="small"
+                  color="error"
+                  startIcon={<StopCircleOutlined />}
+                  onClick={() => api.stop(b.id!).catch(() => undefined)}
+                >
+                  Stop
+                </Button>
+              )}
+            </Stack>
+            {(tail(b.lines ?? [], 3).length ? tail(b.lines ?? [], 3) : ["Starting…"]).map((l, i) => (
+              <Typography key={i} variant="body2" color="text.secondary" noWrap>
+                {l}
+              </Typography>
+            ))}
+          </Box>
+        ))}
+      </Stack>
     </Card>
   );
 }
+
+function greeting(now = new Date()) {
+  const h = now.getHours();
+  return h < 5 ? "Good night" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+}
+
+const QUICK: [string, string, ReactNode][] = [
+  ["Teach a task", "/teach", <AddCircleOutlineOutlined key="t" />],
+  ["Find for me", "/find", <TravelExploreOutlined key="f" />],
+  ["New bloc", "/editor", <AccountTreeOutlined key="b" />],
+  ["Agents", "/agents", <SmartToyOutlined key="a" />],
+  ["Lists & notes", "/lists", <ChecklistOutlined key="l" />],
+];
 
 export default function Home() {
   const navigate = useNavigate();
@@ -98,9 +159,10 @@ export default function Home() {
   const [health, setHealth] = useState<Health | null>(null);
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [blocs, setBlocs] = useState<BlocInfo[]>([]);
+  const [lists, setLists] = useState<ListInfo[] | null>(null);
 
   const load = useCallback(async () => {
-    const [o, s, sch, ins, h, st, b] = await Promise.all([
+    const [o, s, sch, ins, h, st, b, l] = await Promise.all([
       api.overview().catch(() => null),
       api.skillList().catch(() => []),
       api.schedules().catch(() => ({ schedules: [] as Schedule[] })),
@@ -108,6 +170,7 @@ export default function Home() {
       api.health().catch(() => null),
       api.settings().catch(() => null),
       api.blocs().catch(() => []),
+      api.lists().catch(() => null),
     ]);
     setOverview(o);
     setSkills(s);
@@ -116,6 +179,7 @@ export default function Home() {
     setHealth(h);
     setSettings(st);
     setBlocs(Array.isArray(b) ? b : b.blocs);
+    setLists(l ? l.lists : null);
   }, []);
 
   useEffect(() => {
@@ -169,18 +233,22 @@ export default function Home() {
       <Paper
         variant="outlined"
         sx={{
-          p: 3,
+          p: { xs: 2.5, sm: 3.5 },
+          borderRadius: 4,
           display: "flex",
           flexWrap: "wrap",
           gap: 3,
           alignItems: "center",
           justifyContent: "space-between",
           background: (t) =>
-            `linear-gradient(135deg, ${t.vars?.palette.primary.main ?? t.palette.primary.main}22, transparent 60%)`,
+            `radial-gradient(circle at 0% 0%, ${t.vars?.palette.primary.main ?? t.palette.primary.main}33, transparent 55%), radial-gradient(circle at 100% 100%, ${t.vars?.palette.secondary.main ?? t.palette.secondary.main}22, transparent 50%)`,
         }}
       >
-        <Box>
-          <Typography variant="h4" sx={{ fontWeight: 700 }}>
+        <Box sx={{ flex: "1 1 380px", minWidth: 0 }}>
+          <Typography variant="overline" color="text.secondary">
+            {greeting()} · {new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}
+          </Typography>
+          <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: 26, sm: 34 } }}>
             {headline}
           </Typography>
           {!o.timeKnown && skills.length > 0 && (
@@ -188,6 +256,21 @@ export default function Home() {
               Tell me how long each task takes you by hand (on a skill's page) and I'll count the time I save you.
             </Typography>
           )}
+          <Stack direction="row" sx={{ flexWrap: "wrap", gap: 1, mt: 2 }}>
+            {QUICK.map(([label, to, icon]) => (
+              <Button
+                key={to}
+                component={RouterLink}
+                to={to}
+                variant="outlined"
+                size="small"
+                startIcon={icon}
+                sx={{ borderRadius: 5, bgcolor: "background.paper" }}
+              >
+                {label}
+              </Button>
+            ))}
+          </Stack>
         </Box>
         <Stack direction="row" spacing={2}>
           <Count n={o.runsWeek} label="runs" />
@@ -310,6 +393,50 @@ export default function Home() {
                 <StatusChip status={e.status} />
               </Stack>
             ))}
+          </Card>
+
+          <Card
+            title="Your lists"
+            action={
+              <Link component={RouterLink} to="/lists">
+                Open →
+              </Link>
+            }
+          >
+            {lists?.length ? (
+              lists.slice(0, 4).map((l) => (
+                <Stack
+                  key={l.name}
+                  component={RouterLink}
+                  to={`/lists/${l.name}`}
+                  direction="row"
+                  spacing={1.5}
+                  sx={{
+                    py: 1,
+                    px: 1,
+                    mx: -1,
+                    borderRadius: 1,
+                    alignItems: "center",
+                    color: "inherit",
+                    textDecoration: "none",
+                    "&:hover": { bgcolor: "action.hover" },
+                  }}
+                >
+                  <ChecklistOutlined fontSize="small" color="primary" />
+                  <Typography sx={{ flex: 1, minWidth: 0, fontWeight: 500 }} noWrap>
+                    {l.title}
+                  </Typography>
+                  <Chip size="small" variant="outlined" label={plural(l.count, "item")} />
+                </Stack>
+              ))
+            ) : (
+              <Typography variant="body2" color="text.secondary">
+                Walaa finds things, you check them, it keeps what you approve: an anime list, things to buy, notes.{" "}
+                <Link component={RouterLink} to="/lists">
+                  Start a list
+                </Link>
+              </Typography>
+            )}
           </Card>
 
           {insights.slice(0, 2).map((n) => (

@@ -5,6 +5,7 @@ browser still open, until someone decides (approve / skip / stop) or it expires.
 Each approval is one file in data/approvals/, so the server, the runner and the
 command line can all use it at the same time."""
 
+import json
 import secrets
 import time
 from datetime import UTC, datetime, timedelta
@@ -40,7 +41,10 @@ def create(
     source: str = "",
     timeout_s: float = 3600,
     run: str | None = None,
+    review: tuple[str, object] | None = None,
 ) -> dict:
+    """A question waiting for a person. With review=(title, value), the person also sees the
+    value laid out (review.py) and may change it before approving."""
     while True:
         approval_id = secrets.token_hex(4)
         if not path_of(approval_id).exists():
@@ -63,6 +67,12 @@ def create(
     }
     if run:
         approval["run"] = run  # the bloc run asking (so the editor shows its own questions)
+    if review is not None:
+        from walaa.core import review as reviews
+
+        title, value = review
+        approval["review"] = reviews.prepare(title, value)
+        approval["original"] = json.loads(json.dumps(value, ensure_ascii=False, default=str))
     write_json(path_of(approval_id), approval)
     return approval
 
@@ -92,10 +102,40 @@ def _close(approval_id: str, status: str, by: str) -> dict:
     return approval
 
 
-def decide(approval_id: str, decision: str, by: str = "cli") -> dict:
+def decide(approval_id: str, decision: str, by: str = "cli", edited=None) -> dict:
+    """Approve, skip or stop. For a review, `edited` is what the person left (checked
+    against what was shown); approving without it keeps the value as it was."""
     if decision not in DECISIONS:
         raise ValueError(f"decision must be one of {', '.join(DECISIONS)}")
+    if edited is not None:
+        approval = get(approval_id)
+        if approval is None:
+            raise KeyError(approval_id)
+        if "review" not in approval:
+            raise ValueError("there is nothing to change in this question")
+        if decision == "approve":
+            from walaa.core import review as reviews
+
+            try:
+                result = reviews.clean(approval["original"], edited)
+            except reviews.ReviewError as err:
+                raise ValueError(str(err)) from None
+            if approval["status"] != "pending":
+                raise NotPending(f"already {approval['status']}")
+            approval["result"] = result
+            write_json(path_of(approval_id), approval)
     return _close(approval_id, STATUS_OF[decision], by)
+
+
+def outcome(approval_id: str):
+    """What a decided review gives back: the edited value, or the value as it was."""
+    a = get(approval_id) or {}
+    return a["result"] if "result" in a else a.get("original")
+
+
+def public(approval: dict) -> dict:
+    """An approval as the dashboard sees it (without the original value it is checked against)."""
+    return {k: v for k, v in approval.items() if k not in ("original", "result")}
 
 
 def wait(approval_id: str, poll_s: float = 1.0, sleep=time.sleep, clock=now) -> str:

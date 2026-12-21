@@ -16,6 +16,8 @@ const TRASH_KIND: Record<string, string> = {
   recording: "Recording",
   agent: "Agent",
   connector: "Connector",
+  list: "List",
+  note: "Note",
 };
 
 /** Tools and signing in to sites have pages of their own now. */

@@ -5,6 +5,7 @@ import { Alert, Box, Button, Card, CardActions, CardContent, Chip, Stack, Typogr
 import { useState } from "react";
 import { api, type Approval } from "../api";
 import { usePendingContext } from "../Shell";
+import ReviewEditor, { draftOf, editedOf, type Draft } from "./waiting/ReviewEditor";
 
 type Decision = "approve" | "skip" | "stop";
 
@@ -17,12 +18,13 @@ export function Question({ a, onDone }: { a: Approval; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const values = Object.entries(a.values ?? {});
+  const [draft, setDraft] = useState<Draft | null>(() => (a.review ? draftOf(a.review) : null));
 
   async function decide(decision: Decision) {
     setBusy(true);
     setError("");
     try {
-      await api.answer(a.id, decision);
+      await api.answer(a.id, decision, decision === "approve" && draft ? editedOf(draft) : undefined);
       onDone();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -38,7 +40,7 @@ export function Question({ a, onDone }: { a: Approval; onDone: () => void }) {
           <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
             {a.skill}
           </Typography>
-          <Chip size="small" label={`step ${a.step} of ${a.total}`} />
+          <Chip size="small" label={a.total ? `step ${a.step} of ${a.total}` : `line ${a.step}`} />
           {a.source && <Chip size="small" variant="outlined" label={a.source} />}
         </Stack>
         <Typography sx={{ mb: 1 }}>{a.description}</Typography>
@@ -47,7 +49,8 @@ export function Question({ a, onDone }: { a: Approval; onDone: () => void }) {
             Why it asks: {a.reason}
           </Typography>
         )}
-        {values.length > 0 && (
+        {a.review && draft && <ReviewEditor review={a.review} draft={draft} onChange={setDraft} disabled={busy} />}
+        {!a.review && values.length > 0 && (
           <Box
             component="dl"
             sx={{ m: 0, display: "grid", gridTemplateColumns: "max-content minmax(0, 1fr)", columnGap: 2, rowGap: 0.5 }}
@@ -73,12 +76,12 @@ export function Question({ a, onDone }: { a: Approval; onDone: () => void }) {
           </Alert>
         )}
       </CardContent>
-      <CardActions sx={{ px: 2, pb: 2 }}>
+      <CardActions sx={{ px: 2, pb: 2, flexWrap: "wrap", gap: 1 }}>
         <Button variant="contained" startIcon={<DoneOutlined />} disabled={busy} onClick={() => decide("approve")}>
-          Yes, do it
+          {a.review ? "Looks good, go on" : "Yes, do it"}
         </Button>
         <Button startIcon={<SkipNextOutlined />} disabled={busy} onClick={() => decide("skip")}>
-          Skip this step
+          {a.review ? "Use none of it" : "Skip this step"}
         </Button>
         <Button color="error" startIcon={<StopCircleOutlined />} disabled={busy} onClick={() => decide("stop")}>
           Stop the run
@@ -92,7 +95,7 @@ export function Question({ a, onDone }: { a: Approval; onDone: () => void }) {
 export default function Waiting() {
   const { items, error, refresh } = usePendingContext();
   return (
-    <Stack spacing={2} sx={{ maxWidth: 760 }}>
+    <Stack spacing={2} sx={{ maxWidth: 980 }}>
       <Typography variant="h5">Needs you</Typography>
       {error && <Alert severity="error">Can't reach Walaa: {error}</Alert>}
       {!error && items.length === 0 && (

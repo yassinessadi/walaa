@@ -20,7 +20,7 @@ import time
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -702,11 +702,12 @@ def runs_summary(limit: int = 500, skill: str | None = None) -> list:
 def list_approvals(status: str | None = "pending"):
     from walaa.core import approvals
 
-    return approvals.list_all(None if status == "all" else status)
+    return [approvals.public(a) for a in approvals.list_all(None if status == "all" else status)]
 
 
 class Decision(BaseModel):
     decision: str
+    edited: Any = None  # for a review: what you left (rows, items, values or text)
 
 
 @app.post("/approvals/{approval_id}")
@@ -714,7 +715,7 @@ def decide_approval(approval_id: str, body: Decision):
     from walaa.core import approvals
 
     try:
-        return approvals.decide(approval_id, body.decision, by="dashboard")
+        return approvals.public(approvals.decide(approval_id, body.decision, by="dashboard", edited=body.edited))
     except KeyError:
         raise HTTPException(404, "No such approval")
     except approvals.NotPending as err:
@@ -1638,6 +1639,123 @@ def delete_search_key():
 
     vault.delete(settings.BRAVE_KEY)
     return ai_settings()
+
+
+# --------------------------------------------------------------- lists and notes
+
+
+class NewList(BaseModel):
+    title: str = Field(min_length=1, max_length=80)
+    about: str = Field("", max_length=300)
+    statuses: list[Annotated[str, Field(max_length=30)]] = Field([], max_length=8)
+
+
+class ListItems(BaseModel):
+    items: Any
+    status: str = Field("", max_length=30)
+
+
+class ItemChange(BaseModel):
+    values: dict
+
+
+class NoteWrite(BaseModel):
+    text: str = Field(max_length=1_000_000)
+    mode: str = Field("replace", pattern="^(add|replace)$")
+
+
+def lists_call(fn, *args):
+    from walaa.core import lists
+
+    try:
+        return fn(*args)
+    except lists.ListError as err:
+        raise HTTPException(400, str(err)) from None
+
+
+@app.get("/lists")
+def all_lists():
+    from walaa.core import lists
+
+    return {"lists": lists.all_lists(), "notes": lists.all_notes()}
+
+
+@app.post("/lists")
+def make_list(body: NewList):
+    """A new list; its name comes from the title (my-anime for “My anime”)."""
+    from walaa.core import lists
+
+    name = lists.slug(body.title)
+    if lists.load(name):
+        raise HTTPException(409, f"There's already a list called {name}")
+    return lists_call(lists.make, name, body.title, body.about, body.statuses or None)
+
+
+@app.get("/lists/{name}")
+def get_list(name: str):
+    from walaa.core import lists
+
+    data = lists_call(lists.load, name)
+    if data is None:
+        raise HTTPException(404, f"No list called {name}")
+    return data
+
+
+@app.delete("/lists/{name}")
+def delete_list(name: str):
+    from walaa.core import lists
+
+    if not lists_call(lists.delete, name):
+        raise HTTPException(404, f"No list called {name}")
+    return {"deleted": name}
+
+
+@app.post("/lists/{name}/items")
+def add_list_items(name: str, body: ListItems):
+    from walaa.core import lists
+
+    return lists_call(lists.add, name, body.items, body.status)
+
+
+@app.patch("/lists/{name}/items/{item}")
+def change_list_item(name: str, item: str, body: ItemChange):
+    from walaa.core import lists
+
+    return lists_call(lists.change, name, item, body.values)
+
+
+@app.delete("/lists/{name}/items/{item}")
+def remove_list_item(name: str, item: str):
+    from walaa.core import lists
+
+    if not lists_call(lists.remove, name, item):
+        raise HTTPException(404, f"No list called {name}")
+    return {"removed": item}
+
+
+@app.get("/notes/{name}")
+def get_note(name: str):
+    from walaa.core import lists
+
+    if lists.NAME_RE.match(name or "") and not lists.note_path(name).is_file():
+        raise HTTPException(404, f"There's no note called {name}")
+    return {"name": name, "text": lists_call(lists.read_note, name)}
+
+
+@app.put("/notes/{name}")
+def put_note(name: str, body: NoteWrite):
+    from walaa.core import lists
+
+    return lists_call(lists.write_note, name, body.text, body.mode)
+
+
+@app.delete("/notes/{name}")
+def delete_note(name: str):
+    from walaa.core import lists
+
+    if not lists_call(lists.delete_note, name):
+        raise HTTPException(404, f"No note called {name}")
+    return {"deleted": name}
 
 
 # --------------------------------------------------------------- saved agents

@@ -39,12 +39,12 @@ Chrome extension  ──►  Python server  ──►  data/recordings/*.json
 ```
 walaa/
   __main__.py      the commands (python -m walaa …)
-  core/            data on disk: store, vault (secrets), settings, approvals, history
+  core/            data on disk: store, vault (secrets), settings, approvals, review (you check, then it goes on), lists (lists and notes), history
   skills/          skills: build (recording → skill), runner (Playwright), schedules, insights
   blocs/           lang-bloc: lang (the language), expr (expressions), graph (a bloc as nodes, for the editor)
   ai/              AI: core (asking a model), providers (Claude, ChatGPT, Gemini, local), assistant (Ask Walaa), agents (saved agents)
   find/            Find for me: finder, websearch (SearXNG, Brave), pages (Read this page)
-  tools/           one file per tool: registry, youtube, web, sheets, titles, opener
+  tools/           one file per tool: registry, youtube, web, sheets, titles, opener, keep (lists and notes)
   web/             server.py (FastAPI), app/ (the built app)
   channels/        telegram, mcp_server (Claude Desktop), claude_desktop (its setup)
 frontend/          the app: React, MUI, React Router, React Flow (the editor), Vite, TypeScript
@@ -95,14 +95,14 @@ In VS Code, pick the `.venv` interpreter (Ctrl+Shift+P → *Python: Select Inter
 
 Start the server (`python -m walaa server`) and open **http://localhost:4317** in your browser.
 
-Every page is in the app (React + MUI); http://localhost:4317 opens it (`/app`). The side menu has four groups: **Home** (with **Ask Walaa**) and **Needs you** (approve, skip or stop the steps waiting for you; the red count in the top bar); **Build**: **Skills** (each skill's page: test run, ask-me-first switches, skip or bring back a step, schedules, change it in words, the time it saves you, start a bloc with it), **Teach a task**, the **Blocs editor**, **Agents** (your saved agents, their model and tools; **Use in a bloc** starts a bloc with one) and **Tools** (below); **Run**: **Automations** (every skill schedule and every bloc with a time, by next run, with Stop), **Find for me** and **History** (skill runs and bloc runs, with filters, pictures, "Go on from step N" and clearing); **Connect**: **Connected sites** (each site you allowed, its skills, schedules, recordings and success rate, **Teach a task here**, and **Sign in to a site**) and **Settings** (AI, Telegram, Claude Desktop, trash, appearance, privacy). The top bar shows whether the AI is ready. While the extension records, the app turns dark with a timer and the steps it saw, so you always know it is watching. Light / dark / system colors: the button at the top right, or Settings → Appearance. The old dashboard is gone: `/classic` now opens the app. If the app isn't built, the server says how to build it (`cd frontend && npm install && npm run build`).
+Every page is in the app (React + MUI); http://localhost:4317 opens it (`/app`). The side menu has four groups: **Home** (with **Ask Walaa**), **Needs you** (approve, skip or stop the steps waiting for you, and check what a bloc found before it goes on; the red count in the top bar) and **Lists & notes**; **Build**: **Skills** (each skill's page: test run, ask-me-first switches, skip or bring back a step, schedules, change it in words, the time it saves you, start a bloc with it), **Teach a task**, the **Blocs editor**, **Agents** (your saved agents, their model and tools; **Use in a bloc** starts a bloc with one) and **Tools** (below); **Run**: **Automations** (every skill schedule and every bloc with a time, by next run, with Stop), **Find for me** and **History** (skill runs and bloc runs, with filters, pictures, "Go on from step N" and clearing); **Connect**: **Connected sites** (each site you allowed, its skills, schedules, recordings and success rate, **Teach a task here**, and **Sign in to a site**) and **Settings** (AI, Telegram, Claude Desktop, trash, appearance, privacy). The top bar shows whether the AI is ready. While the extension records, the app turns dark with a timer and the steps it saw, so you always know it is watching. Light / dark / system colors: the button at the top right, or Settings → Appearance. The old dashboard is gone: `/classic` now opens the app. If the app isn't built, the server says how to build it (`cd frontend && npm install && npm run build`).
 
-- **Home**: what Walaa did for you this week ("I saved you 2 h 10 min", once you tell it how long each task takes you by hand), runs, skills that are on, and mistakes. Below that: anything that needs your OK, your skills with their last and next run, today's log, and **"I noticed something"** cards.
+- **Home**: a greeting, quick buttons (Teach a task, Find for me, New bloc, Agents, Lists & notes), what Walaa did for you this week ("I saved you 2 h 10 min", once you tell it how long each task takes you by hand), runs, skills that are on, and mistakes. Below that: anything that needs your OK (a review opens right there), **Working now** (the skill and the blocs running, with Stop), your skills with their last and next run, today's log, **Your lists**, and **"I noticed something"** cards. What you typed in Ask Walaa and its proposal stay after a reload (kept in this browser for a day).
 - **Ask Walaa** (top of Home): say what you want in your own words, in any language ("add an order for Sara, 450 DH", "ابحث لي عن ايفون 13 مستعمل", "every morning check PS5 prices and tell me the cheapest"). Walaa proposes **one** action in a sentence: run a skill (with its values filled in, which you can change), run a bloc, put a skill on a schedule, write a bloc for a bigger job (several steps, conditions, repeating, combining skills), search with Find for me, open a site in your browser ("open youtube lofi"), or teach a new task. **Nothing happens until you press the button**, and a skill still stops at every risky step. Walaa only offers skills, blocs and values that exist: a name the AI made up becomes "I don't have that yet" with **Write a bloc for it** / **Show it once**. Sent to the AI: your words and the names, tasks and value names of your skills and blocs (with a local model, nothing leaves the computer). Tested with `qwen2.5:1.5b`: 8–20 s an answer, and it picked the right action for most requests.
 - **Teach a new task**: describe the task in your own words. With a key in `.env`, Claude works out the task name, the sites to watch, when it happens and how long it takes; without a key you fill these in yourself. Press **Show me once** and the extension pre-fills its popup with the same task and sites. Then pick your recordings and press **Make skill**.
 - **While you record**, the dashboard turns dark: the only sites being watched, a timer, and each step as Walaa learns it. Password, card and code fields show as "private, not saved".
 - **Review a skill**: the steps (values that change are violet tags; steps that ask you first are amber), **Edit in words** (with a key), a schedule (weekdays / every day / Mondays at a time), **Ask me before…** switches, and the minutes the task takes you by hand. Sending, paying, deleting and publishing steps, and secret fields, are locked: they always ask.
-- **Skills**: press **Select** to delete several at once; a "maybe a copy" chip marks skills that look the same. Each skill shows its success rate; its page has the track record (see runs, clear history), **Change it in words**, and **Make it part of a bigger task**, which opens a bloc that runs the skill, so one skill can become a step in a long task with conditions, loops, questions to you and other skills.
+- **Skills**: three ways to make something new sit at the top: **Record it once** (Teach a task), **Build it from steps** (the Blocs editor) and **You check, then it acts** (opens the *Find, check, keep* example). Press **Select** to delete several at once; a "maybe a copy" chip marks skills that look the same. Each skill shows its success rate; its page has the track record (see runs, clear history), **Change it in words**, and **Make it part of a bigger task**, which opens a bloc that runs the skill, so one skill can become a step in a long task with conditions, loops, questions to you and other skills.
 - **History**: skill runs and bloc runs, filtered by skill and by result (worked / didn't work / stopped / waiting). Delete one run with ×, or **Clear history** for one skill, one result, or runs older than N days. Results are in plain words ("The page didn't have what the skill looks for").
 - **Needs you** and **Connected sites** (which sites each skill uses; everything else stays hidden).
 - **Light or dark**: the moon button at the bottom of the menu, or Settings → Appearance (Auto follows Windows). Kept in this browser only.
@@ -207,6 +207,27 @@ The editor colors the words of a bloc, numbers the lines, saves with Ctrl+S and 
 
 Safety stays the same: a skill run from a bloc still stops at every risky step, `ask me` waits for you (Approve/Skip/Stop, also in Telegram), and limits keep a bloc from running away (2000 steps, 200 loop rounds, 5 blocs deep, waits of at most 1 hour). Text from the web is passed to the AI as data, not as orders.
 
+#### You in the loop: `review`, lists and notes
+
+`review "Best anime of {year}: keep what you want" with top -> picked` stops the bloc and shows you the value in **Needs you** (and on Home), laid out by what it is:
+
+| What it is | What you can do |
+|---|---|
+| a table (rows, like `titles.top` or a sheet) | untick rows, change any cell, add a row |
+| a list of words or lines | untick, change, add |
+| form values (a dict) | change each value before a skill fills the form |
+| text (a note, a message) | change it |
+
+**Looks good, go on** gives the bloc what you left; **Use none of it** gives it an empty value; **Stop the run** ends it. What comes back is checked against what was shown (same columns, plain values, at most 300 rows), and a cell you didn't change keeps its type (a score stays a number). From Telegram, approving keeps the value as it was.
+
+What you approve can be kept: **Lists & notes** (in the menu) holds your lists (`data/lists/<name>.json`: items with a status such as to watch / watching / watched, never the same title twice) and notes (`data/notes/<name>.md`). Change a status, add or remove an item, write a note; deleting goes to the trash. Blocs and agents use them as tools: `lists.add` (list, items, status, statuses for a new list), `lists.read` (list, status), `lists.mark` (list, item, status), `notes.write` (note, text, mode add or replace) and `notes.read`. The HTTP API: `GET/POST /lists`, `GET/DELETE /lists/{name}`, `POST /lists/{name}/items`, `PATCH/DELETE /lists/{name}/items/{id}`, `GET/PUT/DELETE /notes/{name}`, and `POST /approvals/{id}` with `{"decision": "approve", "edited": …}`.
+
+Three examples on the Blocs page put it together:
+
+- **Find, check, keep**: the best-rated anime of a year → you check the list → what you kept goes to *My anime*.
+- **Watch next**: the next "to watch" show → asks you → opens it on your site (or runs the skill you taught that plays an episode) → marks it *watching*.
+- **Form for each row**: reads a sheet → you check and fix the rows → a skill you taught fills the form for each one (its send step still asks you).
+
 Also from the terminal: `python -m walaa bloc list`, `python -m walaa bloc check <name>`, `python -m walaa bloc run <name> -v item=PS5`; from Telegram (`/blocs`, `/bloc`); and from Claude Desktop (it can read the reference, write, save and run blocs; it still can't approve).
 
 #### The visual editor: blocs as steps you drag and join
@@ -280,6 +301,7 @@ In the editor, saved agents are in the list on the left (click to add `ask agent
 | **Best value** | A function, a list and a loop: the 3 cheapest offers under your budget, with what you save. |
 | **Small agent** | Compares offers on its own and explains its choice. |
 | **Make an app** | Makes a small page (calculator, checklist) you open in the browser. |
+| **Find, check, keep** / **Watch next** / **Form for each row** | You in the loop: Walaa finds or reads, you check and fix it, then it keeps, opens or fills (see *You in the loop* above). |
 
 With a local model (`qwen2.5:1.5b` on a laptop CPU) a find takes about 30–70 seconds and an agent several minutes; Claude, ChatGPT or Gemini are much faster and better at agents.
 
@@ -314,6 +336,7 @@ Walaa has a list of tools that blocs, the small agent, Telegram and Claude Deskt
 | `web` | `search` (query), `read` (url: a public page) | a search engine in Settings → AI |
 | `browser` | `open` (site: “youtube lofi”, “maps café Rabat”, https://…) | nothing |
 | `sheet` | `add_row` (sheet, and every other value becomes a column), `save` (sheet, rows: replaces the whole table), `read`, `list` | nothing: `data/sheets/<name>.csv`, opens in Excel with Arabic |
+| `lists` / `notes` | `lists.add`, `lists.read`, `lists.mark`; `notes.write`, `notes.read` (see *You in the loop*) | nothing: `data/lists`, `data/notes` |
 | `titles` | `top` (kind, year, count, deep, sheet): the best anime, K-dramas, C-dramas, J-dramas, series or movies of a year | anime: nothing. The others: your free TMDB API key, in **Tools → Top titles** |
 
 In a bloc: `use tool youtube.search with query = topic, count = 10 -> videos`. The values are expressions (`query = topic` is the variable, `title = v.title` its part), a misspelt tool or action is caught when you save, and `try` / `if it fails` work around them. An agent can use them too: `can use tool youtube.search, tell me`. On the Blocs page, **New on YouTube** runs every morning and marks new videos 🆕; **Save to a sheet** keeps them as rows. Ask Telegram `/youtube top 10 anime 2026` (or just “find me the top 10 anime of 2026 on YouTube” and tap **Search**) for the list, with **Every morning, tell me what's new**, which writes that bloc for you.
@@ -517,7 +540,7 @@ The image is `walaa:0.2.0` (Python 3.11 and Playwright's Chromium, about 1.5 GB)
 python -m pytest
 ```
 
-578 tests, about 40 seconds. In `frontend/`, `npm run typecheck` checks the app's TypeScript and `npm run test` runs its Vitest tests. They never touch your own `data/` folder (skills, blocs, searches, memory and trash go to a temporary folder).
+589 tests, about a minute. In `frontend/`, `npm run typecheck` checks the app's TypeScript and `npm run test` runs its Vitest tests. They never touch your own `data/` folder (skills, blocs, searches, memory and trash go to a temporary folder).
 
 ## Code style
 

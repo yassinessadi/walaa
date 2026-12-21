@@ -76,6 +76,7 @@ DEFAULT_TARGET = {
     "find": "found",
     "ask ai": "answer",
     "ask me": "answer",
+    "review": "reviewed",
     "run skill": "status",
     "use bloc": "result",
     "use tool": "result",
@@ -298,6 +299,7 @@ PATTERNS = [
     ("set", r"set\s+(" + VAR + r")\s*=\s*(.+)"),
     ("tell me", r"tell\s+me\s+(.+)"),
     ("ask me", r"ask\s+me\s+(.+?)" + ARROW),
+    ("review", r"review\s+(\"[^\"]*\"|'[^']*')\s+with\s+(.+?)" + ARROW),
     ("ask ai", r"ask\s+ai\s+(.+?)" + ARROW),
     ("find", r"find\s+(.+?)" + ARROW),
     ("run skill", r"run\s+skill\s+([\w-]+)(?:\s+with\s+(.+?))?" + ARROW),
@@ -466,6 +468,8 @@ def build(kind, n, g):
         s["value"], s["into"] = value(g[0], n), g[1] or DEFAULT_TARGET[kind]
     elif kind == "open":
         s["value"] = expression(g[0], n)
+    elif kind == "review":
+        s["value"], s["data"], s["into"] = value(g[0], n), expression(g[1], n), g[2] or DEFAULT_TARGET[kind]
     elif kind in ("ask me", "ask ai", "find", "make page", "make extension", "make bloc"):
         s["value"], s["into"] = value(g[0], n), g[1] or DEFAULT_TARGET[kind]
     elif kind == "run skill":
@@ -906,6 +910,27 @@ class Tools:
         self.run.say(f"⏸ Waiting for your answer: {question}")
         return approvals.wait(a["id"], poll_s=1.0)
 
+    def review(self, title, value):
+        """Show a value to the person, who may change it; (answer, the value to go on with)."""
+        from walaa.core import approvals
+        from walaa.core import review as reviews
+
+        shown = reviews.prepare(title, value)
+        a = approvals.create(
+            f"bloc: {self.run.title}",
+            self.run.current_line,
+            0,
+            f"Review: {reviews.summary(shown)}",
+            reason="Check it, change what's wrong, then approve",
+            source=self.run.source,
+            timeout_s=24 * 3600,
+            run=self.run.run_id,
+            review=(title, value),
+        )
+        self.run.say(f"⏸ Waiting for your review: {reviews.summary(shown)}")
+        answer = approvals.wait(a["id"], poll_s=1.0)
+        return answer, approvals.outcome(a["id"]) if answer == "approve" else None
+
     def ask_ai(self, prompt):
         from walaa.ai.core import ask_json
 
@@ -1260,6 +1285,23 @@ class Run:
                     )
                 self.vars[s["into"]] = answer == "approve"
                 self.say(f"  → {'yes' if answer == 'approve' else 'no'}")
+            elif k == "review":
+                from walaa.core import review as reviews
+
+                data = self.eval(s["data"])
+                answer, result = self.tools.review(self.text(s["value"]), data)
+                if answer in ("stop", "expired"):
+                    raise Stop(
+                        "You stopped it." if answer == "stop" else "Nobody answered in time.",
+                        "stopped" if answer == "stop" else "waiting",
+                    )
+                self.vars[s["into"]] = result if answer == "approve" else reviews.empty(data)
+                if answer != "approve":
+                    self.say("  → skipped")
+                elif isinstance(result, list):
+                    self.say(f"  → you kept {len(result)} of {len(data) if isinstance(data, list) else 1}")
+                else:
+                    self.say("  → approved")
             elif k == "ask ai":
                 self.say("✦ Asking the AI…")
                 self.vars[s["into"]] = self.tools.ask_ai(self.text(s["value"]))
@@ -2084,6 +2126,8 @@ set total = (price + 50) * 1.2       expressions: + - * / % ( ), and + joins tex
 set names = ["Ali", "Sara"]          a list; names[1] is the first, names[-1] the last
 tell me "Found {len(offers)} offers, cheapest {offers.cheapest.price}"   message you (dashboard, and Telegram if connected)
 ask me "Order it?" -> ok             wait for your yes/no (Approve = yes, Skip = no, Stop = stop the bloc)
+review "Best anime of 2026" with top -> picked   show a list, table, form values or text to you: you untick
+                                     rows and change values, then approve; picked is what you left (Skip: empty)
 ask ai "Summarize: {offers}" -> summary   ask the AI connected in Settings
 find "used {item} in Rabat" -> offers     search the web; offers.count, offers.first, offers[2].title,
                                      offers.cheapest (the cheapest with a price), offers.priced

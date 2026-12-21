@@ -223,6 +223,45 @@ export interface Approval {
   createdAt: string;
   expiresAt: string;
   run?: string;
+  /** A review: the value laid out for you to change before approving. */
+  review?: Review;
+}
+
+export type Cell = string | number | boolean | null;
+export type ReviewRow = Record<string, Cell> & { _row?: number };
+
+/** What a bloc's `review` shows you (walaa/core/review.py). */
+export type Review =
+  | { title: string; kind: "table"; columns: string[]; data: ReviewRow[]; more?: number }
+  | { title: string; kind: "list"; data: Cell[]; more?: number }
+  | { title: string; kind: "fields"; data: Record<string, Cell> }
+  | { title: string; kind: "text"; data: string };
+
+export interface ListInfo {
+  name: string;
+  title: string;
+  about: string;
+  count: number;
+  statuses: string[];
+  changedAt?: string;
+}
+
+export interface ListItem {
+  id: string;
+  status: string;
+  added: string;
+  [key: string]: Cell;
+}
+
+export interface MyList extends Omit<ListInfo, "count"> {
+  items: ListItem[];
+}
+
+export interface NoteInfo {
+  name: string;
+  chars: number;
+  start: string;
+  changedAt: string;
 }
 
 /** How a skill's runs went (GET /skills/{name}/stats, and "record" in the skills list). */
@@ -591,8 +630,21 @@ export const api = {
     call<NoteHit[]>("POST", `/agents/${encodeURIComponent(name)}/notes/search`, { question }),
   tryAgent: (name: string, task: string) =>
     call<{ started: boolean; id: string }>("POST", `/agents/${encodeURIComponent(name)}/run`, { task }),
-  answer: (approval: string, decision: "approve" | "skip" | "stop") =>
-    call<unknown>("POST", `/approvals/${encodeURIComponent(approval)}`, { decision }),
+  answer: (approval: string, decision: "approve" | "skip" | "stop", edited?: unknown) =>
+    call<unknown>("POST", `/approvals/${encodeURIComponent(approval)}`, { decision, edited }),
+  lists: () => call<{ lists: ListInfo[]; notes: NoteInfo[] }>("GET", "/lists"),
+  list: (name: string) => call<MyList>("GET", `/lists/${encodeURIComponent(name)}`),
+  makeList: (title: string, statuses: string[]) => call<MyList>("POST", "/lists", { title, statuses }),
+  deleteList: (name: string) => call<unknown>("DELETE", `/lists/${encodeURIComponent(name)}`),
+  addItems: (name: string, items: unknown) =>
+    call<{ added: number; skipped: number }>("POST", `/lists/${encodeURIComponent(name)}/items`, { items }),
+  changeItem: (name: string, item: string, values: Record<string, Cell>) =>
+    call<ListItem>("PATCH", `/lists/${encodeURIComponent(name)}/items/${encodeURIComponent(item)}`, { values }),
+  removeItem: (name: string, item: string) =>
+    call<unknown>("DELETE", `/lists/${encodeURIComponent(name)}/items/${encodeURIComponent(item)}`),
+  note: (name: string) => call<{ name: string; text: string }>("GET", `/notes/${encodeURIComponent(name)}`),
+  saveNote: (name: string, text: string) => call<unknown>("PUT", `/notes/${encodeURIComponent(name)}`, { text, mode: "replace" }),
+  deleteNote: (name: string) => call<unknown>("DELETE", `/notes/${encodeURIComponent(name)}`),
   approvals: (status: "pending" | "all" = "pending") => call<Approval[]>("GET", `/approvals?status=${status}`),
   skillList: () => call<SkillSummary[]>("GET", "/skills"),
   skill: (name: string) => call<Skill>("GET", `/skills/${encodeURIComponent(name)}`),
@@ -606,6 +658,7 @@ export const api = {
   deleteSkill: (name: string) => call<unknown>("DELETE", `/skills/${encodeURIComponent(name)}`),
   runSkill: (skill: string, values: Record<string, string>, show: boolean, askEach: boolean) =>
     call<{ started: boolean; id: string }>("POST", "/runs", { skill, values, show, ask_each: askEach }),
+  activeBlocs: () => call<(BlocRun & { title?: string })[]>("GET", "/blocs/active"),
   activeRun: () => call<{ skill: string; source: string; lines: string[]; startedAt: string } | null>("GET", "/runs/active"),
   clearRuns: (skill: string | null, filter: { status?: "failed"; olderThanDays?: number }) =>
     call<{ removed: number }>("POST", "/runs/clear", { skill, ...filter }),

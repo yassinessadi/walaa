@@ -24,6 +24,7 @@ import PlaylistAddOutlined from "@mui/icons-material/PlaylistAddOutlined";
 import RepeatOutlined from "@mui/icons-material/RepeatOutlined";
 import ReplayOutlined from "@mui/icons-material/ReplayOutlined";
 import ReportProblemOutlined from "@mui/icons-material/ReportProblemOutlined";
+import RateReviewOutlined from "@mui/icons-material/RateReviewOutlined";
 import RestoreOutlined from "@mui/icons-material/RestoreOutlined";
 import SaveOutlined from "@mui/icons-material/SaveOutlined";
 import ScheduleOutlined from "@mui/icons-material/ScheduleOutlined";
@@ -42,6 +43,7 @@ const ICONS: Record<string, ComponentType<SvgIconProps>> = {
   start: BoltOutlined,
   "tell me": ChatBubbleOutlineOutlined,
   "ask me": HelpOutlineOutlined,
+  review: RateReviewOutlined,
   "ask ai": AutoAwesomeOutlined,
   agent: SmartToyOutlined,
   "ask agent": SupportAgentOutlined,

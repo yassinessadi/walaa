@@ -7,6 +7,7 @@ import HomeOutlined from "@mui/icons-material/HomeOutlined";
 import LightModeOutlined from "@mui/icons-material/LightModeOutlined";
 import MenuOutlined from "@mui/icons-material/MenuOutlined";
 import AutoModeOutlined from "@mui/icons-material/AutoModeOutlined";
+import ChecklistOutlined from "@mui/icons-material/ChecklistOutlined";
 import ExtensionOutlined from "@mui/icons-material/ExtensionOutlined";
 import SmartToyOutlined from "@mui/icons-material/SmartToyOutlined";
 import PendingActionsOutlined from "@mui/icons-material/PendingActionsOutlined";
@@ -62,6 +63,7 @@ const GROUPS: [string, Item[]][] = [
     [
       { to: "/", label: "Home", icon: <HomeOutlined /> },
       { to: "/waiting", label: "Needs you", icon: <PendingActionsOutlined /> },
+      { to: "/lists", label: "Lists & notes", icon: <ChecklistOutlined /> },
     ],
   ],
   [
@@ -176,7 +178,8 @@ export default function Shell() {
   const { pathname } = useLocation();
   const full = pathname === "/editor"; // the editor uses the whole area, edge to edge
 
-  const page = PAGES.filter((p) => (p.to === "/" ? pathname === "/" : pathname.startsWith(p.to))).pop();
+  const here = pathname.startsWith("/notes/") ? "/lists" : pathname; // a note shows in Lists & notes
+  const page = PAGES.filter((p) => (p.to === "/" ? here === "/" : here.startsWith(p.to))).pop();
   const nav = (
     <Box sx={{ width: WIDTH, display: "flex", flexDirection: "column", height: "100%" }}>
       <Toolbar variant="dense" />
@@ -204,6 +207,7 @@ export default function Shell() {
                 component={NavLink}
                 to={p.to}
                 end={p.to === "/"}
+                className={page?.to === p.to ? "active" : undefined}
                 onClick={() => setOpen(false)}
                 sx={{
                   mx: 1.25,

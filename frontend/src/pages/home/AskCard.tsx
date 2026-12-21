@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router";
 import { api, type Health, type Proposal, type SkillSummary } from "../../api";
 import { messageOf, useNotify } from "../../notify";
+import { useStored } from "../../useStored";
 import { friendlyError } from "../../words";
 
 const VERB: Record<string, string> = {
@@ -30,11 +31,12 @@ export default function AskCard({
 }) {
   const say = useNotify();
   const navigate = useNavigate();
-  const [text, setText] = useState("");
+  // kept across a reload: what you typed, Walaa's proposal and its values
+  const [text, setText] = useStored("ask.text", "");
   const [busy, setBusy] = useState(false);
-  const [proposal, setProposal] = useState<Proposal | null>(null);
-  const [asked, setAsked] = useState("");
-  const [values, setValues] = useState<Record<string, string>>({});
+  const [proposal, setProposal] = useStored<Proposal | null>("ask.proposal", null);
+  const [asked, setAsked] = useStored("ask.asked", "");
+  const [values, setValues] = useStored<Record<string, string>>("ask.values", {});
   const [show, setShow] = useState(true);
   const local = health?.provider === "local";
 

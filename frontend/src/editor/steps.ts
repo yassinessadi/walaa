@@ -24,6 +24,13 @@ export const STEPS: StepKind[] = [
     hint: "Wait for your answer. Use it before anything that sends, pays or deletes.",
   },
   {
+    kind: "review",
+    label: "Let me check",
+    group: "talk",
+    template: 'review "Check these" with found -> checked',
+    hint: "Shows you a list, table, form values or text to fix and approve before Walaa goes on.",
+  },
+  {
     kind: "ask ai",
     label: "Ask the AI",
     group: "ai",

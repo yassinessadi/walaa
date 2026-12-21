@@ -397,7 +397,10 @@ export default function Editor() {
     const taken = new Set(edges.map((e) => `${e.source}|${e.sourceHandle || "next"}`));
     return nodes.map((n) => {
       const f = n.data.fields as ToolFields | undefined;
-      const r = n.data.kind === "ask me" || (n.data.kind === "use tool" && !!f && risky.has(`${f.tool}.${f.action}`));
+      const r =
+        n.data.kind === "ask me" ||
+        n.data.kind === "review" ||
+        (n.data.kind === "use tool" && !!f && risky.has(`${f.tool}.${f.action}`));
       const mark: StepData["run"] = n.id === marks.now ? "now" : marks.done.has(n.id) ? "done" : undefined;
       const free = handlesOf(n.data.kind).filter((h) => !taken.has(`${n.id}|${h}`));
       const same = r === !!n.data.risky && mark === n.data.run && free.join() === (n.data.free ?? []).join();

@@ -1,4 +1,7 @@
+import AccountTreeOutlined from "@mui/icons-material/AccountTreeOutlined";
 import AddOutlined from "@mui/icons-material/AddOutlined";
+import FiberManualRecordOutlined from "@mui/icons-material/FiberManualRecordOutlined";
+import RateReviewOutlined from "@mui/icons-material/RateReviewOutlined";
 import {
   Alert,
   Box,
@@ -17,7 +20,62 @@ import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
 import { api, type Schedule, type SkillSummary } from "../api";
 import { messageOf, useNotify } from "../notify";
+import { EXAMPLES } from "../editor/examples";
 import { RUN_STATUS, plural } from "../words";
+
+const LOOP_EXAMPLE = EXAMPLES.find(([label]) => label === "Find, check, keep")?.[2] ?? "";
+
+/** The ways to make Walaa do something new, side by side. */
+function WaysToMake() {
+  const ways = [
+    {
+      icon: <FiberManualRecordOutlined color="error" />,
+      title: "Record it once",
+      text: "Do the task in Chrome while Walaa watches (forms, sites, clicks). It learns the steps and the values that change.",
+      to: "/teach",
+      state: undefined,
+      label: "Start recording",
+    },
+    {
+      icon: <AccountTreeOutlined color="primary" />,
+      title: "Build it from steps",
+      text: "Search, read, ask the AI, fill a sheet, run your skills: put steps together in the Blocs editor.",
+      to: "/editor",
+      state: undefined,
+      label: "Open the editor",
+    },
+    {
+      icon: <RateReviewOutlined color="secondary" />,
+      title: "You check, then it acts",
+      text: "Walaa finds or writes something, you fix and approve it in Needs you, then it saves or sends it.",
+      to: "/editor",
+      state: { draft: LOOP_EXAMPLE },
+      label: "Try the example",
+    },
+  ];
+  return (
+    <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "minmax(0, 1fr)", md: "repeat(3, minmax(0, 1fr))" } }}>
+      {ways.map((w) => (
+        <Paper key={w.title} variant="outlined" sx={{ p: 2, display: "flex", flexDirection: "column", gap: 1 }}>
+          <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+            {w.icon}
+            <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
+              {w.title}
+            </Typography>
+          </Stack>
+          <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }}>
+            {w.text}
+          </Typography>
+          <Box>
+            <Button size="small" component={Link} to={w.to} state={w.state}>
+              {w.label} →
+            </Button>
+          </Box>
+        </Paper>
+      ))}
+    </Box>
+  );
+}
 import DeleteSkillsDialog from "./skill/DeleteSkillsDialog";
 
 /** On (scheduled), Learning (shown once), or Off. */
@@ -138,6 +196,8 @@ export default function Skills() {
           </Button>
         </Stack>
       </Stack>
+
+      <WaysToMake />
 
       {error && <Alert severity="error">Can't load the skills: {error}</Alert>}
       {!skills && !error && <CircularProgress />}

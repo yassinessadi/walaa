@@ -4,7 +4,7 @@ import pytest
 
 from walaa.ai import agents
 from walaa.blocs import lang as bloc
-from walaa.core import settings, store, vault
+from walaa.core import approvals, lists, settings, store, vault
 from walaa.find import pages
 from walaa.skills import schedules
 from walaa.tools import connectors
@@ -86,6 +86,9 @@ def private_settings(tmp_path, monkeypatch):
     monkeypatch.setattr(pages, "PAGES", tmp_path / "pages")
     monkeypatch.setattr(bloc, "MEMORY", tmp_path / "blocs" / "memory")
     monkeypatch.setattr(store, "TRASH", tmp_path / "trash")
+    monkeypatch.setattr(approvals, "APPROVALS", tmp_path / "approvals")
+    monkeypatch.setattr(lists, "LISTS", tmp_path / "lists")
+    monkeypatch.setattr(lists, "NOTES", tmp_path / "notes")
     monkeypatch.setattr(schedules, "RUNS", tmp_path / "runs")
     for p in settings.PROVIDERS.values():
         if p["env"]:
