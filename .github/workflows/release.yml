@@ -1,6 +1,6 @@
-# A release: push a tag like v0.3.0 (the same as walaa/__init__.py __version__).
+# A release: push a tag like v0.3.1 (the same as walaa/__init__.py __version__).
 #
-#   git tag v0.3.0 && git push origin v0.3.0
+#   git tag v0.3.1 && git push origin v0.3.1
 #
 # 1. All checks run first; nothing is published if one fails.
 # 2. The Docker image is built for amd64 and arm64 and pushed to ghcr.io/<owner>/walaa with
@@ -67,6 +67,8 @@ jobs:
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
         with:
           platforms: arm64
+          # A fixed QEMU: the newest one (v10) crashes on Debian 13's apt triggers when emulating arm64.
+          image: tonistiigi/binfmt:qemu-v9.2.2
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -123,7 +125,7 @@ jobs:
         run: |
           mkdir -p out
           (cd extension && zip -qr ../out/walaa-extension.zip .)
-          cp docker-compose.prebuilt.yml docker-compose.server-prebuilt.yml .env.example out/
+          cp docker-compose.yml .env.example out/
 
       - name: Make the release
         env:
@@ -153,8 +155,9 @@ jobs:
 
           ## Use it
 
-          - **Your computer:** download \`docker-compose.prebuilt.yml\` and \`.env.example\` (save it as \`.env\`, put a long random \`SEARXNG_SECRET\` in it), then \`docker compose -f docker-compose.prebuilt.yml up -d\` and open http://localhost:4317.
-          - **A server (Dokploy, any https proxy):** \`docker-compose.server-prebuilt.yml\` with \`WALAA_PUBLIC_HOSTS\` and \`SEARXNG_SECRET\`; see "On a server" in the README.
+          - **Your computer:** download \`docker-compose.yml\` into a folder, run \`docker compose up -d\` there and open http://localhost:4317: Setup asks for the rest (AI key or local model, Telegram…).
+          - **A server (Dokploy, any https proxy):** the same \`docker-compose.yml\` with \`WALAA_PUBLIC_HOSTS=your.domain\` and \`WALAA_TRUST_PROXY=1\`; see "On a server" in the README.
+          - \`.env.example\` lists every optional setting, if you prefer a file to the app.
           - **The Chrome extension:** unzip \`walaa-extension.zip\`, open \`chrome://extensions\`, turn on Developer mode, **Load unpacked**.
 
           EOF
@@ -162,4 +165,4 @@ jobs:
           case "$TAG" in *-*) flags="--prerelease" ;; esac
           gh release create "$TAG" --repo "$REPO" --verify-tag --title "Walaa ${version}" \
             --notes-file notes.md --generate-notes $flags \
-            out/walaa-extension.zip out/docker-compose.prebuilt.yml out/docker-compose.server-prebuilt.yml out/.env.example
+            out/walaa-extension.zip out/docker-compose.yml out/.env.example

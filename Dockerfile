@@ -20,6 +20,7 @@ ENV PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
     WALAA_DATA=/data \
+    WALAA_ENV_FILE=/data/.env \
     WALAA_HOST=0.0.0.0 \
     WALAA_HEADLESS_ONLY=1
 
@@ -29,7 +30,8 @@ WORKDIR /app
 COPY requirements.txt .
 # Playwright's own Node needs libatomic1, which the slim image doesn't have; openssh-client is
 # for Servers (SSH), off until the owner turns it on.
-RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 openssh-client \
+RUN echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries \
+    && apt-get update && apt-get install -y --no-install-recommends libatomic1 openssh-client \
     && pip install -r requirements.txt \
     && python -m playwright install --with-deps chromium \
     && rm -rf /var/lib/apt/lists/*
