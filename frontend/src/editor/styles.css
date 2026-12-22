@@ -648,3 +648,10 @@
 .agent-check span {
   color: #8b5cf6;
 }
+
+/* the "Insert a value" button at the top of a step's panel */
+.value-picker {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 4px;
+}

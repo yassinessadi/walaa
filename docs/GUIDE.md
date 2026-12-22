@@ -276,9 +276,9 @@ Open http://localhost:4317/app/editor (**Blocs editor** in the menu). It looks a
 
 - **On the left**, **Steps**: every step, your saved agents and the tools' actions, each with its icon and what it does. Search them (press **Tab** to jump to the search), drag one onto the canvas, or click it to add it after the selected step. **Blocs**: your blocs (a green dot runs on a schedule, red needs a fix) and the examples to start from, and **New bloc**.
 - **On the canvas**, each step is a card with its icon, its color and its line. Its dots: the bottom one is the step after, **do** holds the steps inside an If, For each, Repeat, While or Try, **else** leads to an Else if / Else, and **if it fails** to what happens when a Try fails. A dot with nothing joined shows a **+**: press it, type a few letters, Enter, and the step is added and joined (the steps below move down to make room). Point at an arrow to put a step in between (**+**) or take the arrow away. A selected step has **Duplicate** (Ctrl+D) and **Delete** (Del) above it; Esc closes its panel.
-- **On the right**, the selected step's panel: a Tool step shows the tool's own values, an **Agent** step its goal and a checklist of what it may use, Start the name, inputs and when it runs by itself.
+- **On the right**, the selected step's panel: a Tool step shows the tool's own values, an **Agent** step its goal and a checklist of what it may use, Start the name, inputs and when it runs by itself. **Insert a value** lists the names set by the steps above (a Find result, a tool's result, an input, a loop's item…), their parts (`offers.cheapest`, `v.title`) and what each held in the bloc's last run; pick one and it goes where your cursor was: `{offers.cheapest.price}` inside "text", a bare `offers` elsewhere.
 - **At the top**: the bloc's name and file, *Not saved* / *Saved*, *Looks right* / *Something to fix* (click it to go to the step), **Tidy up**, **Fit to the screen**, **Agents**, the **⋮** menu (New bloc, Paste bloc text, Delete this bloc: it goes to the trash), **Save** (Ctrl+S) and **Run**.
-- **Below**, a panel you can make taller by dragging its top edge: **Output** (the run), **Text** (the bloc as text, with the wrong line marked; **Edit as text** changes it by hand, checked as you type, and **Use this text** turns it back into steps), **Write with AI** (a new bloc, or "Change this bloc" in your words; it only goes on the canvas until you Save), **How to write**, **Runs** (this bloc's runs: open, delete, clear) and **Made** (pages and files blocs made).
+- **Below**, a panel you can make taller by dragging its top edge: **Output** (the run), **Text** (the bloc as text, with the wrong line marked; **Edit as code** opens it in a code editor with colors and completion: at the start of a line it offers the statements, after `use tool` the tools and then their values, after `{` or in an expression the names set above that line, and after a dot their parts (with what they held in the last run). **Ctrl+Space** shows the list anywhere. The line with a mistake is underlined as you type; **Use this text** turns it back into steps), **Write with AI** (a new bloc, or "Change this bloc" in your words; it only goes on the canvas until you Save), **How to write**, **Runs** (this bloc's runs: open, delete, clear) and **Made** (pages and files blocs made).
 - **It is still a bloc.** The editor writes the same text you would type. Every bloc opens in it, and a bloc saved from it can be changed by hand. Comments are kept as notes on the step below them. Only where the steps sit is kept on the side, in `data/blocs/<name>.layout.json`; change the bloc by hand and the steps are placed again (**Tidy up** does that too).
 - **Agents working together:** an Agent can use another bloc (`use bloc …`) that has its own agent, so one agent can hand work to another. Agents still can't send, pay or delete without your yes: risky tool actions aren't offered to them, and **Ask me** steps are marked *asks you*.
 - **Run** saves the bloc (what runs is always the saved bloc), asks for its inputs if it has any, and runs it. The step running now pulses blue, the steps it went through get a green check, so you see which way an If went. **Output** shows what the bloc says; when it asks you (`ask me`), the question shows there with **Yes**, **No** and **Stop the bloc** (the same question is in Needs you and Telegram, and the first answer counts). **Stop** ends it after the current step. A bloc run elsewhere (schedule, Telegram) isn't followed here: see it in History.
@@ -290,7 +290,7 @@ cd frontend
 npm ci
 npm run build        (into frontend/dist/, served at /app)
 npm run dev          (while changing it: http://localhost:5173/app/, talks to the server on 4317)
-npm run test         (Vitest: the editor's layout, model lines, names, and the words pages use for times and schedules)
+npm run test         (Vitest: the editor's layout, model lines, names, the code editor's completion, and the words pages use for times and schedules)
 npm run api-types    (after changing an endpoint: writes src/generated/openapi.d.ts from the server)
 ```
 
@@ -641,7 +641,7 @@ The release also has `walaa-extension.zip` (unzip, then **Load unpacked** in `ch
 python -m pytest
 ```
 
-646 tests, about a minute and a half. In `frontend/`, `npm run typecheck` checks the app's TypeScript and `npm run test` runs its Vitest tests. They never touch your own `data/` folder (skills, blocs, searches, memory and trash go to a temporary folder).
+648 tests, about a minute and a half. In `frontend/`, `npm run typecheck` checks the app's TypeScript and `npm run test` runs its Vitest tests. They never touch your own `data/` folder (skills, blocs, searches, memory and trash go to a temporary folder).
 
 ## Code style
 

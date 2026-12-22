@@ -21,14 +21,17 @@ import {
   Tooltip,
   Typography,
 } from "@mui/material";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { Suspense, lazy, useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link as RouterLink } from "react-router";
-import { api, type BlocRun, type CheckResult, type Made, type RunState } from "../api";
+import { api, type BlocRun, type CheckResult, type Made, type RunState, type Tool } from "../api";
+import type { ValueShape } from "./code/blocLang";
 import { useConfirm } from "../components/Confirm";
 import { useNotify } from "../notify";
 import { StatusChip } from "../pages/History";
 import { sourceText, when } from "../words";
 import RunPanel from "./RunPanel";
+
+const BlocCode = lazy(() => import("./code/BlocCode"));
 
 export type PanelTab = "output" | "text" | "write" | "help" | "runs" | "made";
 
@@ -65,10 +68,42 @@ function Lines({ text, bad }: { text: string; bad: Set<number> }) {
   );
 }
 
-/** The bloc as text: read it, or change it as text and turn it back into steps. */
-function TextTab({ code, errors, onText }: { code: string; errors: Props["errors"]; onText: Props["onText"] }) {
+/** The tools, and what each name held in this bloc's last run: what completion offers. */
+export function useBlocSources(bloc: string | null) {
+  const [tools, setTools] = useState<Tool[]>([]);
+  const [values, setValues] = useState<Record<string, ValueShape>>({});
+  useEffect(() => {
+    api
+      .tools()
+      .then((r) => setTools(r.tools))
+      .catch(() => setTools([]));
+  }, []);
+  useEffect(() => {
+    setValues({});
+    if (!bloc) return;
+    api
+      .blocValues(bloc)
+      .then((r) => setValues(r.values))
+      .catch(() => setValues({}));
+  }, [bloc]);
+  return { tools, values };
+}
+
+/** The bloc as text: read it, or change it as code (with completion) and turn it back into steps. */
+function TextTab({
+  code,
+  errors,
+  bloc,
+  onText,
+}: {
+  code: string;
+  errors: Props["errors"];
+  bloc: string | null;
+  onText: Props["onText"];
+}) {
   const [draft, setDraft] = useState<string | null>(null);
   const [check, setCheck] = useState<CheckResult | null>(null);
+  const { tools, values } = useBlocSources(bloc);
   useEffect(() => {
     if (draft === null) return;
     const t = setTimeout(() => {
@@ -76,7 +111,7 @@ function TextTab({ code, errors, onText }: { code: string; errors: Props["errors
         .checkBloc(draft)
         .then(setCheck)
         .catch(() => setCheck(null));
-    }, 400);
+    }, 500);
     return () => clearTimeout(t);
   }, [draft]);
   if (draft === null)
@@ -88,21 +123,16 @@ function TextTab({ code, errors, onText }: { code: string; errors: Props["errors
           onClick={() => (setDraft(code), setCheck(null))}
           sx={{ position: "absolute", right: 12, top: 8, zIndex: 1 }}
         >
-          Edit as text
+          Edit as code
         </Button>
         <Lines text={code} bad={new Set(errors.map((e) => e.line))} />
       </Box>
     );
   return (
     <Stack spacing={1} sx={{ p: 1.5 }}>
-      <TextField
-        multiline
-        minRows={6}
-        value={draft}
-        onChange={(e) => setDraft(e.target.value)}
-        autoFocus
-        slotProps={{ htmlInput: { dir: "auto", className: "mono", spellCheck: false } }}
-      />
+      <Suspense fallback={<CircularProgress size={20} />}>
+        <BlocCode value={draft} onChange={setDraft} tools={tools} values={values} autoFocus />
+      </Suspense>
       <Stack direction="row" spacing={1} sx={{ alignItems: "center", flexWrap: "wrap" }}>
         <Button
           variant="contained"
@@ -127,6 +157,9 @@ function TextTab({ code, errors, onText }: { code: string; errors: Props["errors
                 <Chip key={i} size="small" color="error" variant="outlined" label={`line ${e.line}: ${e.message}`} />
               ))
           ))}
+        <Typography variant="caption" color="text.secondary" sx={{ ml: "auto" }}>
+          Ctrl+Space: what you can write here · type {"{"} for a value from an earlier step
+        </Typography>
       </Stack>
     </Stack>
   );
@@ -444,7 +477,7 @@ export default function BottomPanel(props: Props) {
           {tab === "output" && (
             <RunPanel run={run} onStop={props.onStop} onAnswer={props.onAnswer} onShowStep={props.onShowStep} />
           )}
-          {tab === "text" && <TextTab code={props.code} errors={props.errors} onText={props.onText} />}
+          {tab === "text" && <TextTab code={props.code} errors={props.errors} bloc={props.bloc} onText={props.onText} />}
           {tab === "write" && <WriteTab code={props.code} bloc={props.bloc} onText={props.onText} />}
           {tab === "help" && <HelpTab />}
           {tab === "runs" && <RunsTab bloc={props.bloc} run={run} />}

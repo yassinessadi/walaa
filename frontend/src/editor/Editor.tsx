@@ -966,6 +966,9 @@ export default function Editor() {
               onChange={(patch) => change(selected.id, patch)}
               onDelete={() => remove(selected.id)}
               onClose={deselect}
+              code={result?.code ?? ""}
+              line={(result?.lineNodes ?? []).indexOf(selected.id) + 1}
+              bloc={name}
             />
           )}
         </div>

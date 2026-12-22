@@ -853,6 +853,53 @@ def step(cur, p, path, line):
     return cur
 
 
+def shape_of(v) -> dict:
+    """What a value looks like, for the editor's value picker: its kind, the .parts you can write
+    after its name, and a short preview. Never more than a few hundred characters."""
+    preview = to_text(v)[:160]
+    if isinstance(v, str) and isinstance(getattr(v, "data", None), dict):  # what a skill brought back
+        return {"kind": "skill result", "fields": list(v.data)[:30], "preview": preview}
+    if isinstance(v, dict) and isinstance(v.get("results"), list):  # a Find result
+        first = next((r for r in v["results"] if isinstance(r, dict)), {})
+        return {
+            "kind": "found",
+            "count": len(v["results"]),
+            "fields": ["count", "first", "last", "cheapest", "priced", "results", "summary"],
+            "item": list(first)[:30],
+            "preview": preview,
+        }
+    if isinstance(v, dict):
+        return {"kind": "object", "fields": [str(k) for k in list(v)[:30]], "preview": preview}
+    if isinstance(v, list):
+        first = next((x for x in v if isinstance(x, dict)), None)
+        return {
+            "kind": "list",
+            "count": len(v),
+            "fields": ["count", "first", "last"],
+            "item": [str(k) for k in list(first)[:30]] if first else [],
+            "preview": preview,
+        }
+    kind = "yes/no" if isinstance(v, bool) else "number" if isinstance(v, (int, float)) else "text"
+    return {"kind": kind, "fields": ["count"] if kind == "text" else [], "preview": preview}
+
+
+def shapes_of(values: dict) -> dict:
+    """Every value a run ended with, as shapes (at most 60)."""
+    out = {}
+    for name, v in list(values.items())[:60]:
+        if isinstance(name, str) and not name.startswith("_") and not callable(v):
+            out[name] = shape_of(v)
+    return out
+
+
+def last_values(name: str) -> dict:
+    """The value shapes of the newest run of a bloc that kept them, with when it ran."""
+    for r in runs(50):
+        if r.get("bloc") == name and isinstance(r.get("values"), dict):
+            return {"run": r.get("id"), "at": r.get("endedAt"), "values": r["values"]}
+    return {"run": None, "at": None, "values": {}}
+
+
 def to_text(v) -> str:
     if v is None:
         return ""
@@ -2170,6 +2217,7 @@ def execute(name: str, inputs: dict | None = None, source: str = "dashboard", te
     record.update(status=status, lines=active.get("lines", [])[-500:], endedAt=datetime.now(UTC).isoformat(timespec="seconds"))
     if ran is not None:
         record.update(line=ran.current_line, visited=sorted(ran.visited), trace=ran.trace[-MAX_TRACE:])
+        record["values"] = shapes_of(ran.vars)  # what each name held at the end, for the editor's picker
     write_json(BLOC_RUNS / f"{name}-{int(time.time() * 1000)}.json", record)
     with ACTIVE_LOCK:  # only now: someone following the run always finds it, running or in the log
         ACTIVE.pop(run_id, None)

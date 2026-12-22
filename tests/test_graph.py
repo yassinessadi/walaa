@@ -294,3 +294,31 @@ def test_a_question_without_a_run_keeps_the_old_file_format():
 
     a = approvals.create("skill", 1, 2, "Pay?")
     assert "run" not in a and approvals.create("bloc: x", 3, 0, "Go?", run="ab12")["run"] == "ab12"
+
+
+# ------------------------------------------------------------------ the value picker
+
+
+def test_shape_of_says_what_a_value_holds():
+    found = {"summary": "2 offers", "results": [{"title": "PS5", "price": 300}, {"title": "PS5 slim", "price": 280}]}
+    s = bloc.shape_of(found)
+    assert s["kind"] == "found" and s["count"] == 2 and "cheapest" in s["fields"] and s["item"] == ["title", "price"]
+    assert bloc.shape_of([{"a": 1}])["item"] == ["a"]
+    assert bloc.shape_of({"x": 1, "y": 2})["fields"] == ["x", "y"]
+    assert bloc.shape_of(3)["kind"] == "number" and bloc.shape_of(True)["kind"] == "yes/no"
+    assert len(bloc.shape_of("مرحبا " * 200)["preview"]) == 160  # short, Arabic kept
+    shapes = bloc.shapes_of({"a": 1, "_hidden": 2, "f": len})
+    assert list(shapes) == ["a"]
+
+
+def test_a_run_keeps_its_value_shapes_for_the_editor(env):
+    c = env["client"]
+    assert c.get("/blocs/shapes/values").json() == {"run": None, "at": None, "values": {}}
+    text = 'bloc "Shapes"\ninput who = "Sara"\nset nums = [1, 2, 3]\nset result = "hi {who}"'
+    assert c.put("/blocs/shapes", json={"text": text}).status_code == 200
+    record = bloc.execute("shapes")
+    assert record["status"] == "done"
+    got = c.get("/blocs/shapes/values").json()
+    assert got["run"] == record["id"]
+    assert got["values"]["who"]["kind"] == "text" and got["values"]["who"]["preview"] == "Sara"
+    assert got["values"]["nums"]["kind"] == "list" and got["values"]["nums"]["count"] == 3

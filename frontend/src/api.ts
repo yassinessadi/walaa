@@ -1,5 +1,6 @@
 // Talking to the Walaa server (same origin: the server serves this app at /app).
 
+import type { ValueShape } from "./editor/code/blocLang";
 export type Pair = [string, string];
 
 export interface StartFields {
@@ -868,6 +869,12 @@ export const api = {
   deleteBloc: (name: string) => call<unknown>("DELETE", `/blocs/${encodeURIComponent(name)}`),
   checkBloc: (text: string) => call<CheckResult>("POST", "/blocs/check", { text }),
   blocReference: () => call<{ reference: string }>("GET", "/blocs/reference"),
+  /** What each name held in the bloc's last run (its kind, fields and a short preview). */
+  blocValues: (name: string) =>
+    call<{ run: string | null; at: string | null; values: Record<string, ValueShape> }>(
+      "GET",
+      `/blocs/${encodeURIComponent(name)}/values`,
+    ),
   made: () => call<Made[]>("GET", "/blocs/made"),
   deleteBlocRun: (file: string) => call<unknown>("DELETE", `/blocs/runs/${encodeURIComponent(file)}`),
   clearBlocRuns: (filter: { olderThanDays?: number; bloc?: string }) =>

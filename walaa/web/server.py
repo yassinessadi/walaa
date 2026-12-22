@@ -1898,6 +1898,14 @@ class Graph(BaseModel):
     endNote: list[str] = Field([], max_length=200)  # noqa: N815 (the editor's JSON)
 
 
+@app.get("/blocs/{name}/values")
+def bloc_values(name: str):
+    """What each name held at the end of the bloc's last run: kind, .parts, a short preview."""
+    from walaa.blocs import lang as bloc
+
+    return bloc.last_values(name)
+
+
 @app.get("/blocs/{name}/graph")
 def bloc_graph(name: str):
     """A saved bloc as nodes, with where they were placed when it was saved from the editor."""

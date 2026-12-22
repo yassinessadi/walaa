@@ -1,10 +1,13 @@
 import CloseRounded from "@mui/icons-material/CloseRounded";
 import DeleteOutlineOutlined from "@mui/icons-material/DeleteOutlineOutlined";
 import { Button, IconButton, Tooltip } from "@mui/material";
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { api } from "../api";
 import type { AgentFields, BlocInfo, Pair, StartFields, Tool, ToolFields, Models, SavedAgent } from "../api";
 import type { StepData, StepNodeType } from "./StepNode";
 import { CanChecklist, ModelPicker, canOptions, modelFromLine, modelToLine } from "./agentParts";
+import type { ValueShape } from "./code/blocLang";
+import ValuePicker from "./code/ValuePicker";
 import { IconTile } from "./QuickAdd";
 import { STEPS, labelOf } from "./steps";
 
@@ -18,6 +21,10 @@ interface Props {
   onChange: (patch: Partial<StepData>) => void;
   onDelete: () => void;
   onClose: () => void;
+  /** The whole bloc as text, the line of this step in it, and the bloc's name (for its last run). */
+  code: string;
+  line: number;
+  bloc: string | null;
 }
 
 const WHEN = ["", "daily at 09:00", "every 30 minutes", "every hour", "weekdays at 08:00", "mondays at 10:00"];
@@ -53,6 +60,7 @@ function Pairs(props: {
           <span>=</span>
           <input
             dir="auto"
+            data-value="1"
             value={p[1]}
             placeholder={props.descriptions?.[p[0]] ?? props.valueHint}
             title={props.descriptions?.[p[0]]}
@@ -167,7 +175,14 @@ function AgentForm(props: {
         <input dir="auto" value={f.name} placeholder="researcher" onChange={(e) => onChange({ ...f, name: e.target.value })} />
       </Field>
       <Field label="Goal" hint="What it works toward. It may use {values} from earlier steps.">
-        <textarea dir="auto" rows={3} value={f.goal} onChange={(e) => onChange({ ...f, goal: e.target.value })} />
+        <textarea
+          dir="auto"
+          rows={3}
+          data-value="1"
+          data-text="1"
+          value={f.goal}
+          onChange={(e) => onChange({ ...f, goal: e.target.value })}
+        />
       </Field>
       <div className="field">
         <span className="field-label">Model</span>
@@ -228,7 +243,14 @@ function AskAgentForm(props: { text: string; agents: SavedAgent[]; onChange: (te
       </Field>
       {known?.about && <p className="about">{known.about}</p>}
       <Field label="The task" hint='In "quotes"; {values} from earlier steps go inside, like "Reviews of {title}".'>
-        <textarea dir="auto" rows={2} className="mono" value={task} onChange={(e) => write(agent, e.target.value, into ?? "")} />
+        <textarea
+          dir="auto"
+          rows={2}
+          className="mono"
+          data-value="1"
+          value={task}
+          onChange={(e) => write(agent, e.target.value, into ?? "")}
+        />
       </Field>
       <Field label="Name the answer">
         <input value={into ?? ""} placeholder="answer" onChange={(e) => write(agent, task, e.target.value.trim())} />
@@ -237,7 +259,24 @@ function AskAgentForm(props: { text: string; agents: SavedAgent[]; onChange: (te
   );
 }
 
-export default function Inspector({ node, tools, skills, blocs, agents, models, onChange, onDelete, onClose }: Props) {
+/** What each name held in the bloc's last run, for the value picker. */
+function useLastValues(bloc: string | null) {
+  const [values, setValues] = useState<Record<string, ValueShape>>({});
+  useEffect(() => {
+    setValues({});
+    if (!bloc) return;
+    api
+      .blocValues(bloc)
+      .then((r) => setValues(r.values))
+      .catch(() => setValues({}));
+  }, [bloc]);
+  return values;
+}
+
+export default function Inspector(props: Props) {
+  const { node, tools, skills, blocs, agents, models, onChange, onDelete, onClose } = props;
+  const values = useLastValues(props.bloc);
+  const target = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   if (!node) return null;
   const d = node.data;
   const step = STEPS.find((s) => s.kind === d.kind);
@@ -256,8 +295,19 @@ export default function Inspector({ node, tools, skills, blocs, agents, models, 
           </IconButton>
         </Tooltip>
       </header>
-      <div className="inspector-body">
+      <div
+        className="inspector-body"
+        onFocus={(e) => {
+          const el = e.target as HTMLInputElement | HTMLTextAreaElement;
+          if (el.dataset?.value) target.current = el;
+        }}
+      >
         {d.error && <p className="error">{d.error}</p>}
+        {d.kind !== "start" && (
+          <div className="value-picker">
+            <ValuePicker code={props.code} line={props.line} values={values} target={target} />
+          </div>
+        )}
         {d.kind === "start" && <StartForm f={d.fields as StartFields} onChange={(fields) => onChange({ fields })} />}
         {d.kind === "use tool" && d.fields && (
           <ToolForm f={d.fields as ToolFields} tools={tools} onChange={(fields) => onChange({ fields })} />
@@ -280,6 +330,7 @@ export default function Inspector({ node, tools, skills, blocs, agents, models, 
               dir="auto"
               rows={3}
               className="mono"
+              data-value="1"
               value={d.text ?? ""}
               onChange={(e) => onChange({ text: e.target.value })}
             />
