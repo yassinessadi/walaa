@@ -154,6 +154,25 @@
         </p>
       </section>
 
+      <details class="read">
+        <summary class="hint" style="cursor: pointer">Connection</summary>
+        <div style="display: flex; flex-direction: column; gap: 8px; margin-top: 8px">
+          <div>
+            <label for="server">Walaa's address</label>
+            <input id="server" placeholder="http://localhost:4317" />
+          </div>
+          <div>
+            <label for="token">Access token</label>
+            <input id="token" type="password" autocomplete="off" />
+          </div>
+          <p class="hint">
+            Only when Walaa has accounts: make a token in Walaa → Settings → Access tokens. Kept in this browser.
+          </p>
+          <button id="saveConnection" class="ghost">Save</button>
+          <button id="forgetToken" class="ghost">Forget the token</button>
+        </div>
+      </details>
+
       <div id="msg" class="msg" hidden></div>
       <button id="download" class="ghost" hidden>Download the recording instead</button>
     </main>

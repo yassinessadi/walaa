@@ -1,7 +1,19 @@
 // Walaa background worker: holds the current session and keeps only the
 // steps that happen on sites the user allowed. Everything else is dropped.
 
-const SERVER = "http://localhost:4317";
+// Where Walaa is, and the access token to use when it has accounts (Settings → Your access
+// tokens). Both are kept in this browser only; without them: http://localhost:4317, no token.
+const DEFAULT_SERVER = "http://localhost:4317";
+async function connection() {
+  const { server, token } = await chrome.storage.local.get(["server", "token"]);
+  return { server: (server || DEFAULT_SERVER).replace(/\/+$/, ""), token: token || "" };
+}
+async function walaa(path, options = {}) {
+  const { server, token } = await connection();
+  const headers = { ...(options.headers || {}) };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  return fetch(server + path, { ...options, headers });
+}
 
 async function getSession() {
   const { session } = await chrome.storage.session.get("session");
@@ -16,7 +28,7 @@ async function setSession(session) {
 // Let the dashboard on this computer show what is being recorded, live.
 // It only goes to localhost; if the server is off, nothing happens.
 function tellDashboard(session) {
-  fetch(`${SERVER}/watch`, {
+  walaa("/watch", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ session }),
@@ -98,11 +110,12 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
       if (!session) return reply({ ok: false, error: "Not recording." });
       const recording = { ...session, endedAt: Date.now() };
       try {
-        const res = await fetch(`${SERVER}/recordings`, {
+        const res = await walaa("/recordings", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(recording),
         });
+        if (res.status === 401) throw new Error("Walaa asks for sign-in: paste an access token under “Connection” in this popup");
         if (!res.ok) throw new Error(`Server answered ${res.status}`);
         const saved = await res.json();
         await setSession(null);

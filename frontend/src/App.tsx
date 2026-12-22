@@ -3,9 +3,12 @@ import { Navigate, Route, Routes } from "react-router";
 const Home = lazy(() => import("./pages/Home"));
 const Inspect = lazy(() => import("./pages/Inspect"));
 const Lists = lazy(() => import("./pages/Lists"));
+import { AuthGate } from "./auth";
 import Shell from "./Shell";
 
 // Each page loads when you first open it, so the app starts fast (the editor's React Flow is the biggest).
+const Account = lazy(() => import("./pages/Account"));
+const People = lazy(() => import("./pages/People"));
 const Agents = lazy(() => import("./pages/Agents"));
 const Automations = lazy(() => import("./pages/Automations"));
 const EditorPage = lazy(() => import("./editor/EditorPage"));
@@ -22,33 +25,37 @@ const Waiting = lazy(() => import("./pages/Waiting"));
 /** Every page of the app. */
 export default function App() {
   return (
-    <Routes>
-      <Route element={<Shell />}>
-        <Route index element={<Home />} />
-        <Route path="waiting" element={<Waiting />} />
-        <Route path="lists" element={<Lists />} />
-        <Route path="lists/:name" element={<Lists />} />
-        <Route path="notes/:note" element={<Lists />} />
-        <Route path="editor" element={<EditorPage />} />
-        <Route path="skills" element={<Skills />} />
-        <Route path="skills/:name" element={<Skill />} />
-        <Route path="teach" element={<Teach />} />
-        <Route path="sites" element={<Sites />} />
-        <Route path="find" element={<Find />} />
-        <Route path="find/:id" element={<Find />} />
-        <Route path="inspect" element={<Inspect />} />
-        <Route path="inspect/:run" element={<Inspect />} />
-        <Route path="history" element={<History />} />
-        <Route path="history/:skill" element={<History />} />
-        <Route path="agents" element={<Agents />} />
-        <Route path="agents/:name" element={<Agents />} />
-        <Route path="automations" element={<Automations />} />
-        <Route path="tools" element={<Tools />} />
-        <Route path="tools/:view" element={<Tools />} />
-        <Route path="tools/:view/:name" element={<Tools />} />
-        <Route path="settings" element={<Settings />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Route>
-    </Routes>
+    <AuthGate>
+      <Routes>
+        <Route element={<Shell />}>
+          <Route index element={<Home />} />
+          <Route path="waiting" element={<Waiting />} />
+          <Route path="lists" element={<Lists />} />
+          <Route path="lists/:name" element={<Lists />} />
+          <Route path="notes/:note" element={<Lists />} />
+          <Route path="editor" element={<EditorPage />} />
+          <Route path="skills" element={<Skills />} />
+          <Route path="skills/:name" element={<Skill />} />
+          <Route path="teach" element={<Teach />} />
+          <Route path="sites" element={<Sites />} />
+          <Route path="find" element={<Find />} />
+          <Route path="find/:id" element={<Find />} />
+          <Route path="inspect" element={<Inspect />} />
+          <Route path="inspect/:run" element={<Inspect />} />
+          <Route path="history" element={<History />} />
+          <Route path="history/:skill" element={<History />} />
+          <Route path="agents" element={<Agents />} />
+          <Route path="agents/:name" element={<Agents />} />
+          <Route path="automations" element={<Automations />} />
+          <Route path="tools" element={<Tools />} />
+          <Route path="tools/:view" element={<Tools />} />
+          <Route path="tools/:view/:name" element={<Tools />} />
+          <Route path="settings" element={<Settings />} />
+          <Route path="account" element={<Account />} />
+          <Route path="people" element={<People />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Route>
+      </Routes>
+    </AuthGate>
   );
 }

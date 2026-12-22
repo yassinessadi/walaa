@@ -15,6 +15,7 @@ import PendingActionsOutlined from "@mui/icons-material/PendingActionsOutlined";
 import SchoolOutlined from "@mui/icons-material/SchoolOutlined";
 import SettingsBrightnessOutlined from "@mui/icons-material/SettingsBrightnessOutlined";
 import SettingsOutlined from "@mui/icons-material/SettingsOutlined";
+import GroupOutlined from "@mui/icons-material/GroupOutlined";
 import TravelExploreOutlined from "@mui/icons-material/TravelExploreOutlined";
 import {
   AppBar,
@@ -29,6 +30,10 @@ import {
   ListSubheader,
   ListItemIcon,
   ListItemText,
+  Menu,
+  MenuItem,
+  Divider,
+  Avatar,
   Toolbar,
   Tooltip,
   Typography,
@@ -40,6 +45,7 @@ import { Suspense, useEffect, useState, type ReactNode } from "react";
 import { api, type Health } from "./api";
 import { NavLink, Outlet, useLocation, useOutletContext } from "react-router";
 import { usePending } from "./usePending";
+import { useMe, useRole } from "./auth";
 import WatchOverlay from "./WatchOverlay";
 
 const WIDTH = 248;
@@ -90,6 +96,7 @@ const GROUPS: [string, Item[]][] = [
     "Connect",
     [
       { to: "/sites", label: "Connected sites", icon: <PublicOutlined /> },
+      { to: "/people", label: "People & access", icon: <GroupOutlined /> },
       { to: "/settings", label: "Settings", icon: <SettingsOutlined /> },
     ],
   ],
@@ -172,8 +179,56 @@ function ModeButton() {
   );
 }
 
+/** The person signed in: their account, People & access (owners) and sign out. */
+function UserMenu() {
+  const { me, refresh } = useMe();
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const user = me.user;
+  if (!me.accounts || !user) return null;
+  return (
+    <>
+      <Tooltip title={`${user.name} (${user.role})`}>
+        <IconButton color="inherit" onClick={(e) => setAnchor(e.currentTarget)} aria-label="Your account">
+          <Avatar sx={{ width: 28, height: 28, fontSize: 14, bgcolor: "primary.main" }}>
+            {(user.name || user.username).slice(0, 1).toUpperCase()}
+          </Avatar>
+        </IconButton>
+      </Tooltip>
+      <Menu anchorEl={anchor} open={!!anchor} onClose={() => setAnchor(null)} onClick={() => setAnchor(null)}>
+        <Box sx={{ px: 2, py: 1 }}>
+          <Typography sx={{ fontWeight: 600 }}>{user.name}</Typography>
+          <Typography variant="caption" color="text.secondary">
+            {user.username} · {user.role}
+            {user.token ? ` · token “${user.token}”` : ""}
+          </Typography>
+        </Box>
+        <Divider />
+        <MenuItem component={NavLink} to="/account">
+          Your account
+        </MenuItem>
+        {user.role === "owner" && (
+          <MenuItem component={NavLink} to="/people">
+            People & access
+          </MenuItem>
+        )}
+        {user.id !== "local" && !user.token && (
+          <MenuItem
+            onClick={async () => {
+              await api.signOut().catch(() => undefined);
+              await refresh();
+            }}
+          >
+            Sign out
+          </MenuItem>
+        )}
+      </Menu>
+    </>
+  );
+}
+
 export default function Shell() {
   const pending = usePending();
+  const role = useRole();
   const theme = useTheme();
   const wide = useMediaQuery(theme.breakpoints.up("md"));
   const [open, setOpen] = useState(false);
@@ -203,39 +258,41 @@ export default function Shell() {
                 {title}
               </ListSubheader>
             )}
-            {items.map((p) => (
-              <ListItemButton
-                key={p.to}
-                component={NavLink}
-                to={p.to}
-                end={p.to === "/"}
-                className={page?.to === p.to ? "active" : undefined}
-                onClick={() => setOpen(false)}
-                sx={{
-                  mx: 1.25,
-                  my: 0.25,
-                  borderRadius: 2,
-                  color: "text.secondary",
-                  "&:hover": { color: "text.primary" },
-                  "&.active": {
-                    bgcolor: (t) => `color-mix(in srgb, ${t.palette.primary.main} 12%, transparent)`,
-                    color: "primary.main",
-                    fontWeight: 600,
-                  },
-                }}
-              >
-                <ListItemIcon sx={{ minWidth: 36, color: "inherit" }}>
-                  {p.to === "/waiting" ? (
-                    <Badge color="error" badgeContent={pending.items.length}>
-                      {p.icon}
-                    </Badge>
-                  ) : (
-                    p.icon
-                  )}
-                </ListItemIcon>
-                <ListItemText primary={p.label} slotProps={{ primary: { sx: { fontWeight: "inherit", fontSize: 14 } } }} />
-              </ListItemButton>
-            ))}
+            {items
+              .filter((p) => p.to !== "/people" || role === "owner")
+              .map((p) => (
+                <ListItemButton
+                  key={p.to}
+                  component={NavLink}
+                  to={p.to}
+                  end={p.to === "/"}
+                  className={page?.to === p.to ? "active" : undefined}
+                  onClick={() => setOpen(false)}
+                  sx={{
+                    mx: 1.25,
+                    my: 0.25,
+                    borderRadius: 2,
+                    color: "text.secondary",
+                    "&:hover": { color: "text.primary" },
+                    "&.active": {
+                      bgcolor: (t) => `color-mix(in srgb, ${t.palette.primary.main} 12%, transparent)`,
+                      color: "primary.main",
+                      fontWeight: 600,
+                    },
+                  }}
+                >
+                  <ListItemIcon sx={{ minWidth: 36, color: "inherit" }}>
+                    {p.to === "/waiting" ? (
+                      <Badge color="error" badgeContent={pending.items.length}>
+                        {p.icon}
+                      </Badge>
+                    ) : (
+                      p.icon
+                    )}
+                  </ListItemIcon>
+                  <ListItemText primary={p.label} slotProps={{ primary: { sx: { fontWeight: "inherit", fontSize: 14 } } }} />
+                </ListItemButton>
+              ))}
           </Box>
         ))}
       </List>
@@ -285,6 +342,7 @@ export default function Shell() {
             </IconButton>
           </Tooltip>
           <ModeButton />
+          <UserMenu />
         </Toolbar>
       </AppBar>
       <Drawer

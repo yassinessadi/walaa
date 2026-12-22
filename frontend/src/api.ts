@@ -287,6 +287,56 @@ export interface InspectRun extends BlocRun {
   inputs?: Record<string, string>;
 }
 
+export type Role = "viewer" | "member" | "owner";
+
+export interface User {
+  id: string;
+  username: string;
+  name: string;
+  role: Role;
+  createdAt?: string;
+  lastSignIn?: string | null;
+  disabled?: boolean;
+  token?: string; // when a program acts for this person, the token's name
+}
+
+/** GET /auth/me: who is here, and what this Walaa asks for. */
+export interface Me {
+  user: User | null;
+  accounts: boolean;
+  signInNeeded: boolean;
+  canSetup: boolean;
+  setupNeedsCode: boolean;
+  localOpen: boolean;
+  fromHere: boolean;
+  server: boolean;
+}
+
+export interface AccessToken {
+  id: string;
+  label: string;
+  role: Role;
+  created: string;
+  expires: string | null;
+  lastUsed: string | null;
+  hint: string;
+  username?: string;
+  user?: string;
+}
+
+export interface ActivityItem {
+  at: string;
+  event: string;
+  by: string | null;
+  what?: string;
+  status?: number;
+  target?: string;
+  role?: string;
+  via?: string;
+  address?: string;
+  [key: string]: unknown;
+}
+
 export interface ListInfo {
   name: string;
   title: string;
@@ -637,6 +687,9 @@ export interface TrashItem {
   at: string;
 }
 
+/** Sent when the server says "sign in first" (a session ended, or someone signed out). */
+export const SIGNED_OUT = "walaa:signed-out";
+
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(path, {
     method,
@@ -644,6 +697,8 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && ((data as { signIn?: boolean }).signIn || (data as { setup?: boolean }).setup))
+    window.dispatchEvent(new Event(SIGNED_OUT)); // the app shows the sign-in page
   if (!res.ok) {
     const detail = (data as { detail?: unknown }).detail;
     const message =
@@ -694,6 +749,23 @@ export const api = {
     call<{ started: boolean; id: string }>("POST", `/agents/${encodeURIComponent(name)}/run`, { task }),
   answer: (approval: string, decision: "approve" | "skip" | "stop", edited?: unknown) =>
     call<unknown>("POST", `/approvals/${encodeURIComponent(approval)}`, { decision, edited }),
+  me: () => call<Me>("GET", "/auth/me"),
+  setup: (body: { username: string; password: string; name: string; code?: string }) =>
+    call<{ user: User }>("POST", "/auth/setup", body),
+  signInAs: (username: string, password: string) => call<{ user: User }>("POST", "/auth/sign-in", { username, password }),
+  signOut: () => call<unknown>("POST", "/auth/sign-out"),
+  changePassword: (old: string, next: string) => call<unknown>("POST", "/auth/password", { old, new: next }),
+  tokens: (everyone = false) => call<AccessToken[]>("GET", `/auth/tokens?everyone=${everyone}`),
+  makeToken: (label: string, role?: Role, days?: number) =>
+    call<AccessToken & { token: string }>("POST", "/auth/tokens", { label, role, days }),
+  revokeToken: (id: string) => call<unknown>("DELETE", `/auth/tokens/${encodeURIComponent(id)}`),
+  activity: (who = "") => call<ActivityItem[]>("GET", `/auth/activity?limit=300&who=${encodeURIComponent(who)}`),
+  authSettings: (localOpen: boolean) => call<{ localOpen: boolean }>("PUT", "/auth/settings", { localOpen }),
+  users: () => call<User[]>("GET", "/users"),
+  addUser: (body: { username: string; password: string; name: string; role: Role }) => call<User>("POST", "/users", body),
+  changeUser: (id: string, change: { name?: string; role?: Role; disabled?: boolean; password?: string }) =>
+    call<User>("PATCH", `/users/${encodeURIComponent(id)}`, change),
+  removeUser: (id: string) => call<unknown>("DELETE", `/users/${encodeURIComponent(id)}`),
   lists: () => call<{ lists: ListInfo[]; notes: NoteInfo[] }>("GET", "/lists"),
   list: (name: string) => call<MyList>("GET", `/lists/${encodeURIComponent(name)}`),
   makeList: (title: string, statuses: string[]) => call<MyList>("POST", "/lists", { title, statuses }),

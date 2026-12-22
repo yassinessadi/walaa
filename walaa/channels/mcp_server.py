@@ -31,9 +31,25 @@ class WalaaError(Exception):
     pass
 
 
+def machine_token() -> str:
+    """When Walaa has accounts, the server keeps a token for programs on this computer in
+    data/auth/machine.token (a member: it can run and build, never approve or manage)."""
+    from walaa import DATA
+
+    path = DATA / "auth" / "machine.token"
+    try:
+        return path.read_text(encoding="utf-8").strip() if path.is_file() else ""
+    except OSError:
+        return ""
+
+
 def client() -> httpx.Client:
     if API["client"] is None:
         API["client"] = httpx.Client(base_url=BASE, timeout=httpx.Timeout(600.0, connect=5.0))
+    token = machine_token()  # read each time: the owner may have just been made
+    API["client"].headers.pop("Authorization", None)
+    if token:
+        API["client"].headers["Authorization"] = f"Bearer {token}"
     return API["client"]
 
 

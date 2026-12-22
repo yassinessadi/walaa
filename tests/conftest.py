@@ -4,7 +4,7 @@ import pytest
 
 from walaa.ai import agents
 from walaa.blocs import lang as bloc
-from walaa.core import approvals, lists, settings, store, vault
+from walaa.core import accounts, approvals, lists, settings, store, vault
 from walaa.find import pages
 from walaa.skills import schedules
 from walaa.tools import connectors
@@ -90,6 +90,10 @@ def private_settings(tmp_path, monkeypatch):
     monkeypatch.setattr(lists, "LISTS", tmp_path / "lists")
     monkeypatch.setattr(lists, "NOTES", tmp_path / "notes")
     monkeypatch.setattr(schedules, "RUNS", tmp_path / "runs")
+    monkeypatch.setattr(accounts, "AUTH", tmp_path / "auth")  # no real accounts, sessions or tokens
+    monkeypatch.setattr(accounts, "SCRYPT", {"n": 2**10, "r": 8, "p": 1})  # quick hashes in tests
+    monkeypatch.setattr(accounts, "FAILS", {})
+    monkeypatch.delenv("WALAA_PUBLIC_HOSTS", raising=False)
     for p in settings.PROVIDERS.values():
         if p["env"]:
             monkeypatch.delenv(p["env"], raising=False)

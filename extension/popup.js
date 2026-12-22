@@ -1,3 +1,17 @@
+// Where Walaa is, and the access token to use when it has accounts (Settings → Your access
+// tokens). Both are kept in this browser only; without them: http://localhost:4317, no token.
+const DEFAULT_SERVER = "http://localhost:4317";
+async function connection() {
+  const { server, token } = await chrome.storage.local.get(["server", "token"]);
+  return { server: (server || DEFAULT_SERVER).replace(/\/+$/, ""), token: token || "" };
+}
+async function walaa(path, options = {}) {
+  const { server, token } = await connection();
+  const headers = { ...(options.headers || {}) };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  return fetch(server + path, { ...options, headers });
+}
+
 const $ = (id) => document.getElementById(id);
 const send = (msg) => chrome.runtime.sendMessage(msg);
 let pending = null;
@@ -44,12 +58,13 @@ async function readPage() {
   btn.textContent = "Reading…";
   try {
     const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: readThisPage });
-    const res = await fetch("http://localhost:4317/pages", {
+    const res = await walaa("/pages", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(result),
     });
     const data = await res.json().catch(() => ({}));
+    if (res.status === 401) throw new Error("Walaa asks for sign-in: paste an access token under “Connection” below");
     if (!res.ok) throw new Error(data.detail || `Walaa answered ${res.status}`);
     message(`Walaa has this page ✓ (${data.links} links).\nOpen Walaa → Find for me and press “Find in this page”.`);
     btn.textContent = "Read again";
@@ -68,7 +83,10 @@ $("readPage").addEventListener("click", readPage);
 
 async function init() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  const readable = /^https?:/.test(tab?.url || "") && !(tab.url || "").startsWith("http://localhost:4317");
+  const { server, token } = await connection();
+  $("server").value = server === DEFAULT_SERVER ? "" : server;
+  $("token").placeholder = token ? `saved (…${token.slice(-4)})` : "wla_… (only if Walaa asks for sign-in)";
+  const readable = /^https?:/.test(tab?.url || "") && !(tab.url || "").startsWith(server);
   $("readPage").disabled = !readable;
   if (!readable) $("readHint").textContent = "Open a web page first (a Google search, a shop…), then press this.";
   try {
@@ -83,7 +101,7 @@ async function init() {
 // If you started "Teach a new task" in the dashboard, fill in what you wrote there.
 async function usePlan() {
   try {
-    const res = await fetch("http://localhost:4317/teach");
+    const res = await walaa("/teach");
     const plan = res.ok ? await res.json() : null;
     if (!plan || !plan.task) return;
     if (!$("task").value) $("task").value = plan.task;
@@ -139,3 +157,33 @@ $("discard").addEventListener("click", async () => {
 });
 
 init();
+
+// Connection: Walaa's address (a server, or this computer) and an access token.
+$("saveConnection").addEventListener("click", async () => {
+  const server = $("server").value.trim().replace(/\/+$/, "");
+  if (server && !/^https?:\/\/[^\s/]+$/.test(server)) return message("The address looks like https://walaa.example.com");
+  const token = $("token").value.trim();
+  if (token && !token.startsWith("wla_")) return message("An access token starts with wla_");
+  await chrome.storage.local.set({ server: server || DEFAULT_SERVER, ...(token ? { token } : {}) });
+  $("token").value = "";
+  try {
+    const res = await walaa("/auth/me");
+    const me = res.ok ? await res.json() : null;
+    message(
+      !me
+        ? "Saved, but Walaa didn't answer at that address."
+        : me.user
+          ? `Connected as ${me.user.name} (${me.user.role}).`
+          : me.signInNeeded
+            ? "Saved. Walaa still asks for sign-in: check the token."
+            : "Saved. Walaa doesn't need a token here.",
+    );
+  } catch {
+    message("Saved, but Walaa didn't answer at that address.");
+  }
+});
+$("forgetToken").addEventListener("click", async () => {
+  await chrome.storage.local.remove("token");
+  $("token").placeholder = "wla_… (only if Walaa asks for sign-in)";
+  message("The token is forgotten.");
+});

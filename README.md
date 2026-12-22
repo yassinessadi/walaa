@@ -114,6 +114,23 @@ Only one skill runs at a time (runs from the dashboard and from schedules wait f
 
 The server answers only on `localhost`, and it accepts actions (run, approve, delete…) only from the dashboard itself, the Walaa extension, or programs on your computer. A web page you visit can't start a run or approve a step. Fonts are stored in the project, so the dashboard loads nothing from the internet, except the pictures of listings from a page you gave Walaa.
 
+### People & access: accounts, roles and tokens
+
+Out of the box Walaa has no accounts: it answers only on this computer and nobody signs in, as before. To share it, or to host it on a server, open **People & access** and create the **owner** account. From then on everyone signs in, here too.
+
+- **Roles:** an **owner** may do everything, including people, keys, connectors, settings and emptying the trash; a **member** builds, runs and approves; a **viewer** only looks. Every approval is signed with the name of who decided it.
+- **Passwords** are kept only as scrypt hashes (`data/auth/users.json`), at least 10 characters. After 5 wrong tries in 15 minutes, that name is refused from that address for a while. A new password, or turning someone off, signs them out everywhere. The owner can add people, change roles, set a new password, turn people off or remove them; the last owner can't be removed or lowered.
+- **Sign-in** is a cookie (`walaa_session`, HttpOnly, SameSite=Strict, Secure over https) that lasts 30 days.
+- **Access tokens** (`wla_…`) let programs act as you: **Your account → Access tokens**. Each token is shown once; Walaa keeps only its fingerprint. A token never has more rights than its person, can end after 30/90/365 days, and can be stopped any time. Programs send it as `Authorization: Bearer wla_…`.
+- **The extension (0.5.0):** popup → **Connection**: the server address (default `http://localhost:4317`) and your token.
+- **Claude Desktop on this computer** uses a member token Walaa makes for it (`data/auth/machine.token`), so it keeps working after you create accounts.
+- **This computer may come in without signing in:** a switch in People & access, off by default. It lets in only requests from this computer itself (127.0.0.1 and a `localhost` address), never from the network or Docker.
+- **Activity:** People & access → Activity lists sign-ins, wrong passwords, changes to people and tokens, and every action (not every page view), with who did it (`data/auth/activity.jsonl`).
+
+**On a server**, set `WALAA_PUBLIC_HOSTS` to the names it is reached at, e.g. `WALAA_PUBLIC_HOSTS=walaa.example.com`, and put it behind https (Caddy, nginx). Until the owner exists, such a server answers only "Create the owner account first", and creating it needs the **setup code** printed in the server's console (or `docker compose logs walaa`), so a stranger can't claim it first.
+
+Endpoints: `GET /auth/me`, `POST /auth/setup`, `POST /auth/sign-in`, `POST /auth/sign-out`, `POST /auth/password`, `GET` / `POST /auth/tokens` (`?everyone=true` for the owner), `DELETE /auth/tokens/{id}`, `GET /auth/activity?who=&limit=`, `PUT /auth/settings` (`localOpen`), `GET` / `POST /users`, `PATCH` / `DELETE /users/{id}`. Without sign-in an endpoint answers 401 with `"signIn": true` (or `"setup": true`); without the right role, 403.
+
 ### "I noticed something"
 
 These suggestions come **only from what Walaa already keeps**: your skills, runs, recordings and schedules. Walaa does not watch anything extra to make them, and a suggestion only offers; you start every recording and every schedule yourself.
@@ -406,7 +423,10 @@ use tool titles.top with kind = "kdrama", year = 2026, count = 10, deep = "yes",
 - **Ask me before each step:** in the Run dialog. Every step (except opening a page) waits for your OK in the dashboard or Telegram, so you go through the task with Walaa step by step and can Skip or Stop at any point.
 - **Sign in once:** skills run in Walaa's own browser (`data/browser-profile`). **Connected sites → Sign in to a site** (or **Sign in to <site> first** in the Run dialog, or `python -m walaa signin https://…`) opens it on that site: you sign in yourself, then close the window, and skills run signed in after that. Walaa never sees, types or keeps your password; a password field met during a run is still yours to type.
 
-### Extension 0.4.0
+### Extension 0.5.0
+
+0.5.0 adds **Connection** to the popup: the server address and an access token, for when Walaa has accounts or runs on a server.
+
 
 After updating, open `chrome://extensions` and press the reload button (⟳) on Walaa. 0.4.0 records an item's place in a list and adds **Walaa: read this when the skill runs** to the right-click menu (it only acts while recording, on the sites you allowed). 0.3.0 adds **Read this page for Walaa**; 0.3.2 also sends each listing's picture and a product page's own picture. Since 0.2.0 it also records in tabs that were open before you pressed Start, tells the dashboard what it is recording, and pre-fills the task from **Show me once**.
 
@@ -513,7 +533,7 @@ uvicorn walaa.web.server:app --host 127.0.0.1 --port 4317 --no-server-header --t
 ```
 
 - **One process only.** Runs, the scheduler and Telegram live inside the server, so don't add `--workers`. A second server on the same data folder (or a second worker) stops at once with "Another Walaa server is already using …": it would otherwise run every scheduled skill twice. The lock is `data/server.lock`; Windows and Linux drop it when the process ends, even after a crash.
-- **Keep it on 127.0.0.1.** The server only answers requests addressed to `localhost`, so another computer can't use it; to reach it from elsewhere, put it behind something that signs you in, never on an open port.
+- **Keep it on 127.0.0.1.** The server only answers requests addressed to `localhost`, so another computer can't use it. To reach it from elsewhere, create the owner account (People & access), set `WALAA_PUBLIC_HOSTS`, and put it behind https (see **People & access** above); never on an open port without accounts.
 - `WALAA_SCHEDULER=0` does what `--no-scheduler` does (the scheduler is on otherwise). `WALAA_DATA` picks the data folder.
 - Build the app first (`npm run build` in `frontend/`). The Docker image does all of this for you, and runs this same command.
 
@@ -552,7 +572,7 @@ The image is `walaa:0.2.0` (Python 3.11, `libatomic1` and Playwright's Chromium,
 python -m pytest
 ```
 
-603 tests, about a minute and a half. In `frontend/`, `npm run typecheck` checks the app's TypeScript and `npm run test` runs its Vitest tests. They never touch your own `data/` folder (skills, blocs, searches, memory and trash go to a temporary folder).
+619 tests, about a minute and a half. In `frontend/`, `npm run typecheck` checks the app's TypeScript and `npm run test` runs its Vitest tests. They never touch your own `data/` folder (skills, blocs, searches, memory and trash go to a temporary folder).
 
 ## Code style
 

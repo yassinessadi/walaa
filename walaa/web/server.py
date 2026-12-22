@@ -6,7 +6,11 @@
 
 It listens on 127.0.0.1 only. Actions (anything but reading) are accepted only
 from the dashboard itself, the Walaa extension, or local programs, so a web page
-you visit can't start a run or approve a step behind your back."""
+you visit can't start a run or approve a step behind your back.
+
+With accounts (walaa/core/accounts.py) every request also needs a signed-in person or an
+access token, and their role decides what they may do. On a server, WALAA_PUBLIC_HOSTS
+lists the names Walaa answers to besides localhost (then accounts are required)."""
 
 import json
 import os
@@ -34,6 +38,19 @@ MAX_BODY = 20 * 1024 * 1024
 SETTINGS = {"scheduler": True}
 STATE = {"scheduler": None}
 LOCAL_HOSTS = {"localhost", "127.0.0.1"}
+SESSION_COOKIE = "walaa_session"
+LOOPBACK = {"127.0.0.1", "::1"}
+# Read-like actions the pages send all the time, and account actions that write their own
+# readable line ("signed in", "token made"…): not written to the activity log as raw actions.
+QUIET = re.compile(
+    r"/(blocs/(check|code|graph)|agents/check|connectors/check|tools/[^/]+/[^/]+/preview|agents/[^/]+/notes/search|watch"
+    r"|auth/(sign-in|setup|password|tokens(/.*)?|settings)|users(/.*)?)"
+)
+
+
+def public_hosts() -> set:
+    """Names Walaa answers to besides localhost, when it runs on a server: WALAA_PUBLIC_HOSTS=walaa.example.com"""
+    return {h.strip().lower() for h in os.environ.get("WALAA_PUBLIC_HOSTS", "").split(",") if h.strip()}
 
 
 def scheduler_wanted() -> bool:
@@ -57,6 +74,16 @@ async def lifespan(_app):
 
 def _starting():
     from walaa.channels import telegram
+    from walaa.core import accounts
+
+    if accounts.has_accounts():
+        accounts.machine_token()  # for Claude Desktop's bridge on this computer
+    elif public_hosts():
+        print(
+            f"Walaa has no owner yet. Open it at https://{sorted(public_hosts())[0]} and create the owner "
+            f"account with this setup code: {accounts.setup_code()}",
+            flush=True,
+        )
 
     if scheduler_wanted():
         from walaa.skills.schedules import Scheduler
@@ -91,19 +118,306 @@ def trusted_origin(origin: str) -> bool:
     if re.fullmatch(r"chrome-extension://[a-p]{32}", origin):
         return True
     m = re.fullmatch(r"http://([^/]+)", origin)
-    return bool(m) and host_of(m.group(1)) in LOCAL_HOSTS
+    if m and host_of(m.group(1)) in LOCAL_HOSTS:
+        return True
+    m = re.fullmatch(r"https?://([^/]+)", origin)
+    return bool(m) and host_of(m.group(1)) in public_hosts()
+
+
+def from_here(request: Request) -> bool:
+    """Sent by this computer itself: from 127.0.0.1 to localhost (not through Docker or a network)."""
+    client = request.client.host if request.client else ""
+    return client in LOOPBACK and host_of(request.headers.get("host", "")) in LOCAL_HOSTS
+
+
+THIS_COMPUTER = {"id": "local", "username": "this-computer", "name": "This computer", "role": "owner"}
+
+
+def who(request: Request) -> dict | None:
+    """The person (or program, by its token) behind a request."""
+    from walaa.core import accounts
+
+    header = request.headers.get("authorization", "")
+    if header.lower().startswith("bearer "):
+        return accounts.from_token(header[7:].strip())
+    return accounts.from_session(request.cookies.get(SESSION_COOKIE, ""))
 
 
 @app.middleware("http")
 async def guard(request: Request, call_next):
+    from walaa.core import accounts
+
     # A web page can't point a name it owns at 127.0.0.1 and talk to us (DNS rebinding)...
-    if host_of(request.headers.get("host", "")) not in LOCAL_HOSTS:
+    if host_of(request.headers.get("host", "")) not in LOCAL_HOSTS | public_hosts():
         return JSONResponse({"detail": "Walaa only answers on localhost."}, status_code=403)
     # ...and a page on another site can't make your browser send us actions.
     origin = request.headers.get("origin")
-    if request.method not in ("GET", "HEAD", "OPTIONS") and origin and not trusted_origin(origin):
+    method, path = request.method, request.url.path
+    if method not in ("GET", "HEAD", "OPTIONS") and origin and not trusted_origin(origin):
         return JSONResponse({"detail": "Actions are only accepted from the Walaa dashboard."}, status_code=403)
-    return await call_next(request)
+    if method == "OPTIONS":
+        return await call_next(request)
+    user = who(request)
+    request.state.user = user
+    if not accounts.matches(accounts.EVERYONE, method, path):
+        if not accounts.has_accounts():
+            # As before accounts: this computer only. On a server, nothing until the owner exists.
+            if public_hosts() and not from_here(request):
+                return JSONResponse({"detail": "Create the owner account first", "setup": True}, status_code=401)
+        else:
+            if user is None and accounts.local_open() and from_here(request):
+                user = request.state.user = THIS_COMPUTER
+            if user is None:
+                return JSONResponse({"detail": "Sign in first", "signIn": True}, status_code=401)
+            refused = accounts.allowed(user["role"], method, path)
+            if refused:
+                return JSONResponse({"detail": refused}, status_code=403)
+    response = await call_next(request)
+    if method not in ("GET", "HEAD") and not QUIET.fullmatch(path) and (user or accounts.has_accounts()):
+        accounts.log(
+            "did",
+            user=user,
+            what=f"{method} {path}"[:200],
+            status=response.status_code,
+            via=(user or {}).get("token"),
+        )
+    return response
+
+
+def who_did(request: Request) -> str:
+    """How a decision is signed: the person's name, or "dashboard" before accounts."""
+    user = getattr(request.state, "user", None)
+    return user["username"] if user else "dashboard"
+
+
+# ------------------------------------------------------------------ accounts
+
+
+class SignIn(BaseModel):
+    username: str = Field(max_length=40)
+    password: str = Field(max_length=200)
+
+
+class Setup(SignIn):
+    name: str = Field("", max_length=60)
+    code: str = Field("", max_length=40)  # the setup code from the server's console, when not on this computer
+
+
+class NewUser(SignIn):
+    name: str = Field("", max_length=60)
+    role: str = Field("member", pattern="^(viewer|member|owner)$")
+
+
+class UserChange(BaseModel):
+    name: str | None = Field(None, max_length=60)
+    role: str | None = Field(None, pattern="^(viewer|member|owner)$")
+    disabled: bool | None = None
+    password: str | None = Field(None, max_length=200)
+
+
+class PasswordChange(BaseModel):
+    old: str = Field(max_length=200)
+    new: str = Field(max_length=200)
+
+
+class NewToken(BaseModel):
+    label: str = Field(max_length=60)
+    role: str | None = Field(None, pattern="^(viewer|member|owner)$")
+    days: int | None = Field(None, ge=1, le=3650)
+
+
+class AuthSettings(BaseModel):
+    localOpen: bool
+
+
+def auth_call(fn, *args, **kw):
+    from walaa.core import accounts
+
+    try:
+        return fn(*args, **kw)
+    except accounts.AuthError as err:
+        raise HTTPException(err.status, str(err))
+
+
+def secure(request: Request) -> bool:
+    return request.url.scheme == "https" or request.headers.get("x-forwarded-proto", "") == "https"
+
+
+def set_session(response: JSONResponse, request: Request, value: str):
+    from walaa.core import accounts
+
+    response.set_cookie(
+        SESSION_COOKIE,
+        value,
+        max_age=accounts.SESSION_DAYS * 86400,
+        httponly=True,
+        samesite="strict",
+        secure=secure(request),
+        path="/",
+    )
+
+
+def me(request: Request) -> dict:
+    user = getattr(request.state, "user", None)
+    if user is None:
+        raise HTTPException(401, "Sign in first")
+    return user
+
+
+@app.get("/auth/me")
+def auth_me(request: Request):
+    """Who is signed in, and what this Walaa asks for: the app shows sign-in or setup from this."""
+    from walaa.core import accounts
+
+    user = getattr(request.state, "user", None)
+    has = accounts.has_accounts()
+    here = from_here(request)
+    if user is None and has and accounts.local_open() and here:
+        user = THIS_COMPUTER
+    needed = has or (bool(public_hosts()) and not here)
+    return {
+        "user": user,
+        "accounts": has,
+        "signInNeeded": needed and user is None,
+        "canSetup": not has,
+        "setupNeedsCode": not has and not here,
+        "localOpen": accounts.local_open(),
+        "fromHere": here,
+        "server": bool(public_hosts()),
+    }
+
+
+@app.post("/auth/setup")
+def auth_setup(body: Setup, request: Request):
+    """The first account, the owner. On this computer no code is needed; from elsewhere, the
+    code the server printed in its console."""
+    from walaa.core import accounts
+
+    if not from_here(request) and not accounts.setup_code_ok(body.code):
+        raise HTTPException(403, "Type the setup code shown in the server's console (or its logs)")
+    user = auth_call(accounts.setup_owner, body.username, body.password, body.name)
+    accounts.forget_setup_code()
+    accounts.machine_token()
+    value, user = auth_call(accounts.sign_in, body.username, body.password, request.client.host if request.client else "")
+    response = JSONResponse({"user": user})
+    set_session(response, request, value)
+    return response
+
+
+@app.post("/auth/sign-in")
+def auth_sign_in(body: SignIn, request: Request):
+    from walaa.core import accounts
+
+    address = request.client.host if request.client else ""
+    value, user = auth_call(accounts.sign_in, body.username, body.password, address, request.headers.get("user-agent", ""))
+    response = JSONResponse({"user": user})
+    set_session(response, request, value)
+    return response
+
+
+@app.post("/auth/sign-out")
+def auth_sign_out(request: Request):
+    from walaa.core import accounts
+
+    accounts.sign_out(request.cookies.get(SESSION_COOKIE, ""))
+    response = JSONResponse({"signedOut": True})
+    response.delete_cookie(SESSION_COOKIE, path="/")
+    return response
+
+
+@app.post("/auth/password")
+def auth_password(body: PasswordChange, request: Request):
+    """Your own password; every browser you are signed in on is signed out."""
+    from walaa.core import accounts
+
+    user = me(request)
+    if user["id"] == "local":
+        raise HTTPException(400, "Sign in with your account to change its password")
+    auth_call(accounts.change_own_password, user["id"], body.old, body.new)
+    response = JSONResponse({"changed": True})
+    response.delete_cookie(SESSION_COOKIE, path="/")
+    return response
+
+
+@app.get("/auth/tokens")
+def auth_tokens(request: Request, everyone: bool = False):
+    """Your access tokens (the owner can see everyone's). The token itself is never shown again."""
+    from walaa.core import accounts
+
+    user = me(request)
+    return accounts.tokens_of(user, everyone and user["role"] == "owner")
+
+
+@app.post("/auth/tokens")
+def auth_new_token(body: NewToken, request: Request):
+    """A token for a program: send it as `Authorization: Bearer wla_…`. Shown only in this answer."""
+    from walaa.core import accounts
+
+    user = me(request)
+    if user["id"] == "local" or user.get("token"):
+        raise HTTPException(400, "Sign in with your account (not a token) to make a token")
+    value, kept = auth_call(accounts.make_token, user, body.label, body.role, body.days)
+    return {"token": value, **kept}
+
+
+@app.delete("/auth/tokens/{token_id}")
+def auth_revoke_token(token_id: str, request: Request):
+    from walaa.core import accounts
+
+    auth_call(accounts.revoke_token, token_id, me(request))
+    return {"revoked": token_id}
+
+
+@app.get("/auth/activity")
+def auth_activity(limit: int = 200, who: str = ""):
+    """Who did what (owner only): sign-ins, changes to people and tokens, and every action."""
+    from walaa.core import accounts
+
+    return accounts.activity(max(1, min(limit, 1000)), who.strip().lower())
+
+
+@app.put("/auth/settings")
+def auth_settings(body: AuthSettings):
+    """localOpen: requests from this computer itself (127.0.0.1) need no sign-in."""
+    from walaa.core import accounts
+
+    accounts.set_local_open(body.localOpen)
+    accounts.log("settings changed", user=None, localOpen=body.localOpen)
+    return {"localOpen": accounts.local_open()}
+
+
+@app.get("/users")
+def users_list():
+    from walaa.core import accounts
+
+    return accounts.list_users()
+
+
+@app.post("/users")
+def users_add(body: NewUser, request: Request):
+    from walaa.core import accounts
+
+    if not accounts.has_accounts():
+        raise HTTPException(400, "Create the owner account first")
+    return auth_call(accounts.add_user, body.username, body.password, body.role, body.name, request.state.user)
+
+
+@app.patch("/users/{user_id}")
+def users_change(user_id: str, body: UserChange, request: Request):
+    from walaa.core import accounts
+
+    return auth_call(accounts.change_user, user_id, me(request), **body.model_dump(exclude_none=True))
+
+
+@app.delete("/users/{user_id}")
+def users_remove(user_id: str, request: Request):
+    from walaa.core import accounts
+
+    user = me(request)
+    if user["id"] == user_id:
+        raise HTTPException(400, "You can't remove yourself: ask another owner")
+    auth_call(accounts.remove_user, user_id, user)
+    return {"removed": user_id}
 
 
 def safe_id(value) -> str:
@@ -711,11 +1025,11 @@ class Decision(BaseModel):
 
 
 @app.post("/approvals/{approval_id}")
-def decide_approval(approval_id: str, body: Decision):
+def decide_approval(approval_id: str, body: Decision, request: Request):
     from walaa.core import approvals
 
     try:
-        return approvals.public(approvals.decide(approval_id, body.decision, by="dashboard", edited=body.edited))
+        return approvals.public(approvals.decide(approval_id, body.decision, by=who_did(request), edited=body.edited))
     except KeyError:
         raise HTTPException(404, "No such approval")
     except approvals.NotPending as err:
