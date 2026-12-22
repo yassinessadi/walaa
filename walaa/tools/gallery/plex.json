@@ -3,6 +3,7 @@
   "name": "plex",
   "title": "Plex (your media server)",
   "about": "Your own Plex server: what is playing, your libraries, the latest added, search. Change the address to your server's (from Docker: http://host.docker.internal:32400)",
+  "category": "Media server",
   "base": "http://localhost:32400",
   "auth": {
     "type": "header",
@@ -37,15 +38,22 @@
       "about": "find films, shows, music in your libraries",
       "method": "GET",
       "path": "/hubs/search",
-      "params": {"query": "what to look for", "limit": "how many per kind (optional)"},
-      "required": ["query"]
+      "params": {
+        "query": "what to look for",
+        "limit": "how many per kind (optional)"
+      },
+      "required": [
+        "query"
+      ]
     },
     {
       "name": "refresh",
       "about": "scan one library for new files",
       "method": "GET",
       "path": "/library/sections/{section}/refresh",
-      "params": {"section": "the library's number (from libraries)"},
+      "params": {
+        "section": "the library's number (from libraries)"
+      },
       "risky": true
     }
   ]

@@ -205,3 +205,39 @@ def test_preview_shows_the_address_as_you_type_without_calling(env, api):
 
 def test_connectors_say_who_they_are():
     assert connectors.USER_AGENT.startswith("Walaa/") and "+http" in connectors.USER_AGENT
+
+
+def test_the_store_has_shelves_and_every_tool_that_sends_asks_first():
+    ready = {g["name"]: g for g in connectors.gallery()}
+    for name in (
+        "maps",
+        "shopify",
+        "woocommerce",
+        "facebook_page",
+        "instagram",
+        "home_assistant",
+        "radarr",
+        "todoist",
+        "dokploy",
+    ):
+        assert name in ready and ready[name]["category"] != "More"
+    for g in ready.values():
+        for a in g["actions"]:
+            assert a["risky"] or a["method"] == "GET"  # a POST, PUT or DELETE always asks
+    posting = [a for n in ("facebook_page", "instagram") for a in ready[n]["actions"] if a["method"] == "POST"]
+    assert posting and all(a["risky"] for a in posting)
+    assert all(not a["risky"] for a in ready["shopify"]["actions"])  # your shop: reads only
+    assert ready["woocommerce"]["auth"]["type"] == "basic"
+    assert all(a.get("live") is False for a in ready["maps"]["actions"])  # Nominatim: never as you type
+
+
+def test_basic_auth_and_actions_that_wait_for_the_button(api):
+    base, seen = api
+    spec = shop(base, auth={"type": "basic", "label": "Key:secret"})
+    spec["actions"][0]["live"] = False
+    connectors.save(spec)
+    vault.put("connector:shop", "ck_user:cs_secret")
+    toolkit.call("shop", "item", {"id": "1"})
+    assert seen[-1]["headers"]["Authorization"] == "Basic Y2tfdXNlcjpjc19zZWNyZXQ="
+    listed = next(t for t in toolkit.describe() if t["name"] == "shop")
+    assert not next(a for a in listed["actions"] if a["name"] == "item")["live"]

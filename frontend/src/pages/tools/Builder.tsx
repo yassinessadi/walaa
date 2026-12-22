@@ -214,6 +214,7 @@ export default function Builder(props: {
               <MenuItem value="none">No key</MenuItem>
               <MenuItem value="header">Yes, in a header (X-Api-Key…)</MenuItem>
               <MenuItem value="bearer">Yes, as a Bearer token</MenuItem>
+              <MenuItem value="basic">Yes, a user and password (Basic: paste “user:password”)</MenuItem>
               <MenuItem value="query">Yes, in the address (?api_key=…)</MenuItem>
             </TextField>
             {(form.auth.type === "header" || form.auth.type === "query") && (

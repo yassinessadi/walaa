@@ -3,6 +3,7 @@
   "name": "ntfy",
   "title": "Phone notifications (ntfy)",
   "about": "Send a notification to your phone with the free ntfy app: subscribe to a topic name only you know",
+  "category": "Everyday",
   "base": "https://ntfy.sh",
   "auth": {
     "type": "none"

@@ -3,6 +3,7 @@
   "name": "places",
   "title": "Places",
   "about": "Find a city or a place: its country, latitude and longitude (Open-Meteo, free, no key)",
+  "category": "Maps & places",
   "base": "https://geocoding-api.open-meteo.com/v1",
   "auth": {
     "type": "none"

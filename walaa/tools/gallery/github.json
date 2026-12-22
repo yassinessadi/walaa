@@ -3,6 +3,7 @@
   "name": "github",
   "title": "GitHub",
   "about": "Public repositories on GitHub: details, the latest release, search (no key, 60 asks an hour)",
+  "category": "Developers",
   "base": "https://api.github.com",
   "auth": {
     "type": "none"

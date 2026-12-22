@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "name": "home_assistant",
+  "title": "Home Assistant",
+  "category": "Home & devices",
+  "about": "Your Home Assistant at home: read lights, sensors and switches, and turn things on or off (that asks you first). Change the address if it isn't on this computer",
+  "base": "http://localhost:8123/api",
+  "auth": {
+    "type": "bearer",
+    "label": "Long-lived access token",
+    "help": "Home Assistant → your profile → Security → Long-lived access tokens → Create token"
+  },
+  "actions": [
+    {
+      "name": "states",
+      "about": "everything it knows: each light, sensor and switch with its state",
+      "method": "GET",
+      "path": "/states",
+      "params": {}
+    },
+    {
+      "name": "state",
+      "about": "one thing's state",
+      "method": "GET",
+      "path": "/states/{entity_id}",
+      "params": {
+        "entity_id": "e.g. light.kitchen or sensor.living_room_temperature"
+      }
+    },
+    {
+      "name": "do",
+      "about": "do something: turn on or off, open, lock…",
+      "method": "POST",
+      "path": "/services/{domain}/{service}",
+      "params": {
+        "domain": "e.g. light, switch, cover",
+        "service": "e.g. turn_on, turn_off, toggle",
+        "entity_id": "e.g. light.kitchen"
+      },
+      "required": [
+        "entity_id"
+      ]
+    }
+  ]
+}

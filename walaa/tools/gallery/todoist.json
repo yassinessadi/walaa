@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "name": "todoist",
+  "title": "Todoist",
+  "category": "Everyday",
+  "about": "Your Todoist tasks: read today's, and add new ones (adding asks you first)",
+  "base": "https://api.todoist.com/api/v1",
+  "auth": {
+    "type": "bearer",
+    "label": "Todoist API token",
+    "help": "Todoist → Settings → Integrations → Developer → API token"
+  },
+  "actions": [
+    {
+      "name": "tasks",
+      "about": "your open tasks",
+      "method": "GET",
+      "path": "/tasks",
+      "params": {
+        "project_id": "optional: one project"
+      }
+    },
+    {
+      "name": "add",
+      "about": "add a task",
+      "method": "POST",
+      "path": "/tasks",
+      "params": {
+        "content": "the task",
+        "due_string": "optional: e.g. tomorrow at 9",
+        "priority": "optional: 1 (normal) to 4 (urgent)"
+      },
+      "required": [
+        "content"
+      ]
+    }
+  ]
+}

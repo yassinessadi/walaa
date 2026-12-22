@@ -3,6 +3,7 @@
   "name": "wikipedia",
   "title": "Wikipedia",
   "about": "The short summary of a Wikipedia article (free, no key)",
+  "category": "Everyday",
   "base": "https://en.wikipedia.org/api/rest_v1",
   "auth": {
     "type": "none"

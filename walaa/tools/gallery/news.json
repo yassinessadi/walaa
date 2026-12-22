@@ -3,6 +3,7 @@
   "name": "news",
   "title": "News",
   "about": "Headlines and articles from NewsAPI.org (needs a free key)",
+  "category": "Everyday",
   "base": "https://newsapi.org/v2",
   "auth": {
     "type": "header",

@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "name": "sonarr",
+  "title": "Sonarr (series)",
+  "category": "Media server",
+  "about": "Your Sonarr: your series, the episodes coming and what is downloading. Change the address if it isn't on this computer",
+  "base": "http://localhost:8989/api/v3",
+  "auth": {
+    "type": "header",
+    "name": "X-Api-Key",
+    "label": "Sonarr API key",
+    "help": "Sonarr → Settings → General → Security → API Key"
+  },
+  "actions": [
+    {
+      "name": "series",
+      "about": "every series in your library",
+      "method": "GET",
+      "path": "/series",
+      "params": {}
+    },
+    {
+      "name": "coming",
+      "about": "episodes coming",
+      "method": "GET",
+      "path": "/calendar",
+      "params": {
+        "start": "from, e.g. 2026-12-01",
+        "end": "to, e.g. 2026-12-31"
+      }
+    },
+    {
+      "name": "queue",
+      "about": "what is downloading",
+      "method": "GET",
+      "path": "/queue",
+      "params": {}
+    },
+    {
+      "name": "lookup",
+      "about": "find a series to add",
+      "method": "GET",
+      "path": "/series/lookup",
+      "params": {
+        "term": "its title"
+      },
+      "required": [
+        "term"
+      ]
+    }
+  ]
+}

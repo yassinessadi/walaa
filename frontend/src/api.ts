@@ -178,7 +178,7 @@ export interface Connector {
   title: string;
   about: string;
   base: string;
-  auth: { type: "none" | "header" | "query" | "bearer"; name?: string; label?: string; help?: string };
+  auth: { type: "none" | "header" | "query" | "bearer" | "basic"; name?: string; label?: string; help?: string };
   actions: ConnectorAction[];
   on?: boolean;
   from?: string;
@@ -187,7 +187,7 @@ export interface Connector {
 /** GET /connectors: a broken file is listed with what's wrong. */
 export type ConnectorFile = (Connector & { ok: true }) | { ok: false; name: string; title: string; error: string };
 
-export type GalleryConnector = Connector & { installed: boolean; needsKey: boolean };
+export type GalleryConnector = Connector & { installed: boolean; needsKey: boolean; category?: string };
 
 export interface BlocInfo {
   name: string;
@@ -559,6 +559,16 @@ export interface AppSettings {
   ai: AiSettings;
   telegram: TelegramStatus;
   claudeDesktop: DesktopStatus;
+  setup: SetupState;
+}
+
+/** The first-run setup (GET /settings/setup): where keys go, and the .env file it writes. */
+export interface SetupState {
+  done: boolean;
+  keys: "env" | "vault";
+  envFile: { path: string; exists: boolean; writable: boolean };
+  encrypted: boolean;
+  docker: boolean;
 }
 
 export interface Recording {
@@ -865,6 +875,9 @@ export const api = {
   overview: () => call<Overview>("GET", "/overview"),
   insights: () => call<Insight[]>("GET", "/insights"),
   settings: () => call<AppSettings>("GET", "/settings"),
+  setupState: () => call<SetupState>("GET", "/settings/setup"),
+  setSetup: (body: { keys?: "env" | "vault"; done?: boolean }) =>
+    call<SetupState & { moved: number }>("PUT", "/settings/setup", body),
   ask: (text: string) => call<Proposal>("POST", "/ask", { text }),
   runBloc: (name: string, inputs: Record<string, string>) =>
     call<{ started: boolean; id: string }>("POST", `/blocs/${encodeURIComponent(name)}/run`, { inputs }),

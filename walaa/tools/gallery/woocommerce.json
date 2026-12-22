@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "name": "woocommerce",
+  "title": "WooCommerce (your shop)",
+  "category": "Shops & products",
+  "about": "Your own WooCommerce shop: orders, products, sales. Change the address to your site's. Changing stock asks you first",
+  "base": "https://your-shop.example/wp-json/wc/v3",
+  "auth": {
+    "type": "basic",
+    "label": "Consumer key:consumer secret",
+    "help": "WordPress → WooCommerce → Settings → Advanced → REST API → Add key, then paste both as ck_…:cs_…"
+  },
+  "actions": [
+    {
+      "name": "orders",
+      "about": "the latest orders",
+      "method": "GET",
+      "path": "/orders",
+      "params": {
+        "status": "pending, processing, completed… (any if left out)",
+        "per_page": "how many (10 if left out)"
+      }
+    },
+    {
+      "name": "order",
+      "about": "one order",
+      "method": "GET",
+      "path": "/orders/{id}",
+      "params": {
+        "id": "the order's id"
+      }
+    },
+    {
+      "name": "products",
+      "about": "your products and their stock",
+      "method": "GET",
+      "path": "/products",
+      "params": {
+        "search": "optional words",
+        "per_page": "how many (10 if left out)"
+      }
+    },
+    {
+      "name": "sales",
+      "about": "the sales report",
+      "method": "GET",
+      "path": "/reports/sales",
+      "params": {
+        "period": "week, month, last_month or year"
+      }
+    },
+    {
+      "name": "set_stock",
+      "about": "change a product's stock",
+      "method": "PUT",
+      "path": "/products/{id}",
+      "params": {
+        "id": "the product's id",
+        "stock_quantity": "how many there are now"
+      },
+      "required": [
+        "stock_quantity"
+      ]
+    }
+  ]
+}

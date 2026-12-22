@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "name": "instagram",
+  "title": "Instagram (business or creator)",
+  "category": "Posting",
+  "about": "Post a photo with a caption to an Instagram business or creator account linked to your Facebook Page, through Meta's official Graph API: make it, then publish it (both ask you first)",
+  "base": "https://graph.facebook.com/v23.0",
+  "auth": {
+    "type": "bearer",
+    "label": "Access token (instagram_content_publish)",
+    "help": "developers.facebook.com → your app → a token with instagram_basic, instagram_content_publish, pages_read_engagement; your Instagram account id comes from GET /{page-id}?fields=instagram_business_account"
+  },
+  "actions": [
+    {
+      "name": "make_photo",
+      "about": "step 1: make a photo post from an https picture and a caption (gives its id)",
+      "method": "POST",
+      "path": "/{account_id}/media",
+      "params": {
+        "account_id": "your Instagram account id",
+        "image_url": "the picture's https address (JPEG)",
+        "caption": "the text, with #tags"
+      },
+      "required": [
+        "image_url"
+      ]
+    },
+    {
+      "name": "publish",
+      "about": "step 2: publish the post made in step 1",
+      "method": "POST",
+      "path": "/{account_id}/media_publish",
+      "params": {
+        "account_id": "your Instagram account id",
+        "creation_id": "the id step 1 gave"
+      },
+      "required": [
+        "creation_id"
+      ]
+    },
+    {
+      "name": "latest",
+      "about": "your latest posts",
+      "method": "GET",
+      "path": "/{account_id}/media",
+      "params": {
+        "account_id": "your Instagram account id",
+        "limit": "how many"
+      },
+      "fixed": {
+        "fields": "caption,media_type,permalink,timestamp,like_count,comments_count",
+        "limit": 10
+      }
+    }
+  ]
+}

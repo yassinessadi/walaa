@@ -3,6 +3,7 @@
   "name": "holidays",
   "title": "Public holidays",
   "about": "Public holidays of a country (Nager.Date, free, no key)",
+  "category": "Everyday",
   "base": "https://date.nager.at/api/v3",
   "auth": {
     "type": "none"

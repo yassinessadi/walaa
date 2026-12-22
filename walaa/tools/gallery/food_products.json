@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "name": "food_products",
+  "title": "Food products (Open Food Facts)",
+  "category": "Shops & products",
+  "about": "Look up a food product by its barcode: ingredients, Nutri-Score, allergens, brands (open data, no key)",
+  "base": "https://world.openfoodfacts.org/api/v2",
+  "auth": {
+    "type": "none"
+  },
+  "actions": [
+    {
+      "name": "barcode",
+      "about": "one product by its barcode",
+      "method": "GET",
+      "path": "/product/{code}",
+      "params": {
+        "code": "the barcode, e.g. 3017620422003"
+      },
+      "fixed": {
+        "fields": "product_name,brands,nutriscore_grade,ingredients_text,allergens_tags,quantity,image_url"
+      }
+    },
+    {
+      "name": "search",
+      "about": "products by category or brand",
+      "method": "GET",
+      "path": "/search",
+      "params": {
+        "categories_tags_en": "e.g. chocolate spreads",
+        "brands_tags": "e.g. ferrero",
+        "page_size": "how many (24 if left out)"
+      },
+      "fixed": {
+        "fields": "code,product_name,brands,nutriscore_grade",
+        "page_size": 24
+      }
+    }
+  ]
+}

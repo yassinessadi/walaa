@@ -26,13 +26,14 @@ in a bloc, in the editor's list, for agents, Telegram and Claude Desktop.
 Safety, the same rules as every tool:
 - An action that isn't GET (it sends, changes or deletes something) is always risky: it
   runs only after your yes, every time. A GET can be marked risky too, never the other way.
-- A key (auth "header", "query" or "bearer") is kept in the encrypted vault, set in
+- A key (auth "header", "query", "bearer" or "basic", "user:password") is kept in the vault, set in
   Tools; it is never in the file, never shown again and never in an error message.
 - Only https:// addresses, or http:// on this computer (a local service).
 - Nothing is called when you install or save a connector: only when a bloc, an agent,
   Telegram, Claude Desktop or "Try it" on the Tools page uses one of its actions.
 """
 
+import base64
 import json
 import re
 from pathlib import Path
@@ -49,7 +50,7 @@ NAME_RE = re.compile(r"^[a-z][a-z0-9_]{1,29}$")
 ACTION_RE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 PARAM_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,39}$")
 METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
-AUTH_TYPES = ("none", "header", "query", "bearer")
+AUTH_TYPES = ("none", "header", "query", "bearer", "basic")
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "[::1]", "::1", "host.docker.internal")  # the last: this computer, from Docker
 MAX_ANSWER = 2_000_000  # bytes read from an answer
 TIMEOUT = 20
@@ -156,6 +157,8 @@ def check(spec) -> dict:
                 "fixed": fixed,
                 # anything that isn't a GET sends, changes or deletes: it always asks you first
                 "risky": method != "GET" or bool(a.get("risky")),
+                # "live": false: Try it waits for the button, never calls as you type (for APIs that ask that)
+                **({"live": False} if a.get("live") is False else {}),
             }
         )
     return {
@@ -193,6 +196,8 @@ def request_of(spec: dict, action: dict, values: dict, secret: str | None) -> di
         headers[auth["name"]] = secret or ""
     elif auth["type"] == "bearer":
         headers["Authorization"] = f"Bearer {secret or ''}"
+    elif auth["type"] == "basic":  # the key is "user:password" (WooCommerce: consumer key:consumer secret)
+        headers["Authorization"] = "Basic " + base64.b64encode((secret or "").encode("utf-8")).decode("ascii")
     elif auth["type"] == "query":
         query[auth["name"]] = secret or ""
     method = action["method"]
@@ -277,7 +282,7 @@ def to_tool(spec: dict) -> Tool:
                 tuple(a["required"]),
                 a["risky"],
                 preview=lambda values, a=a: request_of(spec, a, values, None)["shown"],
-                live=a["method"] == "GET" and not a["risky"],
+                live=a["method"] == "GET" and not a["risky"] and a.get("live", True),
             )
         )
     return tool
@@ -350,7 +355,9 @@ def gallery() -> list[dict]:
     installed = {c["name"] for c in load_all()}
     out = []
     for f in sorted(GALLERY.glob("*.json")):
-        spec = check(json.loads(f.read_text(encoding="utf-8")))
+        raw = json.loads(f.read_text(encoding="utf-8"))
+        spec = check(raw)
+        spec["category"] = str(raw.get("category") or "More")  # its shelf in the store
         spec["installed"] = spec["name"] in installed
         spec["needsKey"] = spec["auth"]["type"] != "none"
         out.append(spec)

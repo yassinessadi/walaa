@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "name": "shopify",
+  "title": "Shopify (your shop)",
+  "category": "Shops & products",
+  "about": "Your own Shopify shop: orders, products and stock. Change the address to your shop's (your-shop.myshopify.com). Reads only",
+  "base": "https://your-shop.myshopify.com/admin/api/2026-07",
+  "auth": {
+    "type": "header",
+    "name": "X-Shopify-Access-Token",
+    "label": "Admin API access token",
+    "help": "Shopify admin → Settings → Apps → Develop apps → Create an app → Admin API scopes (read_orders, read_products) → Install → copy the token"
+  },
+  "actions": [
+    {
+      "name": "orders",
+      "about": "the latest orders",
+      "method": "GET",
+      "path": "/orders.json",
+      "params": {
+        "status": "open, closed, cancelled or any (open if left out)",
+        "limit": "how many (1–250, 50 if left out)"
+      }
+    },
+    {
+      "name": "order",
+      "about": "one order",
+      "method": "GET",
+      "path": "/orders/{id}.json",
+      "params": {
+        "id": "the order's number id"
+      }
+    },
+    {
+      "name": "count",
+      "about": "how many orders",
+      "method": "GET",
+      "path": "/orders/count.json",
+      "params": {
+        "status": "open, closed or any"
+      }
+    },
+    {
+      "name": "products",
+      "about": "your products, with their variants and stock",
+      "method": "GET",
+      "path": "/products.json",
+      "params": {
+        "title": "optional: only these words in the title",
+        "limit": "how many (50 if left out)"
+      }
+    },
+    {
+      "name": "product",
+      "about": "one product",
+      "method": "GET",
+      "path": "/products/{id}.json",
+      "params": {
+        "id": "the product's id"
+      }
+    }
+  ]
+}

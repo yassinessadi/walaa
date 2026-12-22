@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "name": "radarr",
+  "title": "Radarr (films)",
+  "category": "Media server",
+  "about": "Your Radarr: the films it watches for, what is coming and what is downloading. Change the address if it isn't on this computer",
+  "base": "http://localhost:7878/api/v3",
+  "auth": {
+    "type": "header",
+    "name": "X-Api-Key",
+    "label": "Radarr API key",
+    "help": "Radarr → Settings → General → Security → API Key"
+  },
+  "actions": [
+    {
+      "name": "films",
+      "about": "every film in your library",
+      "method": "GET",
+      "path": "/movie",
+      "params": {}
+    },
+    {
+      "name": "coming",
+      "about": "films coming out",
+      "method": "GET",
+      "path": "/calendar",
+      "params": {
+        "start": "from, e.g. 2026-12-01",
+        "end": "to, e.g. 2026-12-31"
+      }
+    },
+    {
+      "name": "queue",
+      "about": "what is downloading",
+      "method": "GET",
+      "path": "/queue",
+      "params": {}
+    },
+    {
+      "name": "lookup",
+      "about": "find a film to add",
+      "method": "GET",
+      "path": "/movie/lookup",
+      "params": {
+        "term": "its title"
+      },
+      "required": [
+        "term"
+      ]
+    }
+  ]
+}

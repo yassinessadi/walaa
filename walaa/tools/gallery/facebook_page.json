@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "name": "facebook_page",
+  "title": "Facebook Page",
+  "category": "Posting",
+  "about": "Your Facebook Page, through Meta's official Graph API: post text, a link or a photo (every post asks you first), and read its latest posts",
+  "base": "https://graph.facebook.com/v23.0",
+  "auth": {
+    "type": "bearer",
+    "label": "Page access token",
+    "help": "developers.facebook.com → your app → Graph API Explorer: a Page access token with pages_manage_posts, pages_read_engagement (make it long-lived)"
+  },
+  "actions": [
+    {
+      "name": "post",
+      "about": "post text and an optional link on your Page",
+      "method": "POST",
+      "path": "/{page_id}/feed",
+      "params": {
+        "page_id": "your Page's id",
+        "message": "the text",
+        "link": "optional: a link to share"
+      },
+      "required": [
+        "message"
+      ]
+    },
+    {
+      "name": "photo",
+      "about": "post a photo (an https address) with a caption",
+      "method": "POST",
+      "path": "/{page_id}/photos",
+      "params": {
+        "page_id": "your Page's id",
+        "url": "the picture's https address",
+        "caption": "the text"
+      },
+      "required": [
+        "url"
+      ]
+    },
+    {
+      "name": "posts",
+      "about": "your Page's latest posts",
+      "method": "GET",
+      "path": "/{page_id}/posts",
+      "params": {
+        "page_id": "your Page's id",
+        "limit": "how many (10 if left out)"
+      },
+      "fixed": {
+        "fields": "message,created_time,permalink_url",
+        "limit": 10
+      }
+    }
+  ]
+}

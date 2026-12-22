@@ -331,17 +331,100 @@ function Details(props: { t: Tool; spec?: Connector; onClose: () => void; onChan
   );
 }
 
-/** Ready connectors to install with one click. */
-function Gallery({ items, onInstalled }: { items: GalleryConnector[] | null; onInstalled: (name: string) => void }) {
+/** The order of the store's shelves; a connector names its own (anything else goes last, under "More"). */
+const SHELVES = ["Everyday", "Maps & places", "Shops & products", "Posting", "Media server", "Home & devices", "Developers"];
+
+/** The tool store: ready connectors to install with one click, or remove; and a way to make your own. */
+function Gallery(props: { items: GalleryConnector[] | null; onInstalled: (name: string) => void; onRemoved: () => void }) {
+  const { items, onInstalled, onRemoved } = props;
   const say = useNotify();
+  const navigate = useNavigate();
+  const [ask, dialog] = useConfirm();
   const [busy, setBusy] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [shelf, setShelf] = useState<string>("All");
   if (!items) return <CircularProgress />;
+  const shelfOf = (g: GalleryConnector) => (SHELVES.includes(g.category ?? "") ? (g.category as string) : "More");
+  const shelves = [
+    "All",
+    ...SHELVES.filter((s) => items.some((g) => shelfOf(g) === s)),
+    ...(items.some((g) => shelfOf(g) === "More") ? ["More"] : []),
+  ];
+  const words = query.trim().toLowerCase();
+  const shown = items.filter(
+    (g) =>
+      (shelf === "All" || shelfOf(g) === shelf) &&
+      (!words || `${g.name} ${g.title} ${g.about} ${g.category ?? ""}`.toLowerCase().includes(words)),
+  );
+
+  const install = async (g: GalleryConnector) => {
+    setBusy(g.name);
+    try {
+      await api.install(g.name);
+      say(`${g.title} installed: use it in blocs as ${g.name}.${g.actions[0].name}.`);
+      onInstalled(g.name);
+    } catch (err) {
+      say(messageOf(err), true);
+    } finally {
+      setBusy(null);
+    }
+  };
+  const remove = (g: GalleryConnector) =>
+    ask({
+      title: `Remove ${g.title}?`,
+      text: "It goes to the trash (you can put it back). Blocs and agents that use it stop at that step. Its key stays saved until you remove it.",
+      label: "Remove",
+      danger: true,
+      onYes: async () => {
+        setBusy(g.name);
+        try {
+          await api.deleteConnector(g.name);
+          say(`${g.title} removed.`);
+          onRemoved();
+        } catch (err) {
+          say(messageOf(err), true);
+        } finally {
+          setBusy(null);
+        }
+      },
+    });
+
   return (
     <Stack spacing={2}>
+      {dialog}
       <Alert severity="info" icon={<ShieldOutlined />}>
-        Each one talks to one public API, only when a bloc, an agent or Try it uses it. Nothing is called when you install.
-        Actions that send something always ask you first.
+        Each tool talks to one official API, only when a bloc, an agent or Try it uses it: nothing is called when you install.
+        Keys go where you chose in Setup. Anything that sends, posts, buys or changes something always asks you first.
       </Alert>
+      <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} sx={{ alignItems: { sm: "center" } }}>
+        <TextField
+          size="small"
+          placeholder="Search the store"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          sx={{ minWidth: 240 }}
+          slotProps={{
+            input: {
+              startAdornment: (
+                <InputAdornment position="start">
+                  <SearchRounded fontSize="small" />
+                </InputAdornment>
+              ),
+            },
+          }}
+        />
+        <Stack direction="row" sx={{ flexWrap: "wrap", gap: 0.75 }}>
+          {shelves.map((s) => (
+            <Chip
+              key={s}
+              label={s}
+              color={shelf === s ? "primary" : "default"}
+              variant={shelf === s ? "filled" : "outlined"}
+              onClick={() => setShelf(s)}
+            />
+          ))}
+        </Stack>
+      </Stack>
       <Box
         sx={{
           display: "grid",
@@ -353,7 +436,7 @@ function Gallery({ items, onInstalled }: { items: GalleryConnector[] | null; onI
           },
         }}
       >
-        {items.map((g) => (
+        {shown.map((g) => (
           <Card key={g.name} variant="outlined" sx={{ p: 2, display: "flex", flexDirection: "column" }}>
             <Stack direction="row" spacing={1.5} sx={{ alignItems: "center", mb: 1 }}>
               <ToolIcon name={g.name} />
@@ -363,6 +446,7 @@ function Gallery({ items, onInstalled }: { items: GalleryConnector[] | null; onI
                   {new URL(g.base).hostname}
                 </Typography>
               </Box>
+              <Chip size="small" variant="outlined" label={shelfOf(g)} />
             </Stack>
             <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }}>
               {g.about}
@@ -372,40 +456,54 @@ function Gallery({ items, onInstalled }: { items: GalleryConnector[] | null; onI
                 <Chip key={a.name} size="small" variant="outlined" label={a.name} color={a.risky ? "warning" : "default"} />
               ))}
               {g.needsKey ? (
-                <Chip size="small" icon={<KeyOutlined />} label="needs a free key" />
+                <Chip size="small" icon={<KeyOutlined />} label={g.auth.label || "needs a key"} />
               ) : (
                 <Chip size="small" color="success" variant="outlined" label="no key" />
               )}
             </Stack>
             {g.installed ? (
-              <Button variant="outlined" disabled startIcon={<CheckRounded />}>
-                Installed
-              </Button>
+              <Stack direction="row" spacing={1}>
+                <Button
+                  variant="outlined"
+                  sx={{ flex: 1 }}
+                  startIcon={<CheckRounded />}
+                  onClick={() => navigate(`/tools?open=${g.name}`)}
+                >
+                  Installed: open
+                </Button>
+                <Tooltip title="Remove">
+                  <span>
+                    <IconButton aria-label={`Remove ${g.title}`} disabled={busy === g.name} onClick={() => remove(g)}>
+                      <DeleteOutlineOutlined />
+                    </IconButton>
+                  </span>
+                </Tooltip>
+              </Stack>
             ) : (
               <Button
                 variant="contained"
                 disableElevation
                 disabled={busy === g.name}
                 startIcon={busy === g.name ? <CircularProgress size={14} /> : <AddRounded />}
-                onClick={async () => {
-                  setBusy(g.name);
-                  try {
-                    await api.install(g.name);
-                    say(`${g.title} installed: use it in blocs as ${g.name}.${g.actions[0].name}.`);
-                    onInstalled(g.name);
-                  } catch (err) {
-                    say(messageOf(err), true);
-                  } finally {
-                    setBusy(null);
-                  }
-                }}
+                onClick={() => void install(g)}
               >
                 Install
               </Button>
             )}
           </Card>
         ))}
+        <Card variant="outlined" sx={{ p: 2, display: "flex", flexDirection: "column", borderStyle: "dashed" }}>
+          <Typography sx={{ fontWeight: 700, mb: 1 }}>Not here? Make your own</Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }}>
+            Any web API with a key (your shop, a price list, a search service, a company tool): give its address, its key and its
+            actions, without code. Walaa checks it as you type.
+          </Typography>
+          <Button sx={{ mt: 1.5 }} variant="outlined" startIcon={<AddRounded />} onClick={() => navigate("/tools/new")}>
+            Make a connector
+          </Button>
+        </Card>
       </Box>
+      {!shown.length && <Typography color="text.secondary">Nothing in the store matches “{query}”.</Typography>}
     </Stack>
   );
 }
@@ -506,7 +604,7 @@ export default function Tools() {
           iconPosition="start"
           label={`Installed${tools ? ` · ${tools.length}` : ""}`}
         />
-        <Tab value="gallery" icon={<StorefrontOutlined />} iconPosition="start" label="Gallery" />
+        <Tab value="gallery" icon={<StorefrontOutlined />} iconPosition="start" label="Store" />
         <Tab
           value="new"
           icon={<AddRounded />}
@@ -582,6 +680,7 @@ export default function Tools() {
             await load();
             navigate(`/tools?open=${n}`);
           }}
+          onRemoved={() => void load()}
         />
       )}
 

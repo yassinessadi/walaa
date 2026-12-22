@@ -3,6 +3,7 @@
   "name": "jellyfin",
   "title": "Jellyfin (your media server)",
   "about": "Your own Jellyfin server: what is playing, your libraries, the latest added, search. Change the address to your server's (from Docker: http://host.docker.internal:8096)",
+  "category": "Media server",
   "base": "http://localhost:8096",
   "auth": {
     "type": "header",
@@ -17,7 +18,9 @@
       "method": "GET",
       "path": "/Sessions",
       "params": {},
-      "fixed": {"ActiveWithinSeconds": 960}
+      "fixed": {
+        "ActiveWithinSeconds": 960
+      }
     },
     {
       "name": "search",
@@ -29,16 +32,29 @@
         "IncludeItemTypes": "optional: Movie, Series, Episode, Audio…",
         "Limit": "how many (20 if left out)"
       },
-      "required": ["searchTerm"],
-      "fixed": {"Recursive": true, "Limit": 20}
+      "required": [
+        "searchTerm"
+      ],
+      "fixed": {
+        "Recursive": true,
+        "Limit": 20
+      }
     },
     {
       "name": "latest",
       "about": "the latest added films and episodes",
       "method": "GET",
       "path": "/Items",
-      "params": {"Limit": "how many (20 if left out)"},
-      "fixed": {"Recursive": true, "SortBy": "DateCreated", "SortOrder": "Descending", "IncludeItemTypes": "Movie,Episode", "Limit": 20}
+      "params": {
+        "Limit": "how many (20 if left out)"
+      },
+      "fixed": {
+        "Recursive": true,
+        "SortBy": "DateCreated",
+        "SortOrder": "Descending",
+        "IncludeItemTypes": "Movie,Episode",
+        "Limit": 20
+      }
     },
     {
       "name": "libraries",

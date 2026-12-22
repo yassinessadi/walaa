@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "name": "maps",
+  "title": "Maps (OpenStreetMap)",
+  "category": "Maps & places",
+  "about": "Find a place, an address or things nearby (\"pharmacy near Rabat\"), and the address of a point, from OpenStreetMap's Nominatim (free, no key, light personal use, as its rules ask)",
+  "base": "https://nominatim.openstreetmap.org",
+  "auth": {
+    "type": "none"
+  },
+  "actions": [
+    {
+      "name": "find",
+      "about": "places matching words: name, address, latitude and longitude, kind",
+      "method": "GET",
+      "path": "/search",
+      "params": {
+        "q": "what and where, e.g. pharmacy near Rabat",
+        "limit": "how many (1–40, 10 if left out)",
+        "countrycodes": "optional: only these countries, e.g. ma,fr"
+      },
+      "required": [
+        "q"
+      ],
+      "fixed": {
+        "format": "jsonv2",
+        "addressdetails": 1,
+        "limit": 10
+      },
+      "live": false
+    },
+    {
+      "name": "address",
+      "about": "the address at a point",
+      "method": "GET",
+      "path": "/reverse",
+      "params": {
+        "lat": "e.g. 34.02",
+        "lon": "e.g. -6.83"
+      },
+      "required": [
+        "lat",
+        "lon"
+      ],
+      "fixed": {
+        "format": "jsonv2"
+      },
+      "live": false
+    }
+  ]
+}

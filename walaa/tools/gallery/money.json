@@ -3,6 +3,7 @@
   "name": "money",
   "title": "Exchange rates",
   "about": "Today's exchange rates for a currency (open.er-api.com, free, no key)",
+  "category": "Everyday",
   "base": "https://open.er-api.com/v6",
   "auth": {
     "type": "none"

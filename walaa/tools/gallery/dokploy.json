@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "name": "dokploy",
+  "title": "Dokploy",
+  "category": "Developers",
+  "about": "Your Dokploy: your projects and their apps, and redeploy one (that asks you first). Change the address to your Dokploy's",
+  "base": "https://dokploy.example.com/api",
+  "auth": {
+    "type": "header",
+    "name": "x-api-key",
+    "label": "Dokploy API key",
+    "help": "Dokploy → Settings → Profile → API/CLI → Generate"
+  },
+  "actions": [
+    {
+      "name": "projects",
+      "about": "your projects, with their apps and compose services",
+      "method": "GET",
+      "path": "/project.all",
+      "params": {}
+    },
+    {
+      "name": "deploy_app",
+      "about": "redeploy an application",
+      "method": "POST",
+      "path": "/application.deploy",
+      "params": {
+        "applicationId": "the app's id (from projects)"
+      },
+      "required": [
+        "applicationId"
+      ]
+    },
+    {
+      "name": "deploy_compose",
+      "about": "redeploy a compose service",
+      "method": "POST",
+      "path": "/compose.deploy",
+      "params": {
+        "composeId": "the compose's id (from projects)"
+      },
+      "required": [
+        "composeId"
+      ]
+    }
+  ]
+}
