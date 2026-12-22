@@ -299,7 +299,11 @@ def local_web_find(system, schema, content, query, http=None, searcher=None, bud
     if not settings.local_search():
         raise AIUnavailable("a local model can search only with “Let the local model search the web” turned on in Settings → AI")
     try:
+        from walaa.find.jobs import step
+
+        step(f"Searching for “{query}” with {settings.search_engine() or 'the search engine'}")
         found = (searcher or websearch.search)(query)
+        step(f"Found {len(found)} pages; the local model is picking the best")
     except websearch.SearchError as err:
         raise AIUnavailable(str(err)) from err
     links = [

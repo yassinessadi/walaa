@@ -237,6 +237,56 @@ export type Review =
   | { title: string; kind: "fields"; data: Record<string, Cell> }
   | { title: string; kind: "text"; data: string };
 
+/** One event of a run's trace (Inspect). */
+export interface TraceEvent {
+  type: "step" | "agent" | "turn";
+  ms: number; // since the run started
+  inside?: string; // the bloc it happened in, when a bloc used another
+  // step
+  step?: string;
+  line?: number;
+  // agent
+  agent?: string;
+  depth?: number;
+  goal?: string;
+  model?: string;
+  tools?: string[];
+  rules?: string[];
+  // turn
+  turn?: number;
+  thought?: string;
+  action?: string;
+  input?: string;
+  values?: Record<string, string>;
+  thinking?: number;
+  // all
+  result?: string;
+  error?: string;
+  took?: number;
+}
+
+export interface InspectSummary {
+  id?: string;
+  file?: string;
+  bloc: string;
+  source?: string;
+  status: string;
+  startedAt: string;
+  endedAt?: string;
+  result?: string | null;
+  error?: string;
+  agents: string[];
+  turns: number;
+  steps: number;
+  problems: number;
+  ms: number;
+}
+
+export interface InspectRun extends BlocRun {
+  trace?: TraceEvent[];
+  inputs?: Record<string, string>;
+}
+
 export interface ListInfo {
   name: string;
   title: string;
@@ -465,6 +515,18 @@ export interface WatchSession {
   steps: { text: string; value?: string; private?: boolean }[];
 }
 
+/** A search running in the background (it goes on when the page reloads). */
+export interface FindJob {
+  id: string;
+  request: FindRequest;
+  status: "running" | "done" | "failed";
+  startedAt: string;
+  endedAt?: string;
+  steps: { at: number; text: string }[];
+  findId: string | null;
+  error: string | null;
+}
+
 export interface FindRequest {
   query: string;
   budget?: string;
@@ -658,7 +720,9 @@ export const api = {
   deleteSkill: (name: string) => call<unknown>("DELETE", `/skills/${encodeURIComponent(name)}`),
   runSkill: (skill: string, values: Record<string, string>, show: boolean, askEach: boolean) =>
     call<{ started: boolean; id: string }>("POST", "/runs", { skill, values, show, ask_each: askEach }),
-  activeBlocs: () => call<(BlocRun & { title?: string })[]>("GET", "/blocs/active"),
+  inspectRuns: (agents = false) => call<InspectSummary[]>("GET", `/inspect/runs?limit=80&agents=${agents}`),
+  inspectRun: (key: string) => call<InspectRun>("GET", `/inspect/runs/${encodeURIComponent(key)}`),
+  activeBlocs: () => call<(BlocRun & { title?: string; trace?: TraceEvent[] })[]>("GET", "/blocs/active"),
   activeRun: () => call<{ skill: string; source: string; lines: string[]; startedAt: string } | null>("GET", "/runs/active"),
   clearRuns: (skill: string | null, filter: { status?: "failed"; olderThanDays?: number }) =>
     call<{ removed: number }>("POST", "/runs/clear", { skill, ...filter }),
@@ -702,6 +766,9 @@ export const api = {
   clearTeachPlan: () => call<unknown>("DELETE", "/teach"),
   watch: () => call<WatchSession | null>("GET", "/watch"),
   find: (request: FindRequest) => call<Find>("POST", "/finds", request),
+  startFind: (request: FindRequest) => call<FindJob>("POST", "/finds/start", request),
+  findJobs: () => call<FindJob[]>("GET", "/finds/jobs"),
+  findJob: (id: string) => call<FindJob>("GET", `/finds/jobs/${encodeURIComponent(id)}`),
   finds: () => call<{ id: string; query: string; count: number; at: string }[]>("GET", "/finds"),
   findOne: (id: string) => call<Find>("GET", `/finds/${encodeURIComponent(id)}`),
   reviewFind: (id: string) => call<Find>("POST", `/finds/${encodeURIComponent(id)}/review`),

@@ -29,7 +29,7 @@ import {
 import ExpandMoreOutlined from "@mui/icons-material/ExpandMoreOutlined";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link as RouterLink, useLocation, useNavigate, useParams } from "react-router";
-import { api, type Find as FindData, type FindRequest, type GivenPage, type Health } from "../api";
+import { api, type Find as FindData, type FindJob, type FindRequest, type GivenPage, type Health } from "../api";
 import { messageOf, useNotify } from "../notify";
 import { friendlyError, plural, when } from "../words";
 import Result, { KIND_ICON } from "./find/Result";
@@ -168,6 +168,7 @@ export default function Find() {
   const [filter, setFilter] = useState("");
   const [pages, setPages] = useState<GivenPage[]>([]);
   const [ask, setAsk] = useState<null | "one" | "all">(null);
+  const [job, setJob] = useState<FindJob | null>(null);
   const pageIds = useRef("");
 
   const loadPast = useCallback(
@@ -185,7 +186,41 @@ export default function Find() {
       .then(setHealth)
       .catch(() => {});
     void loadPast();
+    // A search started before a reload (or in another tab) is still going: follow it.
+    api
+      .findJobs()
+      .then((jobs) => {
+        const running = jobs.find((j) => j.status === "running");
+        if (running) {
+          setJob(running);
+          setBusy(running.request.page ? "page" : "search");
+        }
+      })
+      .catch(() => {});
   }, [loadPast]);
+
+  // Follow the running search: its steps live, then open what it found.
+  useEffect(() => {
+    if (!job || job.status !== "running") return;
+    const timer = window.setTimeout(() => {
+      api
+        .findJob(job.id)
+        .then((j) => {
+          if (j.status === "running") return setJob(j);
+          setJob(null);
+          setBusy("");
+          if (j.status === "done" && j.findId) {
+            void loadPast();
+            navigate(`/find/${j.findId}`);
+          } else say(friendlyError(j.error ?? "The search didn't work."), true);
+        })
+        .catch(() => {
+          setJob(null); // Walaa restarted: the search is gone
+          setBusy("");
+        });
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [job, loadPast, navigate, say]);
 
   // A page sent from the extension shows up here without reloading.
   useEffect(() => {
@@ -234,13 +269,9 @@ export default function Find() {
     setBusy(page ? "page" : "search");
     setError("");
     try {
-      const f = await api.find(body);
-      setFound(f);
-      void loadPast();
-      navigate(`/find/${f.id}`);
+      setJob(await api.startFind(body)); // runs on in the background; followed above
     } catch (err) {
       say(friendlyError(messageOf(err)), true);
-    } finally {
       setBusy("");
     }
   }
@@ -403,14 +434,35 @@ export default function Find() {
             <Paper variant="outlined" sx={{ p: 3, display: "flex", gap: 2, alignItems: "center" }}>
               <CircularProgress size={32} />
               <Box>
-                <Typography sx={{ fontWeight: 600 }}>{busy === "page" ? "Reading your page…" : "Searching…"}</Typography>
+                <Typography sx={{ fontWeight: 600 }} dir="auto">
+                  {busy === "page" ? "Reading your page…" : `Searching${job ? ` for “${job.request.query}”` : ""}…`}
+                </Typography>
                 <Typography variant="body2" color="text.secondary">
                   {busy === "page"
                     ? "Picking what fits from the page you gave me."
                     : local
                       ? "Your local model is reading the results: this can take a minute."
-                      : "This can take a minute."}
+                      : "This can take a minute."}{" "}
+                  It goes on if you reload or leave this page.
                 </Typography>
+                {job && job.steps.length > 0 && (
+                  <Box component="ol" sx={{ m: 0, mt: 1, pl: 2.5 }}>
+                    {job.steps.slice(-8).map((s, i, all) => (
+                      <Typography
+                        component="li"
+                        key={`${s.at}-${i}`}
+                        variant="body2"
+                        color={i === all.length - 1 ? "text.primary" : "text.secondary"}
+                        dir="auto"
+                      >
+                        {s.text}{" "}
+                        <Typography component="span" variant="caption" color="text.secondary">
+                          {s.at}s
+                        </Typography>
+                      </Typography>
+                    ))}
+                  </Box>
+                )}
               </Box>
             </Paper>
           )}

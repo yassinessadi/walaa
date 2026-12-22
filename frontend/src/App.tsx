@@ -1,6 +1,7 @@
 import { lazy } from "react";
 import { Navigate, Route, Routes } from "react-router";
 const Home = lazy(() => import("./pages/Home"));
+const Inspect = lazy(() => import("./pages/Inspect"));
 const Lists = lazy(() => import("./pages/Lists"));
 import Shell from "./Shell";
 
@@ -35,6 +36,8 @@ export default function App() {
         <Route path="sites" element={<Sites />} />
         <Route path="find" element={<Find />} />
         <Route path="find/:id" element={<Find />} />
+        <Route path="inspect" element={<Inspect />} />
+        <Route path="inspect/:run" element={<Inspect />} />
         <Route path="history" element={<History />} />
         <Route path="history/:skill" element={<History />} />
         <Route path="agents" element={<Agents />} />

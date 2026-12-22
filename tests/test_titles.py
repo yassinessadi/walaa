@@ -206,7 +206,7 @@ def test_a_tool_key_is_saved_never_shown(env):
     r = c.put("/tools/titles/key", json={"value": "  abcdef123456  "})
     assert r.status_code == 200 and r.json()["key"]["set"] and "abcdef123456" not in r.text
     assert vault.get(titles.TMDB_KEY) == "abcdef123456"
-    assert c.put("/tools/youtube/key", json={"value": "abcdefgh"}).status_code == 404
+    assert c.put("/tools/web/key", json={"value": "abcdefgh"}).status_code == 404  # a tool without a key
     assert c.delete("/tools/titles/key").json()["key"]["set"] is False
 
 

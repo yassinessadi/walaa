@@ -96,6 +96,17 @@ AGENT_TOOLS = (
     "team notes",
 )  # plus run skill / use bloc / ask agent <name>, use tool <t.a>
 MAX_AGENT_DEPTH = 3  # agents asking agents asking agents
+MAX_TRACE = 1000  # events kept per run for Inspect
+TRACED = {  # the steps Inspect shows (plain steps like set / if / for each only count)
+    "tell me", "ask me", "review", "ask ai", "find", "run skill", "use bloc", "use tool", "agent", "ask agent",
+    "read page", "open", "make page", "make extension", "make file", "make bloc", "teach",
+}  # fmt: skip
+
+
+def short(v, n=1500) -> str:
+    """A value as Inspect shows it: text, cut."""
+    s = v if isinstance(v, str) else to_text(v)
+    return s if len(s) <= n else s[:n] + f"… ({len(s) - n:,} more characters)"
 
 
 class BlocError(Exception):
@@ -1068,8 +1079,13 @@ class Tools:
 
 
 class Run:
-    def __init__(self, text, name="bloc", inputs=None, source="dashboard", tools=None, depth=0, stop_event=None, on_line=None):
+    def __init__(
+        self, text, name="bloc", inputs=None, source="dashboard", tools=None, depth=0, stop_event=None, on_line=None, trace=None
+    ):
         self.program = parse(text)
+        # what Inspect shows: steps, and each agent's thought, action and result (shared with blocs it uses)
+        self.trace = trace if trace is not None else []
+        self.started = time.monotonic()
         self.name, self.title = name, self.program["name"] or name
         self.source, self.depth = source, depth
         self.tools = tools if tools is not None else Tools(self)
@@ -1088,6 +1104,15 @@ class Run:
             self.vars[k] = v
 
     # ---- helpers
+
+    def note(self, **event) -> dict:
+        """Add an event to the trace (kept short); returns it so a result can be added later."""
+        event = {"ms": int((time.monotonic() - self.started) * 1000), **event}
+        if self.depth:
+            event["inside"] = self.name
+        if len(self.trace) < MAX_TRACE:
+            self.trace.append(event)
+        return event
 
     def say(self, text):
         line = str(text)
@@ -1265,6 +1290,21 @@ class Run:
             raise BlocError(s["line"], f"more than {MAX_STEPS} steps: is there a loop that never ends?")
 
     def statement(self, s):
+        if s["kind"] not in TRACED:
+            return self.run_statement(s)
+        event = self.note(type="step", step=s["kind"], line=s["line"])
+        began = time.monotonic()
+        try:
+            self.run_statement(s)
+            if s.get("into") and s["into"] in self.vars:
+                event["result"] = short(self.vars[s["into"]])
+        except (BlocError, Stop) as err:
+            event["error"] = short(getattr(err, "message", None) or getattr(err, "reason", None) or str(err), 300)
+            raise
+        finally:
+            event["took"] = int((time.monotonic() - began) * 1000)
+
+    def run_statement(self, s):
         from walaa.ai.core import AIUnavailable
 
         self.tick(s)
@@ -1513,6 +1553,7 @@ class Run:
             depth=self.depth + 1,
             stop_event=self.stop_event,
             on_line=lambda line: self.say(f"  {line}"),
+            trace=self.trace,
         )
         self.say(f"↳ Using bloc {s['bloc']}")
         status, result = child.start()
@@ -1627,6 +1668,15 @@ class Run:
         told, history, done_before, repeats = [], [], {}, 0
         who = f" ({settings.PROVIDERS[provider]['label']}{' ' + model_name if model_name else ''})" if provider else ""
         self.say(f"{pad}🤖 Agent {name}{who}: {goal}")
+        self.note(
+            type="agent",
+            agent=name,
+            depth=depth,
+            goal=short(goal, 1000),
+            model=f"{settings.PROVIDERS[provider or settings.provider()]['label']} {model_name or settings.model(provider)}".strip(),
+            tools=[a for a in actions if a != "finish"],
+            rules=list(rules)[:20],
+        )
         known = ""
         if notes:
             found = knowledge.search(saved, goal, 4)
@@ -1640,14 +1690,28 @@ class Run:
             if self.steps > MAX_STEPS:
                 raise BlocError(self.current_line, f"more than {MAX_STEPS} steps: is there a loop that never ends?")
             content = known + f"Goal: {goal}\n\nWhat happened so far:\n" + ("\n".join(history) or "(nothing yet)")
+            began = time.monotonic()
             turn = ask(system, schema, content[-20000:], max_tokens=600)
             action, arg = str(turn.get("action") or ""), str(turn.get("input") or "")
             values = {str(v.get("name")): str(v.get("value")) for v in turn.get("values") or [] if isinstance(v, dict)}
             self.say(f"{pad}  {step}. {turn.get('thought') or ''} → {action}")
+            event = self.note(
+                type="turn",
+                agent=name,
+                depth=depth,
+                turn=step,
+                thought=short(str(turn.get("thought") or ""), 600),
+                action=action,
+                input=short(arg, 1500),
+                values={k: short(v, 300) for k, v in list(values.items())[:20]},
+                thinking=int((time.monotonic() - began) * 1000),
+            )
             if action == "finish":
+                event["result"] = "finished"
                 return arg
             if action not in actions:
                 history.append(f"{step}. {action}: not allowed. Use one of {', '.join(actions)}.")
+                event["error"] = "not one of its actions"
                 continue
             tool = action.replace("_", " ")
             key = (tool, " ".join(arg.lower().split()))
@@ -1658,6 +1722,7 @@ class Run:
                     "its result is above. Use it and finish now."
                 )
                 self.say("  ↺ Same as before: not done again.")
+                event["error"] = f"the same as turn {done_before[key]}: not done again"
                 if repeats >= 2:
                     break
                 continue
@@ -1714,6 +1779,7 @@ class Run:
                                 tools=self.tools,
                                 depth=self.depth + 1,
                                 stop_event=self.stop_event,
+                                trace=self.trace,
                             )
                             result = to_text(sub.start()[1])
             except BlocError as err:
@@ -1724,6 +1790,9 @@ class Run:
                 result = f"error: {err}"[:300]
             if str(result).startswith("error:"):
                 self.say(f"  ⚠ {str(result)[7:200]}")
+                event["error"] = short(str(result)[7:], 300)
+            event["result"] = short(result)
+            event["took"] = int((time.monotonic() - began) * 1000) - event["thinking"]
             history.append(f"{step}. {action}({arg[:200]}) → {to_text(result)[:3000]}")
         self.say(
             f"{pad}  The agent used its {max_steps} steps without finishing."
@@ -2007,7 +2076,8 @@ ACTIVE = {}  # run id -> {"bloc", "source", "startedAt", "lines", "stop"}
 ACTIVE_LOCK = threading.Lock()
 
 
-def runs(limit=20) -> list:
+def runs(limit=20, full=False) -> list:
+    """The last runs, newest first. Without `full`, the trace (what Inspect shows) is left out."""
     if not BLOC_RUNS.is_dir():
         return []
     files = sorted(BLOC_RUNS.glob("*.json"), key=lambda f: f.stat().st_mtime, reverse=True)[:limit]
@@ -2015,8 +2085,44 @@ def runs(limit=20) -> list:
     for f in files:
         r = read_json(f)
         if isinstance(r, dict):
+            if not full:
+                r.pop("trace", None)
             out.append({**r, "file": f.stem})  # the id used to delete it
     return out
+
+
+def summary(r: dict) -> dict:
+    """One run as Inspect lists it: who worked, how many turns, what went wrong."""
+    trace = r.get("trace") or []
+    agents = list(dict.fromkeys(e["agent"] for e in trace if e.get("type") == "agent"))
+    keep = ("id", "file", "bloc", "source", "status", "startedAt", "endedAt", "result", "error")
+    return {k: r[k] for k in keep if k in r} | {
+        "agents": agents,
+        "turns": sum(1 for e in trace if e.get("type") == "turn"),
+        "steps": sum(1 for e in trace if e.get("type") == "step"),
+        "problems": sum(1 for e in trace if e.get("error")),
+        "ms": trace[-1]["ms"] + trace[-1].get("took", 0) + trace[-1].get("thinking", 0) if trace else 0,
+    }
+
+
+def inspect_list(limit=50, agents_only=False) -> list:
+    """Running runs first, then the log; for Inspect."""
+    with ACTIVE_LOCK:
+        live_now = [live(r) | {"status": "running"} for r in ACTIVE.values()]
+    out = [summary(r) for r in live_now + runs(limit, full=True)]
+    return [r for r in out if r["agents"] or not agents_only][:limit]
+
+
+def inspect_one(key: str) -> dict | None:
+    """One run with its whole trace, by run id or log file name."""
+    with ACTIVE_LOCK:
+        r = ACTIVE.get(key)
+        if r is not None:
+            return live(r) | {"status": "running", "trace": list((r.get("run") and r["run"].trace) or [])}
+    if re.fullmatch(r"[\w.-]{1,120}", key or "") and (BLOC_RUNS / f"{key}.json").is_file():
+        r = read_json(BLOC_RUNS / f"{key}.json")
+        return {**r, "file": key} if isinstance(r, dict) else None
+    return next((r for r in runs(200, full=True) if r.get("id") == key), None)
 
 
 def last_run(name):
@@ -2062,7 +2168,7 @@ def execute(name: str, inputs: dict | None = None, source: str = "dashboard", te
     ran = active.get("run")
     record.update(status=status, lines=active.get("lines", [])[-500:], endedAt=datetime.now(UTC).isoformat(timespec="seconds"))
     if ran is not None:
-        record.update(line=ran.current_line, visited=sorted(ran.visited))
+        record.update(line=ran.current_line, visited=sorted(ran.visited), trace=ran.trace[-MAX_TRACE:])
     write_json(BLOC_RUNS / f"{name}-{int(time.time() * 1000)}.json", record)
     with ACTIVE_LOCK:  # only now: someone following the run always finds it, running or in the log
         ACTIVE.pop(run_id, None)
@@ -2082,7 +2188,7 @@ def live(r: dict) -> dict:
     out = {k: v for k, v in r.items() if k not in ("stop", "run")} | {"lines": list(r["lines"])[-200:]}
     ran = r.get("run")
     if ran is not None:
-        out |= {"line": ran.current_line, "visited": sorted(ran.visited)}
+        out |= {"line": ran.current_line, "visited": sorted(ran.visited), "trace": list(ran.trace)[-300:]}
     return out
 
 

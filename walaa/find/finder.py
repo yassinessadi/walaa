@@ -269,7 +269,10 @@ def review(find_id: str, ask=None) -> dict:
 
 def search(req: dict, client=None) -> dict:
     """What search_raw finds, with what it's about (kind) and the privacy guard for people."""
+    from walaa.find.jobs import step
+
     data = search_raw(req, client)
+    step(f"Checking {len(data.get('results') or [])} results")
     data["kind"] = find_kind(req.get("query") or "", data["results"])
     return guard_people(data, data["kind"])
 
@@ -278,10 +281,13 @@ def search_raw(req: dict, client=None) -> dict:
     """Run one search with the AI chosen in Settings. Raises AIUnavailable with a plain reason.
     With req["page"] (a page given with the extension's "Read this page for Walaa"), no
     search happens: the AI picks results from that page only."""
+    from walaa.find.jobs import step
+
     if req.get("page"):
         from walaa.ai.providers import page_find
         from walaa.find import pages
 
+        step("Reading the page you gave Walaa")
         item = pages.get(req["page"])
         if item is None:
             raise AIUnavailable("that page is gone; read it again with the Walaa extension")
@@ -296,6 +302,7 @@ def search_raw(req: dict, client=None) -> dict:
         from walaa.find import pages
 
         query = " ".join(x for x in (req["query"], req.get("location")) if x)
+        step(f"Asking {settings.PROVIDERS[settings.provider()]['label']} to search the web")
         return clean(
             web_find(
                 SYSTEM, SHOW_RESULTS["input_schema"], request_text(req), query=query, budget=pages.budget_of(req.get("budget"))
@@ -316,6 +323,7 @@ def search_raw(req: dict, client=None) -> dict:
     messages = [{"role": "user", "content": request_text(req)}]
     container = None
     nudged = False
+    step(f"Asking Claude ({claude_model()}) to search the web")
     for _ in range(MAX_TURNS):
         extra = {"container": container} if container else {}
         try:
@@ -341,6 +349,13 @@ def search_raw(req: dict, client=None) -> dict:
 
         if getattr(response, "container", None):
             container = response.container.id
+        for b in response.content:
+            if b.type == "server_tool_use" and b.name == "web_search":
+                given = getattr(b, "input", None)
+                q = given.get("query") if isinstance(given, dict) else None
+                step(f"Searched the web for “{q}”" if q else "Searched the web")
+            elif b.type == "web_search_tool_result" and isinstance(getattr(b, "content", None), list):
+                step(f"Got {len(b.content)} pages to look at")
         if response.stop_reason == "refusal":
             raise AIUnavailable("Claude declined this search")
         call = next((b for b in response.content if b.type == "tool_use" and b.name == "show_results"), None)

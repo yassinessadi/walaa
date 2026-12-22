@@ -3,6 +3,7 @@ import PublicOutlined from "@mui/icons-material/PublicOutlined";
 import AccountTreeOutlined from "@mui/icons-material/AccountTreeOutlined";
 import DarkModeOutlined from "@mui/icons-material/DarkModeOutlined";
 import HistoryOutlined from "@mui/icons-material/HistoryOutlined";
+import ManageSearchOutlined from "@mui/icons-material/ManageSearchOutlined";
 import HomeOutlined from "@mui/icons-material/HomeOutlined";
 import LightModeOutlined from "@mui/icons-material/LightModeOutlined";
 import MenuOutlined from "@mui/icons-material/MenuOutlined";
@@ -82,6 +83,7 @@ const GROUPS: [string, Item[]][] = [
       { to: "/automations", label: "Automations", icon: <AutoModeOutlined /> },
       { to: "/find", label: "Find for me", icon: <TravelExploreOutlined /> },
       { to: "/history", label: "History", icon: <HistoryOutlined /> },
+      { to: "/inspect", label: "Inspect", icon: <ManageSearchOutlined /> },
     ],
   ],
   [

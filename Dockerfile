@@ -27,7 +27,9 @@ WORKDIR /app
 
 # Dependencies first, so code changes don't reinstall them.
 COPY requirements.txt .
-RUN pip install -r requirements.txt \
+# Playwright's own Node needs libatomic1, which the slim image doesn't have.
+RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 \
+    && pip install -r requirements.txt \
     && python -m playwright install --with-deps chromium \
     && rm -rf /var/lib/apt/lists/*
 

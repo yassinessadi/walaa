@@ -14,6 +14,7 @@ import {
   api,
   type AppSettings,
   type BlocInfo,
+  type FindJob,
   type Health,
   type Insight,
   type ListInfo,
@@ -69,13 +70,19 @@ const tail = (lines: string[], n: number, only?: RegExp) =>
 function Working() {
   const [run, setRun] = useState<Awaited<ReturnType<typeof api.activeRun>>>(null);
   const [blocs, setBlocs] = useState<ActiveBloc[]>([]);
+  const [finds, setFinds] = useState<FindJob[]>([]);
   useEffect(() => {
     let stop = false;
     const look = () =>
-      Promise.all([api.activeRun().catch(() => null), api.activeBlocs().catch(() => [] as ActiveBloc[])]).then(([r, b]) => {
+      Promise.all([
+        api.activeRun().catch(() => null),
+        api.activeBlocs().catch(() => [] as ActiveBloc[]),
+        api.findJobs().catch(() => [] as FindJob[]),
+      ]).then(([r, b, f]) => {
         if (stop) return;
         setRun(r);
         setBlocs(Array.isArray(b) ? b : []);
+        setFinds(Array.isArray(f) ? f.filter((j) => j.status === "running") : []);
       });
     void look();
     const timer = window.setInterval(look, 2000);
@@ -84,9 +91,12 @@ function Working() {
       window.clearInterval(timer);
     };
   }, []);
-  if (!run && blocs.length === 0) return null;
+  if (!run && blocs.length === 0 && finds.length === 0) return null;
   return (
-    <Card title="Working now" action={<Chip size="small" color="primary" label={plural((run ? 1 : 0) + blocs.length, "run")} />}>
+    <Card
+      title="Working now"
+      action={<Chip size="small" color="primary" label={plural((run ? 1 : 0) + blocs.length + finds.length, "run")} />}
+    >
       <LinearProgress sx={{ mb: 1.5, borderRadius: 1 }} />
       <Stack spacing={1.5}>
         {run && (
@@ -104,33 +114,67 @@ function Working() {
             ))}
           </Box>
         )}
-        {blocs.map((b) => (
-          <Box key={b.id ?? b.startedAt}>
+        {finds.map((j) => (
+          <Box key={j.id}>
             <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
-              <Typography variant="subtitle2" sx={{ flex: 1, minWidth: 0 }} noWrap>
-                {b.title || b.bloc}{" "}
+              <Typography variant="subtitle2" sx={{ flex: 1, minWidth: 0 }} noWrap dir="auto">
+                Finding “{j.request.query}”{" "}
                 <Typography component="span" variant="caption" color="text.secondary">
-                  bloc · {sourceText(b.source)} · started {when(b.startedAt)}
+                  search · started {when(j.startedAt)}
                 </Typography>
               </Typography>
-              {b.id && (
-                <Button
-                  size="small"
-                  color="error"
-                  startIcon={<StopCircleOutlined />}
-                  onClick={() => api.stop(b.id!).catch(() => undefined)}
-                >
-                  Stop
-                </Button>
-              )}
+              <Button size="small" component={RouterLink} to="/find">
+                Follow
+              </Button>
             </Stack>
-            {(tail(b.lines ?? [], 3).length ? tail(b.lines ?? [], 3) : ["Starting…"]).map((l, i) => (
-              <Typography key={i} variant="body2" color="text.secondary" noWrap>
-                {l}
-              </Typography>
-            ))}
+            <Typography variant="body2" color="text.secondary" noWrap dir="auto">
+              {j.steps[j.steps.length - 1]?.text ?? "Starting…"}
+            </Typography>
           </Box>
         ))}
+        {blocs.map((b) => {
+          const isAgent = b.bloc.startsWith("agent-");
+          const turn = [...(b.trace ?? [])].reverse().find((e) => e.type === "turn");
+          return (
+            <Box key={b.id ?? b.startedAt}>
+              <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+                <Typography variant="subtitle2" sx={{ flex: 1, minWidth: 0 }} noWrap>
+                  {isAgent ? `Agent ${b.bloc.slice(6)}` : b.title || b.bloc}{" "}
+                  <Typography component="span" variant="caption" color="text.secondary">
+                    {isAgent || turn ? "agent" : "bloc"} · {sourceText(b.source)} · started {when(b.startedAt)}
+                  </Typography>
+                </Typography>
+                {b.id && (
+                  <Button size="small" component={RouterLink} to={`/inspect/${b.id}`}>
+                    Inspect
+                  </Button>
+                )}
+                {b.id && (
+                  <Button
+                    size="small"
+                    color="error"
+                    startIcon={<StopCircleOutlined />}
+                    onClick={() => api.stop(b.id!).catch(() => undefined)}
+                  >
+                    Stop
+                  </Button>
+                )}
+              </Stack>
+              {turn ? (
+                <Typography variant="body2" color="text.secondary" noWrap dir="auto">
+                  💭 {turn.agent}: {turn.thought} → {turn.action}
+                  {turn.result === undefined && !turn.error ? "…" : ""}
+                </Typography>
+              ) : (
+                (tail(b.lines ?? [], 3).length ? tail(b.lines ?? [], 3) : ["Starting…"]).map((l, i) => (
+                  <Typography key={i} variant="body2" color="text.secondary" noWrap>
+                    {l}
+                  </Typography>
+                ))
+              )}
+            </Box>
+          );
+        })}
       </Stack>
     </Card>
   );

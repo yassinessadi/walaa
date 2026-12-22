@@ -93,7 +93,7 @@ def test_calls_are_checked(searxng):
 
 def test_youtube_needs_searxng(monkeypatch):
     monkeypatch.setattr(settings, "search_engine", lambda: "brave")
-    with pytest.raises(toolkit.ToolError, match="YouTube isn't ready: turn on your SearXNG"):
+    with pytest.raises(toolkit.ToolError, match="YouTube isn't ready: add a YouTube API key here, or turn on your SearXNG"):
         toolkit.call("youtube", "search", {"query": "x"})
 
 

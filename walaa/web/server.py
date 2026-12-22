@@ -1070,6 +1070,34 @@ def new_find(body: FindRequest):
     return finder.save(req, found)
 
 
+@app.post("/finds/start")
+def start_find(body: FindRequest):
+    """Start a search in the background: it goes on if the page reloads; follow it with GET /finds/jobs/{id}."""
+    from walaa.find import finder, jobs
+
+    def work(req):
+        return finder.save(req, finder.search(req))
+
+    return jobs.start(body.model_dump(), work)
+
+
+@app.get("/finds/jobs")
+def find_jobs():
+    from walaa.find import jobs
+
+    return jobs.all_jobs()
+
+
+@app.get("/finds/jobs/{job_id}")
+def find_job(job_id: str):
+    from walaa.find import jobs
+
+    job = jobs.get(job_id)
+    if job is None:
+        raise HTTPException(404, "No such search (searches are remembered until Walaa restarts)")
+    return job
+
+
 class SavedFind(BaseModel):
     """Results found elsewhere (e.g. by Claude Desktop) to keep in Walaa's Find page."""
 
@@ -1237,6 +1265,25 @@ def active_blocs():
     from walaa.blocs import lang as bloc
 
     return bloc.active()
+
+
+@app.get("/inspect/runs")
+def inspect_runs(limit: int = 50, agents: bool = False):
+    """What ran and who worked: blocs and agents, running ones first (the Inspect page)."""
+    from walaa.blocs import lang as bloc
+
+    return bloc.inspect_list(max(1, min(limit, 200)), agents)
+
+
+@app.get("/inspect/runs/{key}")
+def inspect_run(key: str):
+    """One run, step by step: each step, and each agent's thought, action, input and result."""
+    from walaa.blocs import lang as bloc
+
+    found = bloc.inspect_one(key)
+    if found is None:
+        raise HTTPException(404, "No such run")
+    return found
 
 
 @app.get("/blocs/runs")

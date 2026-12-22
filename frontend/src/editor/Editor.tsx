@@ -48,7 +48,7 @@ import {
   type Edge,
 } from "@xyflow/react";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
-import { useLocation, useSearchParams } from "react-router";
+import { useLocation, useNavigate, useSearchParams } from "react-router";
 import {
   NAME_RE,
   api,
@@ -106,6 +106,27 @@ function toFlow(graph: Graph): { nodes: StepNodeType[]; edges: Edge[] } {
     data: { kind: n.kind, text: n.text, note: n.note ?? [], fields: n.fields },
   }));
   return { nodes, edges: graph.edges.map(edgeOf) };
+}
+
+/** What the editor had open, kept in this browser so leaving the page (to answer in Needs you,
+ * say) and coming back finds the same bloc, its unsaved changes and the run it was following. */
+const SESSION = "walaa:editor";
+interface Session {
+  graph: Graph;
+  name: string | null;
+  dirty: boolean;
+  runId: string | null;
+  runLines: Record<string, string>;
+  at: number;
+}
+
+function loadSession(): Session | null {
+  try {
+    const s = JSON.parse(localStorage.getItem(SESSION) ?? "null") as Session | null;
+    return s && Date.now() - s.at < 7 * 24 * 3600 * 1000 && s.graph?.nodes?.length ? s : null;
+  } catch {
+    return null;
+  }
 }
 
 function toGraph(nodes: StepNodeType[], edges: Edge[], endNote: string[]): Graph {
@@ -311,11 +332,15 @@ export default function Editor() {
     [show, name, notify],
   );
 
-  const draft = (useLocation().state as { draft?: string } | null)?.draft;
+  const location = useLocation();
+  const navigate = useNavigate();
+  const draft = (location.state as { draft?: string } | null)?.draft;
   useEffect(() => {
     const wanted = params.get("bloc");
     if (draft) {
       // A new bloc started elsewhere (a skill's "Start a bloc with it"): unsaved until you press Save.
+      // Used once: coming back to this page (Back) finds your changes, not the draft again.
+      navigate(location.pathname + location.search, { replace: true, state: null });
       api
         .graphOfText(draft)
         .then(({ graph }) => {
@@ -327,11 +352,38 @@ export default function Editor() {
           show(blank(), null);
           setStatus(err.message);
         });
-    } else if (wanted && NAME_RE.test(wanted)) open(wanted, false);
-    else show(blank(), null);
+    } else {
+      const kept = loadSession();
+      if (kept && (!wanted || kept.name === wanted)) {
+        show(kept.graph, kept.name);
+        setDirty(kept.dirty);
+        if (kept.runId) {
+          setRunLines(kept.runLines ?? {});
+          setRunId(kept.runId); // follows the run again (it may be waiting for you, or done)
+          setPanelTab("output");
+          setPanelOpen(true);
+        }
+        if (kept.dirty) setStatus("Your unsaved changes are back");
+      } else if (wanted && NAME_RE.test(wanted)) open(wanted, false);
+      else show(blank(), null);
+    }
     // only on first load
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Keep what is open (see SESSION), a moment after each change.
+  useEffect(() => {
+    if (!nodes.length) return;
+    const timer = setTimeout(() => {
+      const kept: Session = { graph: toGraph(nodes, edges, endNote), name, dirty, runId, runLines, at: Date.now() };
+      try {
+        localStorage.setItem(SESSION, JSON.stringify(kept));
+      } catch {
+        // storage full: nothing kept
+      }
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [nodes, edges, endNote, name, dirty, runId, runLines]);
 
   useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => {

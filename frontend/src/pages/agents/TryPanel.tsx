@@ -89,6 +89,11 @@ export default function TryPanel({ agent, dirty }: { agent: string | null; dirty
                 Stop
               </Button>
             )}
+            {run && (
+              <Button component={RouterLink} to={`/inspect/${run.id}`}>
+                See its thinking
+              </Button>
+            )}
           </Stack>
           {error && <Alert severity="error">{error}</Alert>}
           {run?.waiting && (

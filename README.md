@@ -126,6 +126,8 @@ These suggestions come **only from what Walaa already keeps**: your skills, runs
 
 ### Find for me (find anything)
 
+A search runs in the background: reload the page, leave it or close it, and it goes on. Back on **Find for me** you see it still searching, with what it is doing now ("Searched the web for …", "Found 8 pages; the local model is picking the best"), and it opens the result when it ends. Home's **Working now** shows it too. (`POST /finds/start`, `GET /finds/jobs`, `GET /finds/jobs/{id}`; `POST /finds` still waits for the answer.)
+
 One search box for anything: a thing to buy, a place (a café, a pharmacy, a garage), a video, an article or a how-to, a service. **More options** adds where, a budget, what matters to you and the order. Results show as a **grid** (with pictures) or a **list**; **Export CSV** (opens in Excel, Arabic included) or **JSON**; **Repeat it…** opens a bloc that runs the same search every morning and tells you the best result (you can change the time, nothing is saved until you press Save); **Delete** one search or **Clear all**. Walaa won't look up private individuals.
 
 With an AI connected in Settings, it searches the web (Claude with its web search tool, ChatGPT with web search, Gemini with Google Search, a local model through Walaa's search if you turned it on). With Google Search on, Gemini can't be held to a JSON answer; when it answers in plain words, Walaa makes one more call, without searching, that only rewrites that same answer as JSON. **Test connection** shows when the AI company answered with another model than the one you chose (Google may send an older name to a newer model) and returns a list with price, seller, place, rating and reviews, the best pick for you and why, and buying tips. **Only what you type in that form is sent**, nothing else of yours. Only `http(s)` links are kept, and searches are saved in `data/finds/` on your computer. Walaa never buys or pays: you open the seller's page yourself.
@@ -206,6 +208,14 @@ What a bloc can do: `set`, `tell me` (dashboard, and Telegram if paired), `ask m
 The editor colors the words of a bloc, numbers the lines, saves with Ctrl+S and indents with Tab. The panel under it has **Output**, **Write with AI** (a new bloc, or "Change this bloc" in words), **How to write**, **Made** (pages and files a bloc made) and **Runs** (delete one or clear them). The page checks as you type and points at the line that's wrong ("Line 2: I don't understand “print "hi"”. Did you mean “tell me”?"). **Describe it, the AI writes it** writes a bloc from your words (any connected AI, a local model too); it only goes into the editor until you Save. The full list is under *Everything a bloc can say*.
 
 Safety stays the same: a skill run from a bloc still stops at every risky step, `ask me` waits for you (Approve/Skip/Stop, also in Telegram), and limits keep a bloc from running away (2000 steps, 200 loop rounds, 5 blocs deep, waits of at most 1 hour). Text from the web is passed to the AI as data, not as orders.
+
+#### Inspect: what agents think and do
+
+**Inspect** (in the menu, under Run) shows every bloc and agent run step by step, live while it runs: each step with its line, how long it took and what came back; for an agent, its goal, model, tools and rules, then each turn: 💭 what it thought, → the action it chose and with what, and the result (long results open on click). Problems are marked: an action it doesn't have, a search it repeated, a tool that failed. **Only runs with agents** filters the list. Home's **Working now** names running agents and shows their last thought, with an **Inspect** button; an agent's **Try it** panel has **See its thinking**.
+
+The trace is kept with each run in `data/blocs/runs/` (at most 1000 events, long texts cut), on this computer only. `GET /inspect/runs?agents=true` lists runs, `GET /inspect/runs/{id}` gives one with its trace. History's list leaves the trace out, so it stays light.
+
+The Blocs editor keeps what you had open (the bloc, unsaved changes, and the run it follows) when you leave it, for instance to answer in Needs you, and brings it back when you return.
 
 #### You in the loop: `review`, lists and notes
 
@@ -332,7 +342,7 @@ Walaa has a list of tools that blocs, the small agent, Telegram and Claude Deskt
 
 | Tool | Actions | Needs |
 |---|---|---|
-| `youtube` | `search` (query, count): rank, title, url, channel, duration, picture | your SearXNG (it asks SearXNG's YouTube engine: no YouTube page is opened or clicked) |
+| `youtube` | `search` (query, count, order, via): rank, title, url, channel, duration, picture; with the API also views, likes and date. `video` (a link or id): one video's details and description | your SearXNG (its YouTube engine), **or** a YouTube Data API key (Tools → YouTube, or `YOUTUBE_API_KEY` in `.env`): then the official API is used by itself, sorts by `date`, `viewCount` or `rating`, and says when the daily quota is used up. No YouTube page is opened or clicked either way |
 | `web` | `search` (query), `read` (url: a public page) | a search engine in Settings → AI |
 | `browser` | `open` (site: “youtube lofi”, “maps café Rabat”, https://…) | nothing |
 | `sheet` | `add_row` (sheet, and every other value becomes a column), `save` (sheet, rows: replaces the whole table), `read`, `list` | nothing: `data/sheets/<name>.csv`, opens in Excel with Arabic |
@@ -523,6 +533,8 @@ copy .env.example .env        (then put a long random text after SEARXNG_SECRET=
 docker compose up -d --build
 ```
 
+**If the project is in a OneDrive folder**, some files are OneDrive placeholders that Docker can't read (`invalid file request …`): `docker-setup.bat` sees the OneDrive path and builds from the files saved in git instead (`git archive HEAD | docker build -t walaa:0.2.0 -`), so commit your changes first.
+
 Put your keys in `.env` (see above) or save them in the app; `docker compose down` stops everything, `docker compose logs -f walaa` shows what Walaa is doing. The dashboard is at http://localhost:4317, the practice page at http://localhost:4317/demo, and SearXNG is reachable by Walaa only. What changes in Docker:
 
 - **Your data** is in the `walaa-data` volume (`/data` inside, set by `WALAA_DATA`), not in `data/`. Back it up with `docker run --rm -v walaa_walaa-data:/d -v %cd%:/b alpine tar czf /b/walaa-data.tgz -C /d .`
@@ -532,7 +544,7 @@ Put your keys in `.env` (see above) or save them in the app; `docker compose dow
 - **Ports:** both are published on 127.0.0.1 only. `WALAA_HOST=0.0.0.0` is needed inside the container; the server still refuses requests whose `Host` isn't localhost.
 - Settings you save in the dashboard win over these environment values: `WALAA_SEARCH_ENGINE`, `WALAA_SEARXNG_URL`, `WALAA_LOCAL_URL`.
 
-The image is `walaa:0.2.0` (Python 3.11 and Playwright's Chromium, about 1.5 GB); it builds the app in a first Node.js stage and keeps only its files. The extension and Telegram work the same way; Claude Desktop needs the Windows install.
+The image is `walaa:0.2.0` (Python 3.11, `libatomic1` and Playwright's Chromium, about 2.2 GB); it builds the app in a first Node.js stage and keeps only its files. The extension and Telegram work the same way; Claude Desktop needs the Windows install.
 
 ## Tests
 
@@ -540,7 +552,7 @@ The image is `walaa:0.2.0` (Python 3.11 and Playwright's Chromium, about 1.5 GB)
 python -m pytest
 ```
 
-589 tests, about a minute. In `frontend/`, `npm run typecheck` checks the app's TypeScript and `npm run test` runs its Vitest tests. They never touch your own `data/` folder (skills, blocs, searches, memory and trash go to a temporary folder).
+603 tests, about a minute and a half. In `frontend/`, `npm run typecheck` checks the app's TypeScript and `npm run test` runs its Vitest tests. They never touch your own `data/` folder (skills, blocs, searches, memory and trash go to a temporary folder).
 
 ## Code style
 

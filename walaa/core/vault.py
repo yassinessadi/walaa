@@ -36,6 +36,7 @@ ENV_NAMES = {
     "telegram_token": "TELEGRAM_BOT_TOKEN",
     "brave_key": "BRAVE_API_KEY",
     "tmdb_key": "TMDB_API_KEY",
+    "youtube_key": "YOUTUBE_API_KEY",
 }
 
 
