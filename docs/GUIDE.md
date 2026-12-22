@@ -1,0 +1,666 @@
+# Walaa: the full guide
+
+Everything Walaa does, in detail. New here? Start with the [README](../README.md).
+
+Show Walaa a task once in Chrome, and it learns to do it for you. It asks before anything risky.
+
+## How it works
+
+```
+Chrome extension  ──►  Python server  ──►  data/recordings/*.json
+ (watches only the       (FastAPI on localhost:4317,
+  sites you allow)        nothing leaves your PC)
+                                │
+                     python -m walaa skill
+                                │  (optional: Claude names variables, rewrites
+                                │   steps, suggests extra checkpoints)
+                                ▼
+                  data/skills/<name>/SKILL.md + skill.json
+                                │
+                     python -m walaa run
+                                ▼
+              Playwright runs it in Chrome, asks you before risky steps
+```
+
+| Part | File | Job |
+|---|---|---|
+| Recorder | `extension/` | Records clicks, typing and choices on allowed sites only. Never saves passwords or card numbers. (Chrome extensions must be JavaScript; everything else is Python.) |
+| Server | `walaa/web/server.py` | Saves recordings on your computer, serves the app at http://localhost:4317 and a practice page at `/demo`. |
+| App | `frontend/` (built into `frontend/dist/`) | The new web app (React + MUI) at http://localhost:4317/app: home, **Needs you**, and the visual editor that builds blocs by dragging steps, tools and agents (`/app/editor`). |
+| App | `frontend/` (built to `frontend/dist/`) | Make skills from recordings, run and schedule them, answer "Go ahead?", see the history, add tools and connectors. |
+| Skill writer | `walaa/skills/build.py` | Cleans the recording, finds what changes between two runs, writes `SKILL.md`. |
+| AI skill writer | `walaa/ai/core.py` | Asks Claude to give variables clear names, describe steps in plain words, and suggest extra "asks you first" checkpoints. Optional. |
+| Runner | `walaa/skills/runner.py` | Runs a skill with Playwright, asks before risky steps, refuses other sites, opens “result #1” of lists, reads what you asked it to, asks the AI when a page changed, logs every run in `data/runs/`. |
+| Tools | `walaa/tools/` | The tools blocs, the agent, Telegram and Claude Desktop can use: YouTube, web, browser, spreadsheets, top titles. One file per tool; new ones (Excel, Google Sheets…) are added here. |
+| Scheduler | `walaa/skills/schedules.py` | Runs skills at set times, inside the server (APScheduler). Schedules are in `data/schedules.json`. |
+| Approvals | `walaa/core/approvals.py` | Steps waiting for your OK when nobody is at the keyboard, one file each in `data/approvals/`. |
+| Commands | `walaa/__main__.py` | `python -m walaa server / list / skill / run / schedule / approvals / signin` |
+
+### Folders
+
+```
+walaa/
+  __main__.py      the commands (python -m walaa …)
+  core/            data on disk: store, vault (secrets), settings, approvals, review (you check, then it goes on), lists (lists and notes), history
+  skills/          skills: build (recording → skill), runner (Playwright), schedules, insights
+  blocs/           lang-bloc: lang (the language), expr (expressions), graph (a bloc as nodes, for the editor)
+  ai/              AI: core (asking a model), providers (Claude, ChatGPT, Gemini, local), assistant (Ask Walaa), agents (saved agents)
+  find/            Find for me: finder, websearch (SearXNG, Brave), pages (Read this page)
+  tools/           one file per tool: registry, youtube, web, sheets, titles, opener, keep (lists and notes)
+  web/             server.py (FastAPI); the built app is in frontend/dist/
+  channels/        telegram, mcp_server (Claude Desktop), claude_desktop (its setup)
+frontend/          the app: React, MUI, React Router, React Flow (the editor), Vite, TypeScript
+extension/         the Chrome extension
+tests/             pytest
+docker/            settings for the containers (SearXNG)
+Dockerfile, docker-compose.yml
+```
+
+Older scripts that write `from walaa import runner` (or `toolkit`, `bloc`, `server`…) still work: the old names point to the new places.
+
+## Setup (once)
+
+You need Python 3.11+ and Google Chrome. On Windows, double-click **`setup.bat`**: it creates `.venv`, installs the packages and opens VS Code. Rather run it in Docker? See [Docker](#docker): one step with `docker-setup.bat`.
+
+By hand, on any system:
+
+```
+python -m venv .venv
+.venv\Scripts\activate          (macOS/Linux: source .venv/bin/activate)
+pip install -r requirements.txt
+python -m playwright install chromium
+```
+
+### Optional: connect an AI
+
+Open the dashboard → **Settings → AI**, choose **Claude**, **ChatGPT** or **Gemini**, paste its API key and press **Test connection**. The key is encrypted with your Windows account (DPAPI) in `data/vault.json`; the dashboard can replace or remove it but never shows it again (only its last 4 characters). Without a key, Walaa keeps the rule-based skills and Find for me is off (or ask Claude Desktop to search and save results into Walaa).
+
+### Optional: keys in a `.env` file
+
+Every key can also go in a `.env` file next to Walaa (copy `.env.example`, which lists them all): `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TMDB_API_KEY`, `BRAVE_API_KEY`, and `CONNECTOR_<NAME>_KEY` for a connector (`CONNECTOR_NEWS_KEY` for `news`). It is handy with Docker or for setting up many computers the same way. A key saved in the app wins over `.env`; the app shows where each key comes from ("Key from .env", "From .env: TMDB_API_KEY"), and Remove or Disconnect only forget the saved one: take a line out of `.env` and restart Walaa to stop using it. `.env` is plain text, never committed (`.gitignore`) and never copied into the Docker image (`.dockerignore`); on a computer you share, the app's encrypted vault is the safer place.
+
+**A model on your own computer (free, nothing leaves it):** install [Ollama](https://ollama.com/download) (or LM Studio and start its server), get a model in a terminal, then Settings → AI → **Local model** → **Find my models** → pick one → **Use the local model**. The address is `http://localhost:11434/v1` for Ollama and `http://localhost:1234/v1` for LM Studio; any OpenAI-compatible server works. If the address points to another computer, Settings warns you: what Walaa asks the model goes there.
+
+Which model? On a laptop without a graphics card (tested on a 4-core i7-10610U, 16 GB): `qwen2.5:1.5b` answers in 5–25 s and is fine for writing blocs, naming things and small agents, but makes reasoning mistakes; `qwen2.5:3b` is the middle ground; `qwen2.5:7b` or `qwen3.5:4b` are better (and better in Arabic) but take a minute or more per answer. Walaa asks local models for answers that follow an exact JSON shape (structured output), turns "thinking" off and caps each answer, so even small models give answers Walaa can read. Ollama's default context is 4096 tokens: long pages are trimmed.
+
+**Web search for a local model (off by default):** a local model can't browse, so under Settings → AI → Local → **Search the web for Find for me** you can let Walaa search for it. Choose an engine that allows programmatic use: your own [SearXNG](https://docs.searxng.org/) (for example `docker run -d -p 8888:8080 searxng/searxng`, then add `json` under `search → formats` in its `settings.yml`), or the [Brave Search API](https://brave.com/search/api/) with your key (encrypted in the vault like the AI keys). Walaa sends only the search words, opens the top 3 pages in a fresh hidden Chromium (no cookies, not your Walaa profile), gives the text to the model as data, and drops any link the model returns that Walaa didn't find. Without this, Find for me (and `find` in a bloc) needs Claude, ChatGPT or Gemini.
+
+Then load the extension in Chrome:
+1. Open `chrome://extensions`
+2. Turn on **Developer mode** (top right)
+3. Click **Load unpacked** and choose the `extension` folder
+4. Pin the Walaa icon to the toolbar
+
+In VS Code, pick the `.venv` interpreter (Ctrl+Shift+P → *Python: Select Interpreter*) so new terminals use it.
+
+## The dashboard
+
+Start the server (`python -m walaa server`) and open **http://localhost:4317** in your browser.
+
+Every page is in the app (React + MUI); http://localhost:4317 opens it (`/app`). The side menu has four groups: **Home** (with **Ask Walaa**), **Needs you** (approve, skip or stop the steps waiting for you, and check what a bloc found before it goes on; the red count in the top bar) and **Lists & notes**; **Build**: **Skills** (each skill's page: test run, ask-me-first switches, skip or bring back a step, schedules, change it in words, the time it saves you, start a bloc with it), **Teach a task**, the **Blocs editor**, **Agents** (your saved agents, their model and tools; **Use in a bloc** starts a bloc with one) and **Tools** (below); **Run**: **Automations** (every skill schedule and every bloc with a time, by next run, with Stop), **Find for me** and **History** (skill runs and bloc runs, with filters, pictures, "Go on from step N" and clearing); **Connect**: **Connected sites** (each site you allowed, its skills, schedules, recordings and success rate, **Teach a task here**, and **Sign in to a site**) and **Settings** (AI, Telegram, Claude Desktop, trash, appearance, privacy). The top bar shows whether the AI is ready. While the extension records, the app turns dark with a timer and the steps it saw, so you always know it is watching. Light / dark / system colors: the button at the top right, or Settings → Appearance. The old dashboard is gone: `/classic` now opens the app. If the app isn't built, the server says how to build it (`cd frontend && npm install && npm run build`).
+
+- **Home**: a greeting, quick buttons (Teach a task, Find for me, New bloc, Agents, Lists & notes), what Walaa did for you this week ("I saved you 2 h 10 min", once you tell it how long each task takes you by hand), runs, skills that are on, and mistakes. Below that: anything that needs your OK (a review opens right there), **Working now** (the skill and the blocs running, with Stop), your skills with their last and next run, today's log, **Your lists**, and **"I noticed something"** cards. What you typed in Ask Walaa and its proposal stay after a reload (kept in this browser for a day).
+- **Ask Walaa** (top of Home): say what you want in your own words, in any language ("add an order for Sara, 450 DH", "ابحث لي عن ايفون 13 مستعمل", "every morning check PS5 prices and tell me the cheapest"). Walaa proposes **one** action in a sentence: run a skill (with its values filled in, which you can change), run a bloc, put a skill on a schedule, write a bloc for a bigger job (several steps, conditions, repeating, combining skills), search with Find for me, open a site in your browser ("open youtube lofi"), or teach a new task. **Nothing happens until you press the button**, and a skill still stops at every risky step. Walaa only offers skills, blocs and values that exist: a name the AI made up becomes "I don't have that yet" with **Write a bloc for it** / **Show it once**. Sent to the AI: your words and the names, tasks and value names of your skills and blocs (with a local model, nothing leaves the computer). Tested with `qwen2.5:1.5b`: 8–20 s an answer, and it picked the right action for most requests.
+- **Teach a new task**: describe the task in your own words. With a key in `.env`, Claude works out the task name, the sites to watch, when it happens and how long it takes; without a key you fill these in yourself. Press **Show me once** and the extension pre-fills its popup with the same task and sites. Then pick your recordings and press **Make skill**.
+- **While you record**, the dashboard turns dark: the only sites being watched, a timer, and each step as Walaa learns it. Password, card and code fields show as "private, not saved".
+- **Review a skill**: the steps (values that change are violet tags; steps that ask you first are amber), **Edit in words** (with a key), a schedule (weekdays / every day / Mondays at a time), **Ask me before…** switches, and the minutes the task takes you by hand. Sending, paying, deleting and publishing steps, and secret fields, are locked: they always ask.
+- **Skills**: three ways to make something new sit at the top: **Record it once** (Teach a task), **Build it from steps** (the Blocs editor) and **You check, then it acts** (opens the *Find, check, keep* example). Press **Select** to delete several at once; a "maybe a copy" chip marks skills that look the same. Each skill shows its success rate; its page has the track record (see runs, clear history), **Change it in words**, and **Make it part of a bigger task**, which opens a bloc that runs the skill, so one skill can become a step in a long task with conditions, loops, questions to you and other skills.
+- **History**: skill runs and bloc runs, filtered by skill and by result (worked / didn't work / stopped / waiting). Delete one run with ×, or **Clear history** for one skill, one result, or runs older than N days. Results are in plain words ("The page didn't have what the skill looks for").
+- **Needs you** and **Connected sites** (which sites each skill uses; everything else stays hidden).
+- **Light or dark**: the moon button at the bottom of the menu, or Settings → Appearance (Auto follows Windows). Kept in this browser only.
+- **Find for me**: see below.
+
+The orb is Walaa's presence: calm when idle, pulsing while working, amber when it needs you.
+
+Only one skill runs at a time (runs from the dashboard and from schedules wait for each other). A run started from the dashboard asks for approvals in the dashboard.
+
+The server answers only on `localhost`, and it accepts actions (run, approve, delete…) only from the dashboard itself, the Walaa extension, or programs on your computer. A web page you visit can't start a run or approve a step. Fonts are stored in the project, so the dashboard loads nothing from the internet, except the pictures of listings from a page you gave Walaa.
+
+### People & access: accounts, roles and tokens
+
+Out of the box Walaa has no accounts: it answers only on this computer and nobody signs in, as before. To share it, or to host it on a server, open **People & access** and create the **owner** account. From then on everyone signs in, here too.
+
+- **Roles:** an **owner** may do everything, including people, keys, connectors, settings and emptying the trash; a **member** builds, runs and approves; a **viewer** only looks. Every approval is signed with the name of who decided it.
+- **Passwords** are kept only as scrypt hashes (`data/auth/users.json`), at least 10 characters. After 5 wrong tries in 15 minutes, that name is refused from that address for a while. A new password, or turning someone off, signs them out everywhere. The owner can add people, change roles, set a new password, turn people off or remove them; the last owner can't be removed or lowered.
+- **Sign-in** is a cookie (`walaa_session`, HttpOnly, SameSite=Strict, Secure over https) that lasts 30 days.
+- **Access tokens** (`wla_…`) let programs act as you: **Your account → Access tokens**. Each token is shown once; Walaa keeps only its fingerprint. A token never has more rights than its person, can end after 30/90/365 days, and can be stopped any time. Programs send it as `Authorization: Bearer wla_…`.
+- **The extension (0.5.0):** popup → **Connection**: the server address (default `http://localhost:4317`) and your token.
+- **Claude Desktop on this computer** uses a member token Walaa makes for it (`data/auth/machine.token`), so it keeps working after you create accounts.
+- **This computer may come in without signing in:** a switch in People & access, off by default. It lets in only requests from this computer itself (127.0.0.1 and a `localhost` address), never from the network or Docker.
+- **Activity:** People & access → Activity lists sign-ins, wrong passwords, changes to people and tokens, and every action (not every page view), with who did it (`data/auth/activity.jsonl`).
+
+**On a server** (see **On a server (Dokploy)** below), set `WALAA_PUBLIC_HOSTS` to the names it is reached at, e.g. `WALAA_PUBLIC_HOSTS=walaa.example.com`, and put it behind https (Caddy, nginx). Until the owner exists, such a server answers only "Create the owner account first", and creating it needs the **setup code** printed in the server's console (or `docker compose logs walaa`), so a stranger can't claim it first.
+
+Endpoints: `GET /auth/me`, `POST /auth/setup`, `POST /auth/sign-in`, `POST /auth/sign-out`, `POST /auth/password`, `GET` / `POST /auth/tokens` (`?everyone=true` for the owner), `DELETE /auth/tokens/{id}`, `GET /auth/activity?who=&limit=`, `PUT /auth/settings` (`localOpen`), `GET` / `POST /users`, `PATCH` / `DELETE /users/{id}`. Without sign-in an endpoint answers 401 with `"signIn": true` (or `"setup": true`); without the right role, 403.
+
+### Servers (SSH): commands on your own servers
+
+Off until the owner turns it on in **Servers (SSH)** (owner-only, in the Connect group). Walaa uses the OpenSSH client already on the computer (Windows 10/11 have it; the Docker image too).
+
+1. **Walaa's key:** press **Make Walaa's key**. Walaa signs in with its own ed25519 key, never a password (password and keyboard sign-in are turned off for every connection). The private half stays in `data/ssh/`; add the public half to the server once (the page shows the line to paste). A user with only the rights Walaa needs is safer than root.
+2. **Add a server:** a name (`web-1`), its address, port and user. Walaa reads the server's fingerprint and shows it; check it on the server (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`) and press **It matches: trust it**. Walaa keeps it in `data/ssh/known_hosts` and refuses the server if it ever changes. Your own `~/.ssh/config` is never read, and every connection turns off agent, X11 and port forwarding, local commands and proxy jumps, and never lets the server add keys to Walaa's known_hosts.
+3. **Use it:** in a bloc, `use tool ssh.run with server = "web-1", command = "df -h" -> disk`; an agent with `can use tool ssh.run`. **Every command asks in Needs you first**, showing the exact command, and **only an owner can answer** (members see it but can't approve it). Once Walaa has accounts, **approving it needs the owner's password typed again**: a stolen session, an open laptop or a tapped Telegram button can't run a command (Telegram, the command line and the editor's run panel send you to Needs you; skipping or stopping needs no password). Wrong passwords count toward the sign-in limit. Commands on that server's **Runs without asking** list don't ask: `uptime` allows exactly that; `systemctl status *` allows it followed by plain words, never `; | & $`, quotes or other shell signs. The list starts empty.
+4. The page also has **Run a command yourself** and **Test the connection** (runs `true`). Every command, from anyone or anything, goes into People & access → Activity with its exit code. Output is cut at 20,000 characters; a command stops after its timeout (60 s, at most 10 minutes).
+
+Endpoints (owner only): `GET /ssh`, `PUT /ssh/settings` (`enabled`), `POST /ssh/key`, `POST /ssh/servers` (`name`, `host`, `port`, `user`), `POST /ssh/servers/{name}/trust` (`fingerprint`), `PUT /ssh/servers/{name}/allow` (`commands`), `POST /ssh/servers/{name}/test`, `POST /ssh/servers/{name}/run` (`command`, `timeout`), `DELETE /ssh/servers/{name}`. An approval with `"ownerOnly": true` answers 403 to anyone but an owner; with `"stepUp": true`, approving it needs `"password"` in the body (and `"username"` when this computer came in without signing in).
+
+### "I noticed something"
+
+These suggestions come **only from what Walaa already keeps**: your skills, runs, recordings and schedules. Walaa does not watch anything extra to make them, and a suggestion only offers; you start every recording and every schedule yourself.
+
+- You ran a skill by hand 3 times in two weeks, and its last run worked → *schedule it?*
+- A skill failed twice in a row → *the page may have changed; show me again?*
+- A skill waited for you twice and nobody answered → *another hour, or ask less?*
+- Two recordings of the same task and no skill yet → *make the skill?*
+- One recording → *show me once more, changing only what changes.*
+
+### Find for me (find anything)
+
+A search runs in the background: reload the page, leave it or close it, and it goes on. Back on **Find for me** you see it still searching, with what it is doing now ("Searched the web for …", "Found 8 pages; the local model is picking the best"), and it opens the result when it ends. Home's **Working now** shows it too. (`POST /finds/start`, `GET /finds/jobs`, `GET /finds/jobs/{id}`; `POST /finds` still waits for the answer.)
+
+One search box for anything: a thing to buy, a place (a café, a pharmacy, a garage), a video, an article or a how-to, a service. **More options** adds where, a budget, what matters to you and the order. Results show as a **grid** (with pictures) or a **list**; **Export CSV** (opens in Excel, Arabic included) or **JSON**; **Repeat it…** opens a bloc that runs the same search every morning and tells you the best result (you can change the time, nothing is saved until you press Save); **Delete** one search or **Clear all**. Walaa won't look up private individuals.
+
+With an AI connected in Settings, it searches the web (Claude with its web search tool, ChatGPT with web search, Gemini with Google Search, a local model through Walaa's search if you turned it on). With Google Search on, Gemini can't be held to a JSON answer; when it answers in plain words, Walaa makes one more call, without searching, that only rewrites that same answer as JSON. **Test connection** shows when the AI company answered with another model than the one you chose (Google may send an older name to a newer model) and returns a list with price, seller, place, rating and reviews, the best pick for you and why, and buying tips. **Only what you type in that form is sent**, nothing else of yours. Only `http(s)` links are kept, and searches are saved in `data/finds/` on your computer. Walaa never buys or pays: you open the seller's page yourself.
+
+**Walaa knows what you searched for** (a product, a place, a person, a video, or something else) and shows it to match: a product shows its price, seller and **Open offer**; a place shows its address, opening hours, phone (tap to call) and a **🗺 Map** link; a video shows its channel, length and **▶ Watch**. **✨ AI review** asks the connected AI to compare the results it found: a short verdict for the search, and for each result a review with ✓ good points and ✗ weak points. The AI gets only the results already on screen.
+
+**People:** only public figures (artists, athletes, officials, companies' public pages), with a "Public information only" note. Walaa never looks for a private person's Facebook, Instagram, address or phone, and drops social-media profiles from person searches.
+
+### Telegram: Walaa on your phone
+
+Settings → **Telegram**: make a bot with [@BotFather](https://t.me/BotFather), paste its token, then tap **Open in Telegram** on your phone (or send the 6-digit code to the bot). The code works for 15 minutes and 5 tries; after pairing the bot answers only your Telegram account in a private chat and ignores everyone else.
+
+- `/status`, `/skills` (with Run buttons), `/run <skill> name=value`, `/history`
+- `/schedule <skill> weekdays 09:00`, `/schedules`, `/unschedule <id>`
+- `/find used iPhone 13 under 4000 MAD Casablanca` (needs a connected AI)
+- `/teach every Monday I email unpaid invoices`: plans the task; you then show it in Chrome on the computer
+- When a step needs your OK you get **Approve / Skip / Stop** buttons, with the step and the values it will use. Each approval is one tap by you; the message is updated if you answer in the dashboard instead.
+- Runs started from Telegram or a schedule message you when they end.
+
+Telegram's servers see these messages (step descriptions and values, never passwords or codes). The token is kept in the vault and never logged. The bot works while the Walaa server runs.
+
+- `/blocs` (with Run buttons) and `/bloc <name> name=value` run your blocs.
+- `/open youtube lofi`, `/open maps pharmacy Rabat`, `/open https://…` (or just “open google weather”, “افتح يوتيوب”): opens it in the browser **on your computer**. Only `http(s)` addresses.
+- `/make every morning at 8 search PS5 offers in Rabat and tell me the cheapest`: the AI writes a bloc, Walaa checks it, and you get the script with **Save** / **Save and run** / **No**. Nothing is saved before your tap.
+- `/youtube top 10 anime 2026`: the top 10 videos as a list with links, and a button to get what's new every morning. `/tools`: the tools and whether they're ready.
+- When a run stops, the message has **↻ Go on from step N**.
+- `/stop` stops the skill and the blocs running now. `/approvals` asks again for every step waiting for you. `/searches` lists your last searches.
+- **Just write what you want**, in any language (needs a connected AI): “run my price watch”, “every Monday at 9 run new-order”, “put some lofi on YouTube”. Walaa proposes **one** thing (run a skill or bloc, schedule it, search, open a site, write a bloc, plan a task) and does it only when you tap **Do it**. If nothing you have can do it yet, it offers to **write a bloc for it**. Without an AI, it offers Find / Teach.
+
+**The bot doesn't answer the pairing code?** A bot can deliver its messages to only one place. If it was used with another service before, it still has a *webhook* there and Telegram sends your messages to that service, never to Walaa. Settings shows "Your messages don't reach Walaa" with the service's host name. Press **Use this bot only for Walaa** (Walaa removes the webhook; that service stops getting this bot's messages), or make a new bot with @BotFather. Walaa never removes a webhook by itself. "Another program is reading this bot" means a second Walaa (or another program) uses the same token: close it.
+
+### Claude Desktop: manage Walaa by chatting
+
+Settings → **Claude Desktop** → **Add Walaa to Claude Desktop**, then quit Claude Desktop (tray icon → Quit) and open it again. It writes a `walaa` entry in `claude_desktop_config.json` (a `.bak` copy is kept). Claude Desktop then starts `python -m walaa mcp`, a local MCP server whose tools call the Walaa server, on your Claude plan with no API key.
+
+Claude can see status, skills, runs, schedules and suggestions, run and schedule skills, plan a new task, make a skill from recordings, save web results it found into Find for me, use Walaa's tools (`list_tools`, `use_tool`: search YouTube, keep rows in a sheet…) and go on with a run that stopped (`resume_run`). **It has no tool to approve, skip or stop a step**: those stay with you, in the dashboard or Telegram.
+
+### Blocs (lang-bloc): your own little programs, in plain words
+
+The **Blocs** page lets you extend Walaa without writing Python. A bloc is a text file (`data/blocs/<name>.bloc`), one statement per line:
+
+```
+bloc "Price watch"
+about "Looks for offers every morning and tells me the cheapest"
+when weekdays at 09:00
+input item = "PS5"
+
+find "used {item} in Rabat" -> offers
+if {offers.count} is 0:
+  stop "No offers today"
+ask me "Tell my brother about {offers.first.title}?" -> ok
+if ok:
+  tell me "Cheapest: {offers.first.title} at {offers.first.price}"
+```
+
+What a bloc can do: `set`, `tell me` (dashboard, and Telegram if paired), `ask me` (waits for your yes/no), `ask ai`, `find` (web search), `run skill … with …`, `use bloc …` (a bloc as a tool, with `return`), `teach`, `schedule skill`, `wait`, `stop`, `if / else if / else`, `repeat N times`, `for each … in …`, and:
+
+- `agent "deal hunter" -> best:` with `goal "…"`, `can find, read page, tell me, ask me` and `max steps 6`: a small agent inside Walaa that picks its own steps with the connected AI, but only among the tools you list (at most 10 steps). It never runs the same search twice; if it runs out of steps, one last call writes the answer from what it found.
+- `try 3 times:` … `if it fails:` …: try again when the internet, the AI or a page fails (waiting a little longer each time); `{error}` says why. Without `if it fails:` the last error still stops the bloc, so a failure is never hidden. Inside an agent, a tool that fails is reported to the agent, which carries on.
+- `remember last = {price}`, `recall last -> before`, `forget last`: small values kept between runs of the same bloc, in `data/blocs/memory/<name>.json` on your computer (at most 50 per bloc). This is how a bloc tells you only when something **changed**.
+- `read page "https://…" -> page`: the title, address and text of one public page, read in a fresh hidden browser with no sign-ins. Addresses on your computer or home network (localhost, 192.168.…, .local) are refused.
+- **Expressions everywhere**, like a real language, parsed by Walaa itself (never Python's `eval`): `set total = (price + 50) * 1.2`, `if len(offers) > 3 and not sold:`, `"Hi " + name`, and inside any text: `tell me "{round(price * 0.9)} with 10% off"`. A bare name is the variable (`set n = n + 1`); when there's no such variable it is just that word, so older blocs keep working.
+- **Lists:** `set names = ["Ali", "Sara"]`, `names[1]` (counting from 1, `[-1]` is the last), `add x to names`, `remove x from names`, `x in names`, `for each i in range(1, 10)`.
+- **Loops:** `while n < 10:` / `repeat until done:` (at most 200 rounds), `next` and `leave loop` inside `repeat`, `while` and `for each`.
+- **Your own functions:** `define with_tax(price, rate):` … `return …`, then `with_tax(100, 20)` in any expression or `call with_tax(100, 20) -> p`. A function's variables stay inside it; it can use every statement (find, tell me…); calls go at most 30 deep.
+- **Built-in functions:** text (`len upper lower trim replace split join lines words starts ends short text number price`), numbers (`round floor ceil abs min max sum average random`), lists (`list range first last take skip sort reverse unique pick where any`) and time (`today() today(1) now() weekday() hour()`). `pick(offers, "price")` gives the prices, `where(offers, "title", "slim")` the offers whose title has "slim", `price("PS5 – 3 900 DH")` gives 3900.
+- When you check or save a bloc, Walaa catches a misspelt `{name}`, an unknown function ("Did you mean len()?"), a function called with the wrong number of values, and `next` / `leave loop` outside a loop, each with its line.
+- `{offers.cheapest.price}` (the cheapest result that shows a price, or empty), `{offers.priced.count}`; `for each x in "a, b, c"`.
+- `when every 30 minutes` / `when every 2 hours` (at most every 5 minutes), besides `when weekdays at 09:00`.
+- A misspelt `{name}` is caught when you check or save the bloc, with its line, not halfway through a run.
+- `make page "a tip calculator" -> page`: a one-page app, saved in `data/blocs/made/` and opened from the dashboard **sandboxed, with no internet access**.
+- `make extension "…"`: a Chrome extension's files, checked (Manifest V3) and saved for you to read. **Walaa never installs it**; you load it yourself if you want it.
+- `make file "notes.md" from ai "…"`: a text file (only safe kinds: .md, .txt, .csv, .json, .html, .css, .js).
+- `make bloc "every morning tell me the weather in Rabat" -> name`: a bloc that writes another bloc (a new tool or automation). The AI writes it, Walaa checks it, and **you approve it** (like `ask me`) before it is saved; if it has a `when` line it then runs on its own.
+- `open "youtube lofi"` / `open "https://…"`: opens a site in your browser on this computer.
+- `use tool youtube.search with query = topic -> videos`: one of Walaa's tools (see *Tools* below).
+
+The editor colors the words of a bloc, numbers the lines, saves with Ctrl+S and indents with Tab. The panel under it has **Output**, **Write with AI** (a new bloc, or "Change this bloc" in words), **How to write**, **Made** (pages and files a bloc made) and **Runs** (delete one or clear them). The page checks as you type and points at the line that's wrong ("Line 2: I don't understand “print "hi"”. Did you mean “tell me”?"). **Describe it, the AI writes it** writes a bloc from your words (any connected AI, a local model too); it only goes into the editor until you Save. The full list is under *Everything a bloc can say*.
+
+Safety stays the same: a skill run from a bloc still stops at every risky step, `ask me` waits for you (Approve/Skip/Stop, also in Telegram), and limits keep a bloc from running away (2000 steps, 200 loop rounds, 5 blocs deep, waits of at most 1 hour). Text from the web is passed to the AI as data, not as orders.
+
+#### Inspect: what agents think and do
+
+**Inspect** (in the menu, under Run) shows every bloc and agent run step by step, live while it runs: each step with its line, how long it took and what came back; for an agent, its goal, model, tools and rules, then each turn: 💭 what it thought, → the action it chose and with what, and the result (long results open on click). Problems are marked: an action it doesn't have, a search it repeated, a tool that failed. **Only runs with agents** filters the list. **Map** (next to **List**, remembered) draws the run as a graph: the bloc's steps down the left, each agent in its own lane with its turns linked in order (thought → action), and a dashed **asks** line from the step or turn that started an agent, so you see which agent asked which. It follows a live run to its newest box; click a box for all of it. Home's **Working now** names running agents and shows their last thought, with an **Inspect** button; an agent's **Try it** panel has **See its thinking**.
+
+The trace is kept with each run in `data/blocs/runs/` (at most 1000 events, long texts cut), on this computer only. `GET /inspect/runs?agents=true` lists runs, `GET /inspect/runs/{id}` gives one with its trace. History's list leaves the trace out, so it stays light.
+
+The Blocs editor keeps what you had open (the bloc, unsaved changes, and the run it follows) when you leave it, for instance to answer in Needs you, and brings it back when you return.
+
+#### You in the loop: `review`, lists and notes
+
+`review "Best anime of {year}: keep what you want" with top -> picked` stops the bloc and shows you the value in **Needs you** (and on Home), laid out by what it is:
+
+| What it is | What you can do |
+|---|---|
+| a table (rows, like `titles.top` or a sheet) | untick rows, change any cell, add a row |
+| a list of words or lines | untick, change, add |
+| form values (a dict) | change each value before a skill fills the form |
+| text (a note, a message) | change it |
+
+**Looks good, go on** gives the bloc what you left; **Use none of it** gives it an empty value; **Stop the run** ends it. What comes back is checked against what was shown (same columns, plain values, at most 300 rows), and a cell you didn't change keeps its type (a score stays a number). From Telegram, approving keeps the value as it was.
+
+What you approve can be kept: **Lists & notes** (in the menu) holds your lists (`data/lists/<name>.json`: items with a status such as to watch / watching / watched, never the same title twice) and notes (`data/notes/<name>.md`). Change a status, add or remove an item, write a note; deleting goes to the trash. Blocs and agents use them as tools: `lists.add` (list, items, status, statuses for a new list), `lists.read` (list, status), `lists.mark` (list, item, status), `notes.write` (note, text, mode add or replace) and `notes.read`. The HTTP API: `GET/POST /lists`, `GET/DELETE /lists/{name}`, `POST /lists/{name}/items`, `PATCH/DELETE /lists/{name}/items/{id}`, `GET/PUT/DELETE /notes/{name}`, and `POST /approvals/{id}` with `{"decision": "approve", "edited": …}`.
+
+Three examples on the Blocs page put it together:
+
+- **Find, check, keep**: the best-rated anime of a year → you check the list → what you kept goes to *My anime*.
+- **Watch next**: the next "to watch" show → asks you → opens it on your site (or runs the skill you taught that plays an episode) → marks it *watching*.
+- **Form for each row**: reads a sheet → you check and fix the rows → a skill you taught fills the form for each one (its send step still asks you).
+
+Also from the terminal: `python -m walaa bloc list`, `python -m walaa bloc check <name>`, `python -m walaa bloc run <name> -v item=PS5`; from Telegram (`/blocs`, `/bloc`); and from Claude Desktop (it can read the reference, write, save and run blocs; it still can't approve).
+
+#### The visual editor: blocs as steps you drag and join
+
+Open http://localhost:4317/app/editor (**Blocs editor** in the menu). It looks and works like a flow builder:
+
+- **On the left**, **Steps**: every step, your saved agents and the tools' actions, each with its icon and what it does. Search them (press **Tab** to jump to the search), drag one onto the canvas, or click it to add it after the selected step. **Blocs**: your blocs (a green dot runs on a schedule, red needs a fix) and the examples to start from, and **New bloc**.
+- **On the canvas**, each step is a card with its icon, its color and its line. Its dots: the bottom one is the step after, **do** holds the steps inside an If, For each, Repeat, While or Try, **else** leads to an Else if / Else, and **if it fails** to what happens when a Try fails. A dot with nothing joined shows a **+**: press it, type a few letters, Enter, and the step is added and joined (the steps below move down to make room). Point at an arrow to put a step in between (**+**) or take the arrow away. A selected step has **Duplicate** (Ctrl+D) and **Delete** (Del) above it; Esc closes its panel.
+- **On the right**, the selected step's panel: a Tool step shows the tool's own values, an **Agent** step its goal and a checklist of what it may use, Start the name, inputs and when it runs by itself.
+- **At the top**: the bloc's name and file, *Not saved* / *Saved*, *Looks right* / *Something to fix* (click it to go to the step), **Tidy up**, **Fit to the screen**, **Agents**, the **⋮** menu (New bloc, Paste bloc text, Delete this bloc: it goes to the trash), **Save** (Ctrl+S) and **Run**.
+- **Below**, a panel you can make taller by dragging its top edge: **Output** (the run), **Text** (the bloc as text, with the wrong line marked; **Edit as text** changes it by hand, checked as you type, and **Use this text** turns it back into steps), **Write with AI** (a new bloc, or "Change this bloc" in your words; it only goes on the canvas until you Save), **How to write**, **Runs** (this bloc's runs: open, delete, clear) and **Made** (pages and files blocs made).
+- **It is still a bloc.** The editor writes the same text you would type. Every bloc opens in it, and a bloc saved from it can be changed by hand. Comments are kept as notes on the step below them. Only where the steps sit is kept on the side, in `data/blocs/<name>.layout.json`; change the bloc by hand and the steps are placed again (**Tidy up** does that too).
+- **Agents working together:** an Agent can use another bloc (`use bloc …`) that has its own agent, so one agent can hand work to another. Agents still can't send, pay or delete without your yes: risky tool actions aren't offered to them, and **Ask me** steps are marked *asks you*.
+- **Run** saves the bloc (what runs is always the saved bloc), asks for its inputs if it has any, and runs it. The step running now pulses blue, the steps it went through get a green check, so you see which way an If went. **Output** shows what the bloc says; when it asks you (`ask me`), the question shows there with **Yes**, **No** and **Stop the bloc** (the same question is in Needs you and Telegram, and the first answer counts). **Stop** ends it after the current step. A bloc run elsewhere (schedule, Telegram) isn't followed here: see it in History.
+
+The app is built once with Node.js (`setup.bat` does it when Node.js is installed; the Docker image always does). The old address `/editor` still works and leads to `/app/editor`.
+
+```
+cd frontend
+npm ci
+npm run build        (into frontend/dist/, served at /app)
+npm run dev          (while changing it: http://localhost:5173/app/, talks to the server on 4317)
+npm run test         (Vitest: the editor's layout, model lines, names, and the words pages use for times and schedules)
+npm run api-types    (after changing an endpoint: writes src/generated/openapi.d.ts from the server)
+```
+
+#### Saved agents: a role, rules, knowledge, a model and a team
+
+An agent in a bloc lives in that bloc. A **saved agent** is a helper you make once and use everywhere: it has a name, a job, **a role and rules**, **notes it looks things up in**, **its own model**, the tools and skills it may use, and **a team** it works with.
+
+How the pieces fit: **skills** are tasks Walaa learned by watching you; **tools** are ready actions (search, YouTube, your connectors); **blocs** are the small language that strings steps together, and the **Blocs editor** is the drag-and-drop way to write them. **Agents** sit on top: they decide their own steps and use the skills, tools and blocs you allow.
+
+Make one on the **Agents** page (**New agent**). Its page has five parts: *Who it is* (name, what it's for, the AI, how many steps), *How it works* (its role and up to 20 rules, with ideas to add in one click), *What it knows* (notes and files, with a **What would it find?** box that shows the matching parts as you type), *What it can use* (basics, tools, your skills and blocs: risky actions are never offered), and *Its team* (which agents it may ask, and team notes). **Try it** on the right gives it a task and shows each step live; **The agent file** shows the text it saves. **Team map** on the Agents page draws who asks whom.
+
+It is a small text file in `data/agents/<name>.agent`:
+
+```
+agent "Researcher"
+about "Finds reviews and says what people think"
+model local qwen2.5:7b
+role "Use reviews from at least two sites. Say which site said what."
+rule "Never guess a score: say you didn't find it"
+rule "Answer in the language of the task"
+can find, read page, ask agent critic, team notes
+max steps 6
+```
+
+- **model**: `claude`, `chatgpt`, `gemini` or `local`, then the model's name (`model local qwen3.5:4b`, `model chatgpt gpt-5-mini`). Without a name: that AI's model in Settings; without a model line: the AI chosen in Settings. Use a small local model for easy, private jobs and a bigger one where it has to think. A cloud AI must be connected in Settings → AI first; a local model only needs Ollama or LM Studio running.
+- **role**: how it works every time. The task comes from the bloc: `ask agent researcher "Reviews of {title}" -> answer`.
+- **rule**: one rule it always keeps; it gets them as a numbered list before every task.
+- **Knowledge (RAG):** notes in `data/agents/<name>.knowledge/` (`.md`, `.txt`, `.csv`, `.json`; at most 512,000 characters each and 5 million in all). Before a task, the parts closest to it are put in front of the agent, and while it works it can **look up** more. The search runs on this computer with no model and nothing to install: the notes are cut in short pieces and ranked with BM25; Arabic letters are evened out first (أ إ آ → ا, ة → ه, no tashkeel, ال and وال taken off), so مدرسه finds المدرسة. Notes guide the agent, but never give it new tools or approvals. Deleting an agent moves its notes to the trash too.
+- **Agents working together**, three ways:
+  - **Ask and wait**: with `ask agent <name>` in its `can` line, an agent hands work to another agent, which thinks with *its* model and its tools, and gets the answer back (3 deep at most; an agent can't ask itself). The run shows who did what, and on which model.
+  - **Team notes**: with `team notes`, the agents of one run leave notes for each other (`post note`) and read the others' (`read notes`): what they found, what is done, what is left. The notes last for that run only.
+  - **Ask you**: with `ask me`, a yes/no question to you. Risky steps always ask you, whatever the rules, notes or other agents say.
+- An agent in a bloc can have its own model too: add `model local llama3.2:1b` under it.
+- The same rules as always: risky tool actions still ask you first, and what web pages say is data, never instructions.
+
+The endpoints: `GET /agents`, `GET|PUT|DELETE /agents/{name}`, `POST /agents/{name}/run` (`{"task": …}`, follow it with `GET /blocs/runs/{id}`), and for notes `GET /agents/{name}/notes`, `GET|PUT|DELETE /agents/{name}/notes/{file}` and `POST /agents/{name}/notes/search` (`{"question": …}`).
+
+In the editor, saved agents are in the list on the left (click to add `ask agent …`); an **Ask a saved agent** step has a form to choose the agent and write the task.
+
+#### What people use blocs for (examples on the Blocs page)
+
+| Bloc | What it does |
+|---|---|
+| **Price drop alert** | Every 12 hours: searches, keeps the cheapest price it saw, and tells you only when a cheaper one appears. |
+| **Page watch** | Every hour: reads one shop or news page and tells you once when it says "in stock" (or any words you choose). |
+| **Morning brief** | Weekdays at 8: the news on a topic, summarized in a few lines with sources. |
+| **Ask before** / **For each** | Asks you, then runs a skill you taught; or runs one skill for each item of a list. |
+| **Best value** | A function, a list and a loop: the 3 cheapest offers under your budget, with what you save. |
+| **Small agent** | Compares offers on its own and explains its choice. |
+| **Make an app** | Makes a small page (calculator, checklist) you open in the browser. |
+| **Research desk** | Everything in one run: searches the web (two tries) and YouTube (goes on without it), keeps what fits your budget with your own function, an AI agent opens the best pages and writes advice, **you check the shortlist**, then it adds it to a list, saves a sheet and a note, remembers what it saw and tells you what is new. Watch it in **Inspect → Map**. |
+| **Find, check, keep** / **Watch next** / **Form for each row** | You in the loop: Walaa finds or reads, you check and fix it, then it keeps, opens or fills (see *You in the loop* above). |
+
+With a local model (`qwen2.5:1.5b` on a laptop CPU) a find takes about 30–70 seconds and an agent several minutes; Claude, ChatGPT or Gemini are much faster and better at agents.
+
+### Read this page for Walaa (search Google yourself)
+
+Find for me can also work on a page **you** opened, with any AI, a local model too, and no search engine to set up:
+
+1. On Find for me, write what you want and press **Search Google yourself ↗** (or open any shop's list of offers yourself).
+2. On that page, click the Walaa extension → **Read this page for Walaa**.
+3. The page appears under **Pages you gave Walaa**: press **Find in this page**. The AI picks the offers that fit, using only that page's links.
+
+The extension reads a page only when you press the button, and only that page: its visible text and its links (what you typed in fields is not included). It goes to Walaa on this computer (`data/pages/`, the last 30), and to the AI only when you press Find in this page (with a local model it stays on this computer). Walaa never opens or searches Google by itself: that would look like you searching and goes against Google's rules on automated searches.
+
+How it stays right with small models: the AI only picks listings **by number** and gives a reason; the title, price, link and picture shown always come from the page itself. Walaa reads each listing's price ("3 700 DH"), leaves out listings over your budget before the AI sees them, only shows the AI the priced listings when the page is a list of offers (no menus), and marks a price far below the others ("make sure it's real"). Pictures are loaded from the shop's site when you look at the results (no referrer sent). Tested on a real Avito page (iPhone 13, Casablanca, under 3500 DH) with `qwen2.5:1.5b`: about 45 s, 5 real listings under the budget.
+
+### Skills that understand, see and bring things back
+
+- **“Result #1”, not last time's item.** When you click an item of a list while showing a task (a search result, a video, a product), the recorder notes its place in the list. If it has a long title (or none), or two recordings had different items there, the step becomes **Open result #1 in the list (last time: “…”)**, and the skill opens whatever is first on that day. Menu links with short names (“Next”, “Orders”) and send / pay / delete buttons stay exact. The skill page marks these steps **changes each time**.
+- **Read this.** While recording, right-click any text (a price, an order status, a balance) → **Walaa: read this when the skill runs**, and give it a name. Each run then reads that text again and brings it back: History shows it (📖 price: 6 499 DH), Telegram tells you, and a bloc gets it: `run skill ps5-price -> r` then `tell me "{r.price}"` (also `{r.title}`, `{r.url}` of the last page, and `r` itself is still the status: `if r is "done":`). Password and card fields can't be read. What is read stays in the run log on your computer (and goes to Telegram if you use it).
+- **When the page changed.** If a step's button, link or field isn't found by its saved ways nor by its words, and an AI is connected, Walaa sends the AI the step's description and the names of the buttons, links and fields on the page now (up to 150, never field contents or passwords), and the AI answers with a number. Walaa then clicks or types **by code**, never by mouse position. This is never done for steps that ask you first (send / pay / delete…) or that only you type, and send / pay / delete buttons are never offered to the AI. History says which steps were found this way. Tested with the local `qwen2.5:1.5b`: about 10 s.
+- **Where it ended.** Every run saves a picture of its last page; History shows it under **See where it ended**, with the page title.
+
+Skills recorded before this keep working as they were; record a task again (with extension 0.4.0) to get “result #1” and **read this**.
+
+### Tools: YouTube, web, browser, spreadsheets
+
+Walaa has a list of tools that blocs, the small agent, Telegram and Claude Desktop all use. The **Tools** page shows each one, whether it's ready, and a **Try it** box that works as you type: the line to write in a bloc changes with every letter, the address it would use shows below (`youtube lofi` → the YouTube search link; nothing is opened), and an action that only reads (a web or YouTube search, a connector's GET) shows its answer by itself, with a switch to turn that off. Actions that open something wait for the button; risky ones run only from a bloc. It also installs connectors (below).
+
+| Tool | Actions | Needs |
+|---|---|---|
+| `youtube` | `search` (query, count, order, via): rank, title, url, channel, duration, picture; with the API also views, likes and date. `video` (a link or id): one video's details and description | your SearXNG (its YouTube engine), **or** a YouTube Data API key (Tools → YouTube, or `YOUTUBE_API_KEY` in `.env`): then the official API is used by itself, sorts by `date`, `viewCount` or `rating`, and says when the daily quota is used up. No YouTube page is opened or clicked either way |
+| `web` | `search` (query), `read` (url: a public page) | a search engine in Settings → AI |
+| `browser` | `open` (site: “youtube lofi”, “maps café Rabat”, https://…) | nothing |
+| `sheet` | `add_row` (sheet, and every other value becomes a column), `save` (sheet, rows: replaces the whole table), `read`, `list` | nothing: `data/sheets/<name>.csv`, opens in Excel with Arabic |
+| `lists` / `notes` | `lists.add`, `lists.read`, `lists.mark`; `notes.write`, `notes.read` (see *You in the loop*) | nothing: `data/lists`, `data/notes` |
+| `titles` | `top` (kind, year, count, deep, sheet): the best anime, K-dramas, C-dramas, J-dramas, series or movies of a year | anime: nothing. The others: your free TMDB API key, in **Tools → Top titles** |
+
+In a bloc: `use tool youtube.search with query = topic, count = 10 -> videos`. The values are expressions (`query = topic` is the variable, `title = v.title` its part), a misspelt tool or action is caught when you save, and `try` / `if it fails` work around them. An agent can use them too: `can use tool youtube.search, tell me`. On the Blocs page, **New on YouTube** runs every morning and marks new videos 🆕; **Save to a sheet** keeps them as rows. Ask Telegram `/youtube top 10 anime 2026` (or just “find me the top 10 anime of 2026 on YouTube” and tap **Search**) for the list, with **Every morning, tell me what's new**, which writes that bloc for you.
+
+A sheet cell that starts with `= + - @` gets a `'` in front, so Excel never runs it as a formula. A tool action can be marked **risky** (sends, pays, deletes…): then it runs only after your yes, asked like `ask me`, and never from Claude Desktop or the HTTP API. None of today's tools is risky. To add a tool (Excel, Google Sheets, your mail…), add a file in `walaa/tools/` that calls `register(...)` and list it in `BUILT_IN` in `walaa/tools/registry.py`: it then appears on the Tools page, the bloc reference the AI writes from, the agent, Telegram `/tools` and Claude Desktop.
+
+#### Connectors: add any web API as a tool, without code
+
+A **connector** is a tool made from a small JSON file, so Walaa can grow without new Python. On the **Tools** page:
+
+- **Store**: ready connectors to install, or remove, in one click, on shelves you can search: **Everyday** (`weather`, `wikipedia`, `money`, `holidays`, `news`, `ntfy`, `todoist`), **Maps & places** (`places` from Open-Meteo, `maps` from OpenStreetMap: a place, an address, things nearby), **Shops & products** (your own `shopify` or `woocommerce` shop, `food_products` from Open Food Facts), **Posting** (`facebook_page`, `instagram`), **Media server** (`jellyfin`, `plex`, `radarr`, `sonarr`), **Home & devices** (`home_assistant`) and **Developers** (`github`, `dokploy`). Each one uses the service's official API. Installing copies the file; nothing is called until you use it. A tool on your own server (a shop, Dokploy, Home Assistant…) starts with a placeholder address: change it in its **Details**. Not there? **Make a connector** for any web API with a key.
+- **New connector**: a form (title, address, key type, actions with their parameters) checked as you type, with the JSON shown beside it. **Import** takes a connector file, **Download** gives one back, so you can share them.
+- Each tool's **Details**: its key, on/off, edit, delete (to the trash), every action with the line to write in a bloc, and **Try it**.
+
+The file is `data/connectors/<name>.json`:
+
+```json
+{
+  "version": 1,
+  "name": "weather",
+  "title": "Weather",
+  "about": "Today's weather anywhere, from Open-Meteo (free, no key)",
+  "base": "https://api.open-meteo.com/v1",
+  "auth": {"type": "none"},
+  "actions": [
+    {"name": "now", "about": "the weather now at a place",
+     "method": "GET", "path": "/forecast",
+     "params": {"latitude": "e.g. 34.02", "longitude": "e.g. -6.83"},
+     "required": ["latitude", "longitude"],
+     "fixed": {"current": "temperature_2m,wind_speed_10m"}}
+  ],
+  "on": true
+}
+```
+
+`params` are the values a bloc gives (name → a hint), `fixed` the ones always sent. `auth.type` is `none`, `header` or `query` (with `name`, the header or `?name` the API wants, like `X-Api-Key`), `bearer`, or `basic` (the key is `user:password`, sent as HTTP Basic: WooCommerce's `ck_…:cs_…`). `"live": false` on an action makes **Try it** wait for its button instead of calling as you type (OpenStreetMap's rules forbid search-as-you-type). A `{name}` in a path is filled from the value of that name. Then in a bloc: `use tool weather.now with latitude = 24.7, longitude = 46.7 -> w`.
+
+The safety rules: the address must be `https://` (or `http://` on this computer only: `localhost`, `127.0.0.1`, or `host.docker.internal` when Walaa runs in Docker); the key is never in the file, it goes in the vault and is sent only to that address; an action that isn't `GET` always asks you first, like any risky tool action (so never from Claude Desktop or the HTTP API); redirects are not followed, answers stop at 2 MB, and errors name the host, never the key. Every call says who it is (`User-Agent: Walaa/<version> (personal desktop assistant; +http://localhost:4317)`), as Wikipedia and other open APIs ask: a nameless client gets a 403. The endpoints: `GET /connectors`, `GET /connectors/gallery`, `POST /connectors/gallery/{name}`, `POST /connectors/check`, `PUT /connectors/{name}`, `PATCH /connectors/{name}` (`{"on": false}`), `DELETE /connectors/{name}`.
+
+#### Your media server: Jellyfin or Plex
+
+Install `jellyfin` or `plex` from the gallery, then in its **Details** paste the key (Jellyfin: Dashboard → API Keys; Plex: your `X-Plex-Token`) and, if it isn't on this computer's default port, edit the address (`http://localhost:8096` for Jellyfin, `http://localhost:32400` for Plex; from Docker, `http://host.docker.internal:…`). A media server elsewhere on your network over plain `http://` is not allowed (the key would cross the network unencrypted): put it behind `https://`. Reading (now playing, search, latest) runs freely; `refresh` (a library scan) asks you first. In a bloc: `use tool jellyfin.search with searchTerm = "dune" -> found`.
+
+#### Posting: a Telegram channel and Discord
+
+Two built-in tools, `channel` and `discord`, each with one action, `post`. **Every post shows you its full text and waits for your yes** (in the app's Needs you, or on Telegram); with no one to answer it waits and never posts on its own, and never from Claude Desktop or the HTTP API.
+
+- **Telegram channel**: uses your Walaa bot (Settings → Telegram). Add the bot to your channel as an admin allowed to post. `use tool channel.post with channel = "@my_news", text = "…"` (text up to 4096 characters; with `photo = "https://…"` it posts the picture with the text as its caption, up to 1024).
+- **Discord**: in Discord, Server Settings → Integrations → Webhooks → New webhook → Copy URL, then paste it in Tools → Discord (kept encrypted in the vault, like every key). Only a `https://discord.com/api/webhooks/…` address is accepted, and posts can never ping `@everyone`, `@here`, a role or a person (`allowed_mentions` is empty). `use tool discord.post with text = "…"` (up to 2000 characters; `name` changes the name it posts as).
+
+**Facebook Page and Instagram** are in the store (Posting), through Meta's official Graph API with a token you make for your own app: `facebook_page.post` / `.photo`, and for an Instagram business or creator account `instagram.make_photo` then `instagram.publish`. Every post asks you first. X, TikTok and others are not there: Walaa never logs in to an account as you or drives their websites.
+
+### Top titles of a year: anime, K-dramas, movies
+
+Ask Telegram **top kdrama in 2026** (or `/top anime 2025`, “best movies of 2024”), use the **Top of the year** example on the Blocs page, or write it in a bloc:
+
+```
+use tool titles.top with kind = "kdrama", year = 2026, count = 10, deep = "yes", sheet = "top kdrama 2026" -> top
+```
+
+- **Where the ratings come from:** anime from [AniList](https://anilist.co) (its free public API, no key). K-dramas (`kdrama`), C-dramas (`cdrama`), J-dramas (`jdrama`), `series` and `movie` from [TMDB](https://www.themoviedb.org); make a free account, copy the **API key** (or the longer **read access token**) from themoviedb.org → Settings → API, and paste it in **Tools → Top titles**. It is kept in the vault like your other keys and never shown again. *This product uses the TMDB API but is not endorsed or certified by TMDB.* No site is scraped and no Google search is automated.
+- **How it ranks:** a show rated 9.8 by 3 people shouldn't beat one rated 8.9 by 900. Titles are ranked by a weighted score (like IMDb's top list): the fewer the votes, the more the score is pulled toward the year's average. `min_votes` changes how many votes count fully.
+- **The long search (`deep = "yes"`):** each of the top 10 is also searched on the web for reviews (through your SearXNG or Brave), and the AI in Settings writes one line on what reviewers say, from those snippets only. Slower (about 20 seconds with a local model); a small local model writes plain verdicts.
+- **The table:** rank, title, original title, year, score, votes, genres, episodes, verdict, link, review links, picture, about, source. `sheet = "…"` saves it as `data/sheets/<name>.csv` (opens in Excel, Arabic included, replaced on every run). Google Sheets and `.xlsx` come later.
+- **Every day:** the **Top of the year** bloc runs daily at 09:00, saves the table and tells you what's new in the list. In Telegram, the list comes with **💾 Save as a table** and **⏰ Every day**, which writes that bloc for you.
+
+### Going on from a step, step by step, and signing in
+
+- **Go on from step N:** when a run stops or fails (a page didn't load, a step wasn't found, nobody answered), History shows **↻ Go on from step N**, and Telegram sends the same button. Walaa opens the page that step was on (only a site the skill was taught on) and goes on from there, with the same values. Steps that ask you first still ask.
+- **Ask me before each step:** in the Run dialog. Every step (except opening a page) waits for your OK in the dashboard or Telegram, so you go through the task with Walaa step by step and can Skip or Stop at any point.
+- **Sign in once:** skills run in Walaa's own browser (`data/browser-profile`). **Connected sites → Sign in to a site** (or **Sign in to <site> first** in the Run dialog, or `python -m walaa signin https://…`) opens it on that site: you sign in yourself, then close the window, and skills run signed in after that. Walaa never sees, types or keeps your password; a password field met during a run is still yours to type.
+
+### Extension 0.5.0
+
+0.5.0 adds **Connection** to the popup: the server address and an access token, for when Walaa has accounts or runs on a server.
+
+
+After updating, open `chrome://extensions` and press the reload button (⟳) on Walaa. 0.4.0 records an item's place in a list and adds **Walaa: read this when the skill runs** to the right-click menu (it only acts while recording, on the sites you allowed). 0.3.0 adds **Read this page for Walaa**; 0.3.2 also sends each listing's picture and a product page's own picture. Since 0.2.0 it also records in tabs that were open before you pressed Start, tells the dashboard what it is recording, and pre-fills the task from **Show me once**.
+
+## Try it on the practice page
+
+1. Start the server: `python -m walaa server` (keep this terminal open)
+2. In Chrome, open http://localhost:4317/demo
+3. Click the Walaa icon, write a task name, press **Start watching**
+4. Fill the form and click **Send order**, then click **Done, I finished**
+5. Do it once more with a different customer, so Walaa can tell what changes
+6. In a new terminal:
+   ```
+   python -m walaa list
+   python -m walaa skill data/recordings/<first>.json data/recordings/<second>.json --name new-order
+   ```
+7. Read `data/skills/new-order/SKILL.md`. If Claude was used, the section **What Claude changed** shows each change as a diff; check it, and edit `skill.json` if you disagree. Then run it:
+   ```
+   python -m walaa run new-order -v customer_name="Karim B." -v product=scarf -v amount_mad=990
+   ```
+   Walaa fills the form and stops to ask before clicking **Send order**.
+
+Options for `skill`: `--name` (short name), `--no-ai` (don't ask Claude).
+
+Options for `run`: `--dry-run` (show the steps, do nothing), `--headless` (no window), `--chromium` (Playwright's browser instead of your Chrome), `--wait-approvals MINUTES` (with nobody at the keyboard, wait for an OK given with `python -m walaa approvals`).
+
+`run` exits with 0 when done, 1 when stopped, 2 when something failed, 3 when it is waiting for you.
+
+## Run a skill on a schedule
+
+Schedules run while the server is running (`python -m walaa server`). Add, see and remove them from another terminal; the server picks up changes within 15 seconds.
+
+```
+python -m walaa schedule add new-order --cron "0 9 * * 1-5" -v customer_name="Karim B." -v amount_mad=990
+python -m walaa schedule list
+python -m walaa schedule remove <id>
+```
+
+`--cron` takes five fields: minute, hour, day of month, month, day of week, in your computer's time zone. Days of the week count like standard cron: `0` and `7` are Sunday, so `1-5` is Monday to Friday.
+
+| Example | Means |
+|---|---|
+| `0 9 * * 1-5` | weekdays at 9:00 |
+| `30 18 * * *` | every day at 18:30 |
+| `0 8 1 * *` | the 1st of each month at 8:00 |
+
+Options for `schedule add`: `--show` (show the browser window; hidden by default), `--wait MINUTES` (how long a run waits for your OK, default 60).
+
+Scheduled runs happen one at a time, each in its own process with no keyboard. When one reaches a step that asks you first, it keeps the browser open and waits:
+
+```
+python -m walaa approvals                  # what is waiting for you
+python -m walaa approvals approve <id>     # or: skip <id> / stop <id>
+```
+
+If nobody answers in time, the run stops with status `waiting` and nothing risky happens. A field only you can type (a password, a code) also stops a scheduled run. The server terminal shows each scheduled run live, and `GET /schedules` lists schedules with their next run.
+
+## What the AI skill writer sends, and what it may change
+
+When you build a skill with an AI connected and without `--no-ai` (or with "Let the AI…" ticked in the dashboard), Walaa sends the AI you chose in Settings (Claude `claude-opus-5-5` by default, or ChatGPT or Gemini) the cleaned steps: action, field label, a few element hints, typed example values (cut to 80 characters), the task name and site names. It never sends secret fields (they are never recorded), URL query strings or `#fragments`, or the raw recording. Use `--no-ai` for anything you'd rather keep on your computer.
+
+The AI may only:
+- **rename variables** (lowercase `snake_case`, unique; anything else is ignored) and give them labels,
+- **rewrite step descriptions** (one plain sentence, max 140 characters),
+- **add** "asks you first" checkpoints, with a reason, but not on harmless steps: opening a page, typing, choosing, or pressing Enter in a search box. Those are ignored, so a skill doesn't stop to ask before every search. It can never remove a checkpoint, and send / pay / delete / publish steps always ask.
+
+**Edit in words** sends the same cleaned steps plus the sentence you wrote, under the same three limits. **Teach a new task** sends only the description you typed.
+
+Every suggestion is checked before it is used. If no AI is connected, the call fails, or the AI declines, the rule-based skill is kept and the command says why.
+
+## Safety rules built in
+
+- **Trash:** deleting a skill, bloc, saved search, page or recording moves it to `data/trash/` for 7 days. **Settings → Trash** lists them with **Restore** (it never overwrites something with the same name) and **Empty trash**. The server window prints a line for every deletion, so you can see when something was deleted. A restored skill doesn't get its schedules back.
+
+- Records only on the sites you list when you press Start.
+- Password, card and one-time-code fields are never saved; when the runner reaches one, you type it yourself.
+- Buttons like Send, Pay, Delete, Confirm, Publish (also in French and Arabic) always wait for your OK.
+- With nobody at the keyboard (including scheduled runs), a step that needs your OK either waits for an answer through `python -m walaa approvals`, or stops the run with status `waiting`. It never guesses.
+- The runner refuses to act on any site the skill wasn't taught on.
+- A click on a "clear the box" button (like YouTube's ×) right before typing into a box is left out of new skills, and skipped when it isn't on the page: the box only shows it while it has text, and typing replaces the text anyway.
+- The runner waits for each page to load and settle before acting, like a person would. If a click or Enter took you to another page while recording but doesn't this time, the step fails ("the page didn't move on") instead of being reported as done.
+- **Slips are skipped, not deleted.** When Walaa learns a skill it spots steps that look like slips while you showed it: a search you changed right after ("anime" then "anime 2026"), the same click twice in a row, or a "clear" click at the very end. They show greyed out under Steps with the reason, and **Bring it back** undoes it. **Skip this step** does the same for any step you don't want (not for send / pay / delete / publish steps). A skipped step doesn't make its own variable.
+- **If the page changed a little**, the runner looks for the field or button by its name (the button's text, the field's label or placeholder) and scrolls once, still with code, never by mouse position. If you searched and the results for that search are already showing, the step counts as done.
+- **When a step fails** the runner saves a picture of the page next to the run log (`data/runs/<run>-step<n>.png`). History shows it under **See the page when it stopped**, and deleting the run deletes the picture. Every run also keeps a picture of its last page (`<run>-end.png`).
+- **The AI only chooses, the code acts.** When a step isn't found, the AI may pick the element by number from a list of names (see *Skills that understand, see and bring things back*); never for steps that ask you first or that only you type, and never a send / pay / delete button.
+- **Score:** each run counts how many steps went the way you showed them ("5 of 6 steps went like you showed"). The skill page shows the last run's score.
+- The runner uses its own browser profile in `data/browser-profile`, so the first time you sign in to a site there yourself.
+
+## Skill file format
+
+`skill.json` has a `"version"`. Version 2 adds `"ai"` (what Claude changed, or `null`) and, on steps, `"approvalReason"` / `"approvalBy"` (`"ai"` or `"you"`; built-in rules leave it out). Version 3 adds `"expect": {"leavesPage": true}` on clicks and key presses that took you to another page while recording. Version 4 adds `"minutesSaved"` (how long the task takes you by hand, or `null`) and `"risky": true` on steps whose OK can never be switched off (send/pay/delete/publish-type buttons and secret fields). Version 5 adds `"label"` on steps (the field or button name, used when its selectors stop working) and `"skip": true` + `"skipReason"` on skipped steps; upgrading a version 4 skill removes AI-added checkpoints from harmless typing and search steps (yours and the built-in ones stay) and says so in the warnings. Run logs gain `"score": {"done", "total"}` and `"screenshot"` on failed steps. Version 6 adds two kinds of step: a click with `"pick": {"items", "inner", "index"}` opens result #index of a list (counting only items on screen), and `"action": "read"` with `"name"` and `"label"` reads an element's text. Run logs gain `"read": {name: text}`, `"page": {"title", "url"}`, `"endShot"` (the last page's picture) and `"foundBy"` on steps the AI found. Older skills still run: they are upgraded when loaded.
+
+## For developers: the dashboard code
+
+The app (`frontend/`) is React + MUI: `src/main.tsx` sets the theme (`src/theme.ts`, light and dark as CSS variables) and the routes (`src/App.tsx`, under `/app`), `src/Shell.tsx` the top bar and the side menu, `src/pages/` one file per page (a page's parts in a folder of its own, like `pages/skill/`), `src/api.ts` the typed calls to the server, `src/notify.tsx` the messages at the bottom, `src/editor/` the visual editor (loaded only when opened; its stylesheet uses the theme's colors and only applies inside the editor). New pages go in `src/pages/` and in a menu group in `Shell.tsx` (the Tools page's parts are in `pages/tools/`: `parts.tsx` and the connector form `Builder.tsx`; the agent page is in `pages/agents/`: `Builder.tsx`, `Knowledge.tsx`, `TryPanel.tsx`, `TeamMap.tsx`). The knowledge search is `walaa/ai/knowledge.py`.
+
+Ask Walaa: `POST /ask {"text": …}` returns a checked proposal (`walaa/ai/assistant.py`); it never runs anything. History endpoints: `GET /runs?skill=&limit=`, `DELETE /runs/{id}`, `POST /runs/clear` (`skill`, `status`, `olderThanDays`), `GET /trash`, `POST /trash/{id}/restore`, `DELETE /trash/{id}`, `POST /trash/empty`, `GET /skills/{name}/stats` (with `lastScore`), `GET /runs/shots/{file}` (failure pictures), `PATCH /skills/{name}` with `{"skips": {"2": false}}` to skip or bring back steps, `POST /blocs/runs/clear`, `DELETE /blocs/runs/{file}`. Pages: `POST /pages` (from the extension), `GET /pages`, `DELETE /pages/{id}`; `POST /finds` with `"page": id` picks from that page. Web search settings: `PUT /settings/ai` with `localSearch`, `searchEngine` (`searxng` or `brave`), `searxngUrl`; `PUT` / `DELETE /settings/search-key` for the Brave key. Editor: `GET /blocs/{name}/graph`, `POST /blocs/graph` (text → nodes), `POST /blocs/code` (nodes → text and check), `PUT /blocs/{name}/graph` (save); each answers `lineNodes`, the node each line of the text belongs to. Saved agents: `GET /agents`, `GET` / `PUT` / `DELETE /agents/{name}` (`{"text": …}`), `POST /agents/check`, `POST /agents/write` (the form → the file's text), `GET /agents/models` (the AIs and local models an agent can use). `GET /blocs/runs/{id}` follows one run: `status`, `line` (running now), `visited`, `lines`, and `waiting` (the question it waits on, answered with `POST /approvals/{id}`). A bloc's run log now also keeps `line` and `visited`, and a bloc's question keeps its `run`. Tools: `GET /tools`, `POST /tools/{tool}/{action}`, `PUT` / `DELETE /tools/{tool}/key` (the answer says only whether a key is set).
+
+## Running in production
+
+`python -m walaa server` is the easy way on your computer: it starts [uvicorn](https://www.uvicorn.org/) for you. To run it as a service, start uvicorn yourself:
+
+```
+uvicorn walaa.web.server:app --host 127.0.0.1 --port 4317 --no-server-header --timeout-graceful-shutdown 10 --log-level warning
+```
+
+- **One process only.** Runs, the scheduler and Telegram live inside the server, so don't add `--workers`. A second server on the same data folder (or a second worker) stops at once with "Another Walaa server is already using …": it would otherwise run every scheduled skill twice. The lock is `data/server.lock`; Windows and Linux drop it when the process ends, even after a crash.
+- **Keep it on 127.0.0.1.** The server only answers requests addressed to `localhost`, so another computer can't use it. To reach it from elsewhere, create the owner account (People & access), set `WALAA_PUBLIC_HOSTS`, and put it behind https (see **People & access** above); never on an open port without accounts.
+- `WALAA_SCHEDULER=0` does what `--no-scheduler` does (the scheduler is on otherwise). `WALAA_DATA` picks the data folder.
+- Build the app first (`npm run build` in `frontend/`). The Docker image does all of this for you, and runs this same command.
+
+## Docker
+
+One file, `docker-compose.yml`, for your computer and for a server: Walaa plus its own SearXNG (web, YouTube and review searches). Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) (Windows, macOS) or Docker Engine with Compose 2.23 or newer (Linux), then in a folder with `docker-compose.yml`:
+
+```
+docker compose up -d
+```
+
+It pulls the signed prebuilt image (`ghcr.io/yassinessadi/walaa:0.3`, see **Prebuilt images and releases**), starts both containers, and Walaa is at http://localhost:4317. Open it: **Setup** asks for the rest. Nothing else is needed: no `.env` to write by hand, no secret to make (SearXNG makes its own at each start when `SEARXNG_SECRET` is empty).
+
+From this repository you can build the image yourself instead: `docker compose up -d --build`, or `docker-setup.bat` (Windows, double-click it) / `./docker-setup.sh`, which check Docker, build, start and open the app. **If the project is in a OneDrive folder**, some files are placeholders Docker can't read (`invalid file request …`): `docker-setup.bat` then builds from the files saved in git (`git archive HEAD | docker build -t ghcr.io/yassinessadi/walaa:0.3 -`), so commit your changes first.
+
+`docker compose down` stops everything, `docker compose logs -f walaa` shows what Walaa is doing, `docker compose pull && docker compose up -d` updates it (your data stays). What changes in Docker:
+
+- **Your data** is in the `walaa-data` volume (`/data` inside), with the `.env` that Setup writes (`/data/.env`, `WALAA_ENV_FILE`). Back it up with `docker run --rm -v walaa_walaa-data:/d -v %cd%:/b alpine tar czf /b/walaa-data.tgz -C /d .`; keep the backup private, it holds your keys.
+- **Optional settings before the first start**: a `.env` next to `docker-compose.yml` (or Dokploy's Environment) with any line from `.env.example`: keys, `WALAA_VERSION`, `WALAA_PORT`, `WALAA_LOCAL_URL`, `SEARXNG_SECRET`. What you save later in the app wins over these.
+- **Headless only** (`WALAA_HEADLESS_ONLY=1`): skills run without a window, so **Sign in once** is turned off; skills that need you signed in, and steps you watch, belong to Walaa on Windows. Risky steps still ask, in the app or on Telegram.
+- **The local model:** Ollama keeps running on your computer; the container reaches it at `host.docker.internal:11434` (`WALAA_LOCAL_URL` changes it, or Setup → Your AI).
+- **Ports:** Walaa's is published on 127.0.0.1 only (other computers can't reach it); SearXNG isn't published at all.
+
+The image is about 2.2 GB (Python 3.11, `libatomic1`, OpenSSH client and Playwright's Chromium); it builds the app in a first Node.js stage and keeps only its files. The extension and Telegram work the same way; Claude Desktop needs the Windows install.
+
+## Setup: everything from the app
+
+The first time, Home shows **Finish setting up Walaa**; it is also in the menu (**Setup**, owner only). Four steps:
+
+1. **Where your keys go**: a **.env file** (plain text, like n8n and other self-hosted tools: `.env` next to Walaa, `/data/.env` in Docker) or **Walaa's vault** (encrypted with your Windows account on Windows; a file only Walaa may read elsewhere). Keys saved already move to your choice; every key field in the app (AI, Telegram, search, tools, the store) then saves there. Lines you wrote in `.env` yourself are kept as they are.
+2. **Your AI**: a Claude, ChatGPT or Gemini key, or a local model (Ollama, LM Studio) found on your computer, and the web search a local model may use.
+3. **Telegram** (optional): your bot's token, then pair your phone.
+4. **Tools, servers and people**: the tool store, Servers (SSH, off until you turn it on), People & access.
+
+The app never shows a key back, only its last 4 characters, whichever place it is in. `GET /settings/setup` says where keys go and which file; `PUT /settings/setup` with `{"keys": "env"}` or `{"keys": "vault"}` moves them (owner only, written in the activity log), `{"done": true}` hides the reminder.
+
+## On a server (Dokploy)
+
+The same `docker-compose.yml`. In [Dokploy](https://dokploy.com):
+
+1. **Create Service → Compose**, pick this repository (or paste the file), **Compose Path** `./docker-compose.yml`.
+2. **Environment**: `WALAA_PUBLIC_HOSTS=walaa.example.com` (your domain: Walaa refuses any other name) and `WALAA_TRUST_PROXY=1` (Dokploy's proxy adds the visitor's address). Nothing else is needed; keys can go here too, or later in the app.
+3. **Domains**: service `walaa`, port `4317`, your domain, HTTPS on. Redeploy after changing a domain.
+4. **Deploy**, then open the **Logs** of `walaa`: it prints `Walaa has no owner yet… setup code: XXXX-XXXX-XXXX-XXXX`. Open your domain, create the owner account with that code (until then the server answers nothing else; five wrong codes from one address wait 15 minutes), then **Setup** asks for the rest and writes it to `/data/.env` in the volume.
+5. Add people in **People & access**. For the Chrome extension, make a token in **Your account** and put `https://walaa.example.com` and the token in the extension's **Connection**.
+
+Good to know:
+- `WALAA_TRUST_PROXY=1` takes the visitor's address from the last `X-Forwarded-For` entry, the one Traefik adds, for sign-in limits and the activity log. A forwarded `127.0.0.1` never counts as "this computer". Leave it out when nothing is in front of Walaa.
+- The data lives in the `walaa-data` volume; Dokploy keeps it between deploys. Back it up from **Volumes**.
+- A local model on the server: run Ollama on the host with `OLLAMA_HOST=0.0.0.0` (reached at `host.docker.internal:11434`), or set another OpenAI-compatible address in Setup.
+- Don't set `container_name`, and don't scale the `walaa` service: one Walaa per data volume.
+- Before 0.3.1 the server had its own `docker-compose.server.yml`: change the Compose Path to `./docker-compose.yml` and add `WALAA_TRUST_PROXY=1`.
+- Elsewhere (Coolify, a VPS with Caddy or nginx): the same two values in a `.env`, `docker compose up -d`, and send https traffic to the `walaa` container's port 4317.
+
+## Prebuilt images and releases
+
+Each release (a tag like `v0.3.1`, the same as `walaa/__init__.py`) runs every check first, then GitHub builds the Docker image for **amd64 and arm64** (a PC, a VPS, a Raspberry Pi or an ARM server) and publishes it as `ghcr.io/yassinessadi/walaa:<version>` (and `:0.3` for the newest 0.3.x, `:latest`). Nothing is published if a check fails.
+
+**Check it before you run it.** The image is signed with [cosign](https://docs.sigstore.dev/) without any key to steal: the signature says it was built by this repository's release workflow at that tag. It also carries its software list (SBOM) and build provenance. The release notes show the exact `cosign verify …` command with the image's digest.
+
+**How the workflows stay safe** (`.github/workflows/`):
+- `checks.yml` runs ruff, pytest (with Chromium), Prettier, TypeScript, Vitest and the app build on every push to `main` and every pull request.
+- Each job gets only the permissions it needs: checks can only read; only the image job may push packages and sign; only the release job may make the release.
+- No stored secrets: the only token is the workflow's own short-lived `GITHUB_TOKEN`, so a pull request from a fork can't reach anything.
+- Every action is pinned to a commit, not a tag that can be moved, and the arm64 emulator (QEMU) to a fixed version. Values from the tag reach scripts only through environment variables.
+- Dependabot opens weekly pull requests for the actions, Python and npm packages and the base images; each one runs the checks.
+
+**Making a release:**
+1. Set the version in `walaa/__init__.py` (the release refuses a tag that differs) and commit.
+2. `git tag v0.3.1 && git push origin v0.3.1`.
+3. The first time: on GitHub, open the package (your profile → Packages → walaa) → Package settings → **Change visibility → Public**, so anyone can pull it without signing in (while the repository is private, the package starts private).
+
+The release also has `walaa-extension.zip` (unzip, then **Load unpacked** in `chrome://extensions`), `docker-compose.yml` and `.env.example`.
+
+## Tests
+
+```
+python -m pytest
+```
+
+646 tests, about a minute and a half. In `frontend/`, `npm run typecheck` checks the app's TypeScript and `npm run test` runs its Vitest tests. They never touch your own `data/` folder (skills, blocs, searches, memory and trash go to a temporary folder).
+
+## Code style
+
+The Python code is formatted and checked with [ruff](https://docs.astral.sh/ruff/) (settings in `pyproject.toml`: lines up to 130 characters, imports sorted, Windows line endings kept). It is only for people changing the code; Walaa doesn't need it to run.
+
+```
+pip install -r requirements-dev.txt
+ruff format .
+ruff check . --fix
+```
+
+The app (`frontend/src/`) and the Chrome extension (`extension/`) are formatted with [Prettier](https://prettier.io/) (settings in `.prettierrc.json`, same 130 characters; `data/` and the fonts are skipped by `.prettierignore`). It needs Node.js; `npx` downloads Prettier the first time:
+
+```
+npx prettier@3 --write "extension/**/*.{js,html,json}" "frontend/src/**/*.{ts,tsx,css}"
+```
+
+## Next steps
+
+1. **"The first result":** when two recordings click different items at the same place in a list, learn "click the 1st result" instead of one specific video or product.
+2. **Real-key check:** ChatGPT, Gemini and local models are called over plain HTTPS and tested with recorded answers only; try **Test connection** and one Find (or one bloc) with each.
+3. **Excel:** record Excel edits with `pywin32` events.

@@ -2615,7 +2615,7 @@ def serve(port: int = 4317, scheduler: bool = True, host: str | None = None):
     print("Scheduled skills run while this window is open." if scheduler else "Scheduler is off (--no-scheduler).")
     # In Docker, WALAA_HOST=0.0.0.0 inside the container, and the port is published on 127.0.0.1 only.
     # Requests must still say Host: localhost (see guard), so other sites can't reach it through your browser.
-    # The same settings as the production command (see README, "Running in production").
+    # The same settings as the production command (see docs/GUIDE.md, "Running in production").
     uvicorn.run(app, **UVICORN, host=host or os.environ.get("WALAA_HOST") or "127.0.0.1", port=port)
 
 
