@@ -148,9 +148,14 @@ def test_off_broken_and_deleted_connectors(api):
 
 def test_the_gallery_installs_ready_connectors():
     ready = connectors.gallery()
-    assert {"weather", "places", "wikipedia", "money", "holidays", "github", "news", "ntfy"} <= {g["name"] for g in ready}
+    names = {"weather", "places", "wikipedia", "money", "holidays", "github", "news", "ntfy", "jellyfin", "plex"}
+    assert names <= {g["name"] for g in ready}
     for g in ready:
-        assert g["base"].startswith("https://") and not g["installed"]
+        assert g["base"].startswith(("https://", "http://localhost:")) and not g["installed"]
+    for media in ("jellyfin", "plex"):  # your own server: reading is free, a library scan asks you first
+        acts = {a["name"]: a["risky"] for a in next(g for g in ready if g["name"] == media)["actions"]}
+        assert acts["refresh"] and not acts["now_playing"] and not acts["search"]
+        assert next(g for g in ready if g["name"] == media)["needsKey"]
     assert next(g for g in ready if g["name"] == "news")["needsKey"]
     assert next(g for g in ready if g["name"] == "ntfy")["actions"][0]["risky"]  # it sends: it asks you first
     connectors.install("weather")

@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "name": "plex",
+  "title": "Plex (your media server)",
+  "about": "Your own Plex server: what is playing, your libraries, the latest added, search. Change the address to your server's (from Docker: http://host.docker.internal:32400)",
+  "base": "http://localhost:32400",
+  "auth": {
+    "type": "header",
+    "name": "X-Plex-Token",
+    "label": "Plex token",
+    "help": "https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/"
+  },
+  "actions": [
+    {
+      "name": "now_playing",
+      "about": "who is watching what right now",
+      "method": "GET",
+      "path": "/status/sessions",
+      "params": {}
+    },
+    {
+      "name": "libraries",
+      "about": "your libraries (each has a number, its section)",
+      "method": "GET",
+      "path": "/library/sections",
+      "params": {}
+    },
+    {
+      "name": "recently_added",
+      "about": "the latest added films and episodes",
+      "method": "GET",
+      "path": "/library/recentlyAdded",
+      "params": {}
+    },
+    {
+      "name": "search",
+      "about": "find films, shows, music in your libraries",
+      "method": "GET",
+      "path": "/hubs/search",
+      "params": {"query": "what to look for", "limit": "how many per kind (optional)"},
+      "required": ["query"]
+    },
+    {
+      "name": "refresh",
+      "about": "scan one library for new files",
+      "method": "GET",
+      "path": "/library/sections/{section}/refresh",
+      "params": {"section": "the library's number (from libraries)"},
+      "risky": true
+    }
+  ]
+}

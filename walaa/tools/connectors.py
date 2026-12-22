@@ -50,7 +50,7 @@ ACTION_RE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 PARAM_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,39}$")
 METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
 AUTH_TYPES = ("none", "header", "query", "bearer")
-LOCAL_HOSTS = ("localhost", "127.0.0.1", "[::1]", "::1")
+LOCAL_HOSTS = ("localhost", "127.0.0.1", "[::1]", "::1", "host.docker.internal")  # the last: this computer, from Docker
 MAX_ANSWER = 2_000_000  # bytes read from an answer
 TIMEOUT = 20
 # Wikimedia and other open APIs ask every client to say what it is and where it comes from:
