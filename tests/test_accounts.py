@@ -245,3 +245,53 @@ def test_password_change_and_sign_out(env):
     signed_in(c, "sara", "another long one 1")
     assert c.post("/auth/sign-out").status_code == 200
     assert c.get("/skills").status_code == 401
+
+
+# ------------------------------------------------------------------ behind a proxy (Dokploy)
+
+
+def behind_proxy(forwarded: str):
+    """A visitor through Traefik: the request comes from the proxy, with its X-Forwarded-For."""
+    return TestClient(
+        server.app,
+        base_url="https://walaa.example.com",
+        client=("10.0.1.7", 50000),
+        headers={"X-Forwarded-For": forwarded, "X-Forwarded-Proto": "https"},
+    )
+
+
+def test_behind_a_proxy_the_visitor_address_is_the_last_forwarded_one(env, monkeypatch):
+    monkeypatch.setenv("WALAA_PUBLIC_HOSTS", "walaa.example.com")
+    accounts.setup_owner("sara", PASSWORD, "Sara")
+    # A visitor who adds a fake address first still gets their own (the one Traefik added last).
+    c = behind_proxy("127.0.0.1, 198.51.100.4")
+    assert c.post("/auth/sign-in", json={"username": "sara", "password": "nope-nope-1"}).status_code == 401
+    assert accounts.activity(5)[0]["address"] == "10.0.1.7"  # not trusted unless asked
+    monkeypatch.setenv("WALAA_TRUST_PROXY", "1")
+    assert c.post("/auth/sign-in", json={"username": "sara", "password": "nope-nope-1"}).status_code == 401
+    assert accounts.activity(5)[0]["address"] == "198.51.100.4"
+    r = c.post("/auth/sign-in", json={"username": "sara", "password": PASSWORD})
+    assert r.status_code == 200 and "secure" in r.headers["set-cookie"].lower()  # https at the proxy
+    assert c.get("/skills").status_code == 200
+    # A forwarded 127.0.0.1 never counts as this computer, even with "no sign-in here" on.
+    accounts.set_local_open(True)
+    assert behind_proxy("127.0.0.1").get("/skills").status_code == 401
+
+
+def test_wrong_setup_codes_are_limited(env):
+    c = elsewhere()
+    code = accounts.setup_code()
+    assert len(code.replace("-", "")) == 16
+    for _ in range(5):
+        assert c.post("/auth/setup", json={"username": "sara", "password": PASSWORD, "code": "0000"}).status_code == 403
+    r = c.post("/auth/setup", json={"username": "sara", "password": PASSWORD, "code": code})
+    assert r.status_code == 429  # even the right code waits now
+    assert here().post("/auth/setup", json={"username": "sara", "password": PASSWORD}).status_code == 200
+
+
+def test_an_unknown_host_says_how_to_allow_it(env, capsys):
+    r = elsewhere("walaa.example.com").get("/health")
+    assert r.status_code == 403 and "WALAA_PUBLIC_HOSTS=walaa.example.com" in r.json()["detail"]
+    server.STATE.pop("setupShown", None)
+    elsewhere().get("/auth/me")  # Docker on this computer: the browser comes through Docker's network
+    assert accounts.setup_code() in capsys.readouterr().out

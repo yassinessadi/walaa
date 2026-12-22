@@ -15,25 +15,25 @@ import {
   Skeleton,
   Stack,
   Switch,
+  ToggleButton,
+  ToggleButtonGroup,
   Typography,
 } from "@mui/material";
-import { useEffect, useState } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { api, type InspectRun, type InspectSummary, type TraceEvent } from "../api";
 import { StepIcon } from "../editor/icons";
 import { messageOf } from "../notify";
+import { useStored } from "../useStored";
 import { RUN_STATUS, plural, sourceText, when } from "../words";
+import { took } from "./traceLayout";
+
+// The map uses React Flow (shared with the editor): it loads only when you open it.
+const TraceGraph = lazy(() => import("./TraceGraph"));
 
 const keyOf = (r: InspectSummary) => r.id ?? r.file ?? r.startedAt;
 
-/** 1234 → "1.2 s", 61000 → "1 min 1 s". */
-export function took(ms?: number) {
-  if (ms === undefined || ms < 0) return "";
-  if (ms < 1000) return `${ms} ms`;
-  const s = ms / 1000;
-  if (s < 60) return `${s.toFixed(s < 10 ? 1 : 0)} s`;
-  return `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`;
-}
+export { took };
 
 const nameOf = (bloc: string) => (bloc.startsWith("agent-") ? `Agent ${bloc.slice(6)}` : bloc);
 
@@ -185,6 +185,9 @@ function Detail({ k }: { k: string }) {
   const [run, setRun] = useState<InspectRun | null>(null);
   const [error, setError] = useState("");
   const [showLog, setShowLog] = useState(false);
+  const [view, setView] = useStored<"list" | "map">("inspect:view", "list", 365 * 24 * 60 * 60 * 1000);
+  const [picked, setPicked] = useState<number | null>(null);
+  useEffect(() => setPicked(null), [k]);
   useEffect(() => {
     let stop = false;
     let timer = 0;
@@ -219,6 +222,19 @@ function Detail({ k }: { k: string }) {
         <Typography variant="caption" color="text.secondary">
           {sourceText(run.source)} · started {when(run.startedAt)}
         </Typography>
+        {trace.length > 0 && (
+          <ToggleButtonGroup
+            size="small"
+            exclusive
+            value={view}
+            onChange={(_, v) => v && setView(v)}
+            sx={{ ml: "auto" }}
+            aria-label="How to show the steps"
+          >
+            <ToggleButton value="list">List</ToggleButton>
+            <ToggleButton value="map">Map</ToggleButton>
+          </ToggleButtonGroup>
+        )}
       </Stack>
       {run.status === "running" && <LinearProgress sx={{ my: 1 }} />}
       {run.inputs && Object.keys(run.inputs).length > 0 && (
@@ -238,11 +254,28 @@ function Detail({ k }: { k: string }) {
           No steps recorded for this run (runs from before Inspect existed have only their log).
         </Typography>
       )}
-      <Stack spacing={1.5} sx={{ mt: 1.5 }}>
-        {trace.map((e, i) => (
-          <Event key={i} e={e} />
-        ))}
-      </Stack>
+      {view === "map" && trace.length > 0 ? (
+        <Box sx={{ mt: 1.5 }}>
+          <Suspense fallback={<Skeleton variant="rounded" height={440} />}>
+            <TraceGraph trace={trace} picked={picked} running={run.status === "running"} onPick={setPicked} />
+          </Suspense>
+          <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.75 }}>
+            Steps on the left; each agent in its own lane, its turns one after another (thought → action). A dashed line is a step
+            or a turn asking an agent. Click a box to see all of it.
+          </Typography>
+          {picked !== null && trace[picked] && (
+            <Card variant="outlined" sx={{ p: 1.5, mt: 1.5 }}>
+              <Event e={{ ...trace[picked], depth: 0 }} />
+            </Card>
+          )}
+        </Box>
+      ) : (
+        <Stack spacing={1.5} sx={{ mt: 1.5 }}>
+          {trace.map((e, i) => (
+            <Event key={i} e={e} />
+          ))}
+        </Stack>
+      )}
       {run.result && (
         <Box sx={{ mt: 2 }}>
           <Typography variant="overline">Result</Typography>

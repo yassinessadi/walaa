@@ -421,15 +421,22 @@ def setup_code() -> str:
     path = AUTH / "setup.code"
     if path.is_file():
         return path.read_text(encoding="utf-8").strip()
-    code = "-".join(secrets.token_hex(2).upper() for _ in range(3))
+    code = "-".join(secrets.token_hex(2).upper() for _ in range(4))  # 64 bits
     AUTH.mkdir(parents=True, exist_ok=True)
     path.write_text(code, encoding="utf-8")
     return code
 
 
-def setup_code_ok(code: str) -> bool:
+def setup_code_ok(code: str, address: str = "") -> bool:
+    """Is this the setup code? Five wrong codes from one address wait 15 minutes."""
+    if too_many("\0setup", address):
+        raise AuthError("Too many wrong setup codes: wait 15 minutes", 429)
     path = AUTH / "setup.code"
-    return path.is_file() and hmac.compare_digest(path.read_text(encoding="utf-8").strip(), (code or "").strip().upper())
+    ok = path.is_file() and hmac.compare_digest(path.read_text(encoding="utf-8").strip(), (code or "").strip().upper())
+    if not ok:
+        FAILS.setdefault(("\0setup", address), []).append(time.time())
+        log("setup code wrong", user=None, address=address)
+    return ok
 
 
 def forget_setup_code():

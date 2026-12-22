@@ -182,7 +182,7 @@ export function SetupForm({ needsCode, onDone }: { needsCode: boolean; onDone: (
           label="Setup code"
           value={code}
           onChange={(e) => setCode(e.target.value.toUpperCase())}
-          helperText="The server printed it in its console or logs (docker compose logs walaa)"
+          helperText="Printed in the server's logs: docker compose logs walaa, or the Logs tab in Dokploy"
         />
       )}
       {error && <Alert severity="error">{error}</Alert>}

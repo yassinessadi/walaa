@@ -79,11 +79,7 @@ def _starting():
     if accounts.has_accounts():
         accounts.machine_token()  # for Claude Desktop's bridge on this computer
     elif public_hosts():
-        print(
-            f"Walaa has no owner yet. Open it at https://{sorted(public_hosts())[0]} and create the owner "
-            f"account with this setup code: {accounts.setup_code()}",
-            flush=True,
-        )
+        announce_setup_code()
 
     if scheduler_wanted():
         from walaa.skills.schedules import Scheduler
@@ -124,6 +120,19 @@ def trusted_origin(origin: str) -> bool:
     return bool(m) and host_of(m.group(1)) in public_hosts()
 
 
+def address_of(request: Request) -> str:
+    """The visitor's address, for sign-in limits and the activity log. Behind a proxy that you
+    set WALAA_TRUST_PROXY=1 for (Traefik in Dokploy, Caddy, nginx), the last X-Forwarded-For
+    entry: the one the proxy itself added, which a visitor can't fake. Never used to decide
+    whether a request comes from this computer."""
+    client = request.client.host if request.client else ""
+    if os.environ.get("WALAA_TRUST_PROXY") == "1" and client not in LOOPBACK:
+        forwarded = [a.strip() for a in request.headers.get("x-forwarded-for", "").split(",") if a.strip()]
+        if forwarded:
+            return forwarded[-1][:64]
+    return client
+
+
 def from_here(request: Request) -> bool:
     """Sent by this computer itself: from 127.0.0.1 to localhost (not through Docker or a network)."""
     client = request.client.host if request.client else ""
@@ -148,8 +157,12 @@ async def guard(request: Request, call_next):
     from walaa.core import accounts
 
     # A web page can't point a name it owns at 127.0.0.1 and talk to us (DNS rebinding)...
-    if host_of(request.headers.get("host", "")) not in LOCAL_HOSTS | public_hosts():
-        return JSONResponse({"detail": "Walaa only answers on localhost."}, status_code=403)
+    host = host_of(request.headers.get("host", ""))
+    if host not in LOCAL_HOSTS | public_hosts():
+        detail = "Walaa only answers on localhost."
+        if not public_hosts():
+            detail += f" To reach it at {host[:100]}, set WALAA_PUBLIC_HOSTS={host[:100]} (and create the owner account)."
+        return JSONResponse({"detail": detail}, status_code=403)
     # ...and a page on another site can't make your browser send us actions.
     origin = request.headers.get("origin")
     method, path = request.method, request.url.path
@@ -264,6 +277,17 @@ def me(request: Request) -> dict:
     return user
 
 
+def announce_setup_code():
+    """Print the setup code in the console (docker compose logs, Dokploy's Logs), once per start."""
+    from walaa.core import accounts
+
+    if STATE.get("setupShown"):
+        return
+    STATE["setupShown"] = True
+    where = f"Open it at https://{sorted(public_hosts())[0]} and create" if public_hosts() else "Create"
+    print(f"Walaa has no owner yet. {where} the owner account with this setup code: {accounts.setup_code()}", flush=True)
+
+
 @app.get("/auth/me")
 def auth_me(request: Request):
     """Who is signed in, and what this Walaa asks for: the app shows sign-in or setup from this."""
@@ -275,6 +299,8 @@ def auth_me(request: Request):
     if user is None and has and accounts.local_open() and here:
         user = THIS_COMPUTER
     needed = has or (bool(public_hosts()) and not here)
+    if not has and not here:
+        announce_setup_code()  # e.g. Docker on your computer: the browser comes in through Docker's network
     return {
         "user": user,
         "accounts": has,
@@ -293,12 +319,12 @@ def auth_setup(body: Setup, request: Request):
     code the server printed in its console."""
     from walaa.core import accounts
 
-    if not from_here(request) and not accounts.setup_code_ok(body.code):
+    if not from_here(request) and not auth_call(accounts.setup_code_ok, body.code, address_of(request)):
         raise HTTPException(403, "Type the setup code shown in the server's console (or its logs)")
     user = auth_call(accounts.setup_owner, body.username, body.password, body.name)
     accounts.forget_setup_code()
     accounts.machine_token()
-    value, user = auth_call(accounts.sign_in, body.username, body.password, request.client.host if request.client else "")
+    value, user = auth_call(accounts.sign_in, body.username, body.password, address_of(request))
     response = JSONResponse({"user": user})
     set_session(response, request, value)
     return response
@@ -308,7 +334,7 @@ def auth_setup(body: Setup, request: Request):
 def auth_sign_in(body: SignIn, request: Request):
     from walaa.core import accounts
 
-    address = request.client.host if request.client else ""
+    address = address_of(request)
     value, user = auth_call(accounts.sign_in, body.username, body.password, address, request.headers.get("user-agent", ""))
     response = JSONResponse({"user": user})
     set_session(response, request, value)

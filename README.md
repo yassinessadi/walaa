@@ -127,7 +127,7 @@ Out of the box Walaa has no accounts: it answers only on this computer and nobod
 - **This computer may come in without signing in:** a switch in People & access, off by default. It lets in only requests from this computer itself (127.0.0.1 and a `localhost` address), never from the network or Docker.
 - **Activity:** People & access → Activity lists sign-ins, wrong passwords, changes to people and tokens, and every action (not every page view), with who did it (`data/auth/activity.jsonl`).
 
-**On a server**, set `WALAA_PUBLIC_HOSTS` to the names it is reached at, e.g. `WALAA_PUBLIC_HOSTS=walaa.example.com`, and put it behind https (Caddy, nginx). Until the owner exists, such a server answers only "Create the owner account first", and creating it needs the **setup code** printed in the server's console (or `docker compose logs walaa`), so a stranger can't claim it first.
+**On a server** (see **On a server (Dokploy)** below), set `WALAA_PUBLIC_HOSTS` to the names it is reached at, e.g. `WALAA_PUBLIC_HOSTS=walaa.example.com`, and put it behind https (Caddy, nginx). Until the owner exists, such a server answers only "Create the owner account first", and creating it needs the **setup code** printed in the server's console (or `docker compose logs walaa`), so a stranger can't claim it first.
 
 Endpoints: `GET /auth/me`, `POST /auth/setup`, `POST /auth/sign-in`, `POST /auth/sign-out`, `POST /auth/password`, `GET` / `POST /auth/tokens` (`?everyone=true` for the owner), `DELETE /auth/tokens/{id}`, `GET /auth/activity?who=&limit=`, `PUT /auth/settings` (`localOpen`), `GET` / `POST /users`, `PATCH` / `DELETE /users/{id}`. Without sign-in an endpoint answers 401 with `"signIn": true` (or `"setup": true`); without the right role, 403.
 
@@ -228,7 +228,7 @@ Safety stays the same: a skill run from a bloc still stops at every risky step, 
 
 #### Inspect: what agents think and do
 
-**Inspect** (in the menu, under Run) shows every bloc and agent run step by step, live while it runs: each step with its line, how long it took and what came back; for an agent, its goal, model, tools and rules, then each turn: 💭 what it thought, → the action it chose and with what, and the result (long results open on click). Problems are marked: an action it doesn't have, a search it repeated, a tool that failed. **Only runs with agents** filters the list. Home's **Working now** names running agents and shows their last thought, with an **Inspect** button; an agent's **Try it** panel has **See its thinking**.
+**Inspect** (in the menu, under Run) shows every bloc and agent run step by step, live while it runs: each step with its line, how long it took and what came back; for an agent, its goal, model, tools and rules, then each turn: 💭 what it thought, → the action it chose and with what, and the result (long results open on click). Problems are marked: an action it doesn't have, a search it repeated, a tool that failed. **Only runs with agents** filters the list. **Map** (next to **List**, remembered) draws the run as a graph: the bloc's steps down the left, each agent in its own lane with its turns linked in order (thought → action), and a dashed **asks** line from the step or turn that started an agent, so you see which agent asked which. It follows a live run to its newest box; click a box for all of it. Home's **Working now** names running agents and shows their last thought, with an **Inspect** button; an agent's **Try it** panel has **See its thinking**.
 
 The trace is kept with each run in `data/blocs/runs/` (at most 1000 events, long texts cut), on this computer only. `GET /inspect/runs?agents=true` lists runs, `GET /inspect/runs/{id}` gives one with its trace. History's list leaves the trace out, so it stays light.
 
@@ -566,13 +566,31 @@ Put your keys in `.env` (see above) or save them in the app; `docker compose dow
 
 The image is `walaa:0.2.0` (Python 3.11, `libatomic1` and Playwright's Chromium, about 2.2 GB); it builds the app in a first Node.js stage and keeps only its files. The extension and Telegram work the same way; Claude Desktop needs the Windows install.
 
+## On a server (Dokploy)
+
+`docker-compose.server.yml` is for a server behind an https proxy: Walaa plus its own SearXNG, with no port published (only the proxy reaches it). In [Dokploy](https://dokploy.com):
+
+1. **Create Service → Compose**, pick your Git repository, and set **Compose Path** to `./docker-compose.server.yml`.
+2. **Environment**: `WALAA_PUBLIC_HOSTS=walaa.example.com` (your domain) and `SEARXNG_SECRET=` a long random text (`python -c "import secrets; print(secrets.token_hex(32))"`). Add any key from `.env.example` (AI, Telegram, TMDB, YouTube…) or save them later in the app. Deploy refuses to start without these two.
+3. **Domains**: service `walaa`, port `4317`, your domain, HTTPS on. Redeploy after changing a domain.
+4. **Deploy**, then open the **Logs** of `walaa`: it prints `Walaa has no owner yet… setup code: XXXX-XXXX-XXXX-XXXX`. Open your domain and create the owner account with that code. Until then, the server answers nothing else. Five wrong codes from one address wait 15 minutes.
+5. Add people in **People & access**. For the Chrome extension, make a token in **Your account** and put `https://walaa.example.com` and the token in the extension's **Connection**.
+
+Good to know:
+- `WALAA_TRUST_PROXY=1` (set in that file) takes the visitor's address from the last `X-Forwarded-For` entry, the one Traefik adds, for sign-in limits and the activity log. A forwarded `127.0.0.1` never counts as "this computer".
+- The data lives in the `walaa-data` volume; Dokploy keeps it between deploys. Back it up from **Volumes** or with `docker run --rm -v <project>_walaa-data:/d -v $PWD:/b alpine tar czf /b/walaa-data.tgz -C /d .`.
+- A local model on the server: run Ollama on the host with `OLLAMA_HOST=0.0.0.0` (it is reached at `host.docker.internal:11434`), or set `WALAA_LOCAL_URL` to another OpenAI-compatible address.
+- Skills run headless on a server; signing in to sites and watching a run belong to Walaa on your own Windows computer.
+- Don't set `container_name` (Dokploy's logs and metrics need its own names). One Walaa per data volume: don't scale the `walaa` service.
+- Elsewhere (Coolify, a plain VPS with Caddy or nginx): the same `.env`, `docker compose -f docker-compose.server.yml up -d --build`, and send https traffic to the `walaa` container's port 4317.
+
 ## Tests
 
 ```
 python -m pytest
 ```
 
-619 tests, about a minute and a half. In `frontend/`, `npm run typecheck` checks the app's TypeScript and `npm run test` runs its Vitest tests. They never touch your own `data/` folder (skills, blocs, searches, memory and trash go to a temporary folder).
+622 tests, about a minute and a half. In `frontend/`, `npm run typecheck` checks the app's TypeScript and `npm run test` runs its Vitest tests. They never touch your own `data/` folder (skills, blocs, searches, memory and trash go to a temporary folder).
 
 ## Code style
 
