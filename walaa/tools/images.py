@@ -13,10 +13,10 @@ import base64
 
 import httpx
 
+from walaa.core.addresses import url as address  # web addresses: walaa/addresses.json, changed in Tools → Addresses
 from walaa.tools.registry import Action, Tool, ToolError, number, register
 
 KEY = "vision_key"
-URL = "https://vision.googleapis.com/v1/images:annotate"
 MAX_IMAGE = 10_000_000
 TIMEOUT = httpx.Timeout(60.0, connect=10.0)
 
@@ -61,7 +61,7 @@ def similar(values: dict) -> dict:
     count = number(values.get("count"), 20, 1, 50)
     body = {"requests": [{"image": image_of(values), "features": [{"type": "WEB_DETECTION", "maxResults": count}]}]}
     try:
-        r = httpx.post(URL, params={"key": _key()}, json=body, timeout=TIMEOUT)
+        r = httpx.post(address("google.vision"), params={"key": _key()}, json=body, timeout=TIMEOUT)
         data = r.json()
     except (httpx.HTTPError, ValueError) as e:
         raise ToolError(f"Google Cloud Vision didn't answer: {type(e).__name__}") from e

@@ -16,12 +16,10 @@ say, from those snippets only."""
 import re
 
 from walaa.core import vault
+from walaa.core.addresses import url as address  # web addresses: walaa/addresses.json, changed in Tools → Addresses
 from walaa.tools.registry import Action, Tool, ToolError, number, register
 
-ANILIST = "https://graphql.anilist.co"
-TMDB = "https://api.themoviedb.org/3"
 TMDB_KEY = "tmdb_key"
-TMDB_IMAGE = "https://image.tmdb.org/t/p/w342"
 HOW_MANY = 10
 
 # kind -> (where, TMDB type, original language, country, the fewest votes that count fully)
@@ -136,7 +134,7 @@ def anilist(year: int, http) -> list:
     out = []
     for page in (1, 2):
         r = http.post(
-            ANILIST,
+            address("titles.anilist"),
             json={"query": ANILIST_QUERY, "variables": {"from": year * 10000, "to": (year + 1) * 10000, "page": page}},
             timeout=25.0,
         )
@@ -177,7 +175,7 @@ def tmdb_get(path: str, params: dict, http) -> dict:
         headers["Authorization"] = f"Bearer {key}"
     else:
         params = {**params, "api_key": key}
-    r = http.get(f"{TMDB}{path}", params=params, headers=headers, timeout=25.0)
+    r = http.get(f"{address('titles.tmdb')}{path}", params=params, headers=headers, timeout=25.0)
     if r.status_code == 401:
         raise ToolError("TMDB didn't accept the key. Check it in Settings → Tools.")
     if r.status_code == 429:
@@ -214,7 +212,7 @@ def tmdb(kind: str, year: int, http) -> list:
                     "genres": ", ".join(TMDB_GENRES[g] for g in (x.get("genre_ids") or [])[:4] if g in TMDB_GENRES),
                     "episodes": "",
                     "url": f"https://www.themoviedb.org/{media}/{int(x['id'])}" if isinstance(x.get("id"), int) else "",
-                    "image": f"{TMDB_IMAGE}{poster}" if re.fullmatch(r"/[\w.-]+", poster) else "",
+                    "image": f"{address('titles.tmdb_images')}{poster}" if re.fullmatch(r"/[\w.-]+", poster) else "",
                     "about": short(x.get("overview")),
                     "source": "TMDB",
                 }

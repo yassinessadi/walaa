@@ -34,6 +34,8 @@ type FormAction = Omit<ConnectorAction, "params" | "required"> & { params: Param
 type Form = Omit<Connector, "actions"> & { actions: FormAction[] };
 
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
+const KINDS = ["read", "create", "update", "delete", "send"] as const;
+const METHOD_KIND = { GET: "read", POST: "create", PUT: "update", PATCH: "update", DELETE: "delete" } as const;
 
 const blankAction = (): FormAction => ({ name: "", about: "", method: "GET", path: "/", params: [], fixed: {} });
 export const blankConnector = (): Connector => ({
@@ -123,8 +125,18 @@ export default function Builder(props: {
   };
 
   const doImport = async () => {
+    const text = (importing ?? "").trim();
     try {
-      const parsed = JSON.parse(importing ?? "");
+      // An OpenAPI / Swagger file, or its address: Walaa makes the connector from it.
+      if (/^https?:\/\/\S+$/.test(text) || /"(openapi|swagger)"\s*:/.test(text) || /^(openapi|swagger)\s*:/m.test(text)) {
+        const made = await api.connectorFromOpenAPI(/^https?:\/\//.test(text) ? { url: text } : { text });
+        setForm(toForm(made.spec));
+        setNamed(true);
+        setImporting(null);
+        say(`Made ${made.spec.actions.length} actions from the API file. ${made.notes.join(" ")}`);
+        return;
+      }
+      const parsed = JSON.parse(text);
       const r = await api.checkConnector(parsed);
       if (!r.ok) throw new Error(r.error);
       setForm(toForm(r.spec));
@@ -298,6 +310,20 @@ export default function Builder(props: {
                   ))}
                 </TextField>
                 <TextField
+                  select
+                  label="Kind"
+                  value={a.kind ?? METHOD_KIND[a.method]}
+                  helperText="You can switch each kind on or off in Tools"
+                  onChange={(e) => setAction(i, { kind: e.target.value as FormAction["kind"] })}
+                >
+                  {KINDS.map((k) => (
+                    <MenuItem key={k} value={k}>
+                      {k}
+                      {k === "send" || k === "delete" ? " (asks you first)" : ""}
+                    </MenuItem>
+                  ))}
+                </TextField>
+                <TextField
                   label="Path"
                   placeholder="/items/{id}"
                   value={a.path}
@@ -428,11 +454,12 @@ export default function Builder(props: {
       </Stack>
 
       <Dialog open={importing !== null} onClose={() => setImporting(null)} fullWidth maxWidth="md">
-        <DialogTitle>Import a connector</DialogTitle>
+        <DialogTitle>Import a connector or an API</DialogTitle>
         <DialogContent>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-            Paste a connector file (from a friend, or one you exported). It is checked, then opens here to look at before you save
-            it.
+            Paste a connector file (from a colleague, or one you exported), or your company's OpenAPI / Swagger file (JSON), or
+            its address (https://…/openapi.json). Walaa makes the actions from it (read, create, update, delete) and opens them
+            here to check before you save. Nothing is called.
           </Typography>
           <TextField
             multiline

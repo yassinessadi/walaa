@@ -466,6 +466,11 @@ OWNER_ONLY = (  # (method or "*", path regex): what only an owner may do
     ("*", r"/auth/settings"),
     ("PUT|POST|DELETE|PATCH", r"/settings(/.*)?"),
     ("PUT|DELETE", r"/tools/[^/]+/key"),
+    ("PUT", r"/tools/[^/]+/[^/]+/on"),
+    (
+        "PUT|DELETE",
+        r"/addresses/[^/]+",
+    ),  # where the built-in tools send your keys  # which actions blocs, agents and Telegram may use
     # where data may go and what Walaa may touch: web addresses, Google, your folders and desktop apps
     ("PUT|POST|DELETE", r"/webhooks/[^/]+(/test)?"),
     ("PUT|POST|DELETE", r"/google(/.*)?"),

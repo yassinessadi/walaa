@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "about": "Every web address and model file Walaa's built-in tools use. Change one in Tools → Addresses (kept in data/addresses.json); this file has the defaults.",
+  "addresses": {
+    "ai.openai": {"group": "AI", "about": "ChatGPT answers (OpenAI Responses API)", "url": "https://api.openai.com/v1/responses", "sendsKey": true},
+    "ai.gemini": {"group": "AI", "about": "Gemini answers ({model} is the model's name)", "url": "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent", "sendsKey": true},
+    "search.brave": {"group": "Web search", "about": "Brave Search API", "url": "https://api.search.brave.com/res/v1/web/search", "sendsKey": true},
+    "telegram.api": {"group": "Telegram", "about": "Telegram's Bot API (your bot and channels)", "url": "https://api.telegram.org", "sendsKey": true},
+    "google.signin": {"group": "Google", "about": "Google sign-in page (connect Sheets and Gmail)", "url": "https://accounts.google.com/o/oauth2/v2/auth"},
+    "google.token": {"group": "Google", "about": "Google sign-in tokens", "url": "https://oauth2.googleapis.com/token", "sendsKey": true},
+    "google.revoke": {"group": "Google", "about": "Disconnect from Google", "url": "https://oauth2.googleapis.com/revoke", "sendsKey": true},
+    "google.sheets": {"group": "Google", "about": "Google Sheets API", "url": "https://sheets.googleapis.com/v4/spreadsheets", "sendsKey": true},
+    "google.gmail_send": {"group": "Google", "about": "Gmail: send an email", "url": "https://gmail.googleapis.com/gmail/v1/users/me/messages/send", "sendsKey": true},
+    "google.vision": {"group": "Google", "about": "Google Cloud Vision (Image search)", "url": "https://vision.googleapis.com/v1/images:annotate", "sendsKey": true},
+    "google.youtube": {"group": "Google", "about": "YouTube Data API", "url": "https://www.googleapis.com/youtube/v3", "sendsKey": true},
+    "titles.anilist": {"group": "Top titles", "about": "AniList GraphQL API (anime)", "url": "https://graphql.anilist.co"},
+    "titles.tmdb": {"group": "Top titles", "about": "TMDB API (dramas, series, movies)", "url": "https://api.themoviedb.org/3", "sendsKey": true},
+    "titles.tmdb_images": {"group": "Top titles", "about": "TMDB posters", "url": "https://image.tmdb.org/t/p/w342"},
+    "models.huggingface": {"group": "Picture models", "about": "Hugging Face, to check each model file against the hash it lists", "url": "https://huggingface.co"},
+    "models.yolov10n": {"group": "Picture models", "about": "ONNX: YOLOv10n, finds objects (AGPL-3.0)", "url": "https://huggingface.co/onnx-community/yolov10n/resolve/main/onnx/model.onnx"},
+    "models.yolov10n_labels": {"group": "Picture models", "about": "ONNX: the names of YOLOv10n's objects", "url": "https://huggingface.co/onnx-community/yolov10n/resolve/main/config.json"},
+    "models.clip_vision": {"group": "Picture models", "about": "ONNX: CLIP, pictures to vectors (MIT)", "url": "https://huggingface.co/Xenova/clip-vit-base-patch32/resolve/main/onnx/vision_model_quantized.onnx"},
+    "models.clip_text": {"group": "Picture models", "about": "ONNX: CLIP, words to vectors (MIT)", "url": "https://huggingface.co/Xenova/clip-vit-base-patch32/resolve/main/onnx/text_model_quantized.onnx"},
+    "models.clip_tokenizer": {"group": "Picture models", "about": "ONNX: CLIP's word list", "url": "https://huggingface.co/Xenova/clip-vit-base-patch32/resolve/main/tokenizer.json"},
+    "models.yolo11n": {"group": "Picture models", "about": "Ultralytics: YOLO11n, finds objects (AGPL-3.0)", "url": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11n.pt"},
+    "models.yolo11n_seg": {"group": "Picture models", "about": "Ultralytics: YOLO11n-seg, outlines objects (AGPL-3.0)", "url": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11n-seg.pt"},
+    "models.yolo11n_cls": {"group": "Picture models", "about": "Ultralytics: YOLO11n-cls, pictures to vectors (AGPL-3.0)", "url": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11n-cls.pt"}
+  }
+}

@@ -17,9 +17,9 @@ from urllib.parse import urlsplit
 import httpx
 
 from walaa.core import settings, vault
+from walaa.core.addresses import url as address  # web addresses: walaa/addresses.json, changed in Tools → Addresses
 
 ENGINES = {"searxng": "SearXNG (your own)", "brave": "Brave Search API"}
-BRAVE_URL = "https://api.search.brave.com/res/v1/web/search"
 MAX_RESULTS = 8  # search results kept
 PAGES_TO_READ = 3  # of those, how many pages are opened and read
 PAGE_CHARS = 1500  # text kept per page (local models have small context windows)
@@ -57,7 +57,7 @@ def engine_results(query: str, http=None) -> list[dict]:
             if not key:
                 raise SearchError("add your Brave Search API key in Settings → AI → web search")
             r = client.get(
-                BRAVE_URL,
+                address("search.brave"),
                 params={"q": query, "count": MAX_RESULTS},
                 headers={"X-Subscription-Token": key, "Accept": "application/json"},
                 timeout=20.0,

@@ -976,6 +976,26 @@ def install_connector(name: str):
         raise connector_error(err) from None
 
 
+class OpenAPIBody(BaseModel):
+    text: str = ""
+    url: str = ""
+
+
+@app.post("/connectors/openapi")
+def connector_from_openapi(body: OpenAPIBody):
+    """A draft connector from an OpenAPI/Swagger file (pasted, or its address). Nothing is saved or called."""
+    from walaa.tools import connectors
+
+    try:
+        url = body.url.strip()
+        text = body.text if body.text.strip() else connectors.fetch_document(url) if url else ""
+        if not text.strip():
+            raise connectors.ConnectorError("Paste the OpenAPI file, or its address")
+        return connectors.from_openapi(connectors.parse_document(text), source=url)
+    except connectors.ConnectorError as err:
+        raise HTTPException(400, str(err)) from None
+
+
 class ConnectorBody(BaseModel):
     spec: dict
 
@@ -1031,6 +1051,51 @@ def delete_connector(name: str):
 
 class UseTool(BaseModel):
     values: dict = {}
+
+
+class AddressBody(BaseModel):
+    url: str
+
+
+@app.get("/addresses")
+def list_addresses():
+    """Every web address and model file the built-in tools use, and which ones you changed."""
+    from walaa.core import addresses
+
+    return addresses.listing()
+
+
+@app.put("/addresses/{name}")
+def change_address(name: str, body: AddressBody):
+    from walaa.core import addresses
+
+    try:
+        return addresses.set_url(name, body.url)
+    except addresses.AddressError as err:
+        raise HTTPException(400, str(err)) from None
+
+
+@app.delete("/addresses/{name}")
+def reset_address(name: str):
+    """Back to the default of walaa/addresses.json."""
+    from walaa.core import addresses
+
+    return addresses.reset(name)
+
+
+class ActionOn(BaseModel):
+    on: bool
+
+
+@app.put("/tools/{tool}/{action}/on")
+def switch_action(tool: str, action: str, body: ActionOn):
+    """Switch one action of a tool on or off: off, nothing (bloc, agent, Telegram, Claude Desktop) can use it."""
+    from walaa.tools import registry as toolkit
+
+    try:
+        return toolkit.set_on(tool, action, body.on)
+    except toolkit.ToolError as err:
+        raise HTTPException(404, str(err)) from None
 
 
 @app.post("/tools/{tool}/{action}/preview")

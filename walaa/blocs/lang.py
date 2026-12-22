@@ -2560,8 +2560,11 @@ def tools_reference() -> str:
     from walaa.tools import registry as toolkit
 
     lines = ["", "Tools for “use tool” (each returns a value, lists can go in for each):"]
+    stopped = toolkit.off()
     for t in toolkit.TOOLS.values():
         for a in t.actions.values():
+            if f"{t.name}.{a.name}" in stopped:
+                continue  # switched off in Tools: the AI doesn't offer it
             values = ", ".join(f"{k} ({v})" if v else k for k, v in a.params.items())
             if a.any_values:
                 values += f"{', ' if values else ''}any other name = value ({a.any_values})"

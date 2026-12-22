@@ -102,6 +102,9 @@ def private_settings(tmp_path, monkeypatch):
             monkeypatch.delenv(p["env"], raising=False)
     for var in [*vault.ENV_NAMES.values(), *(k for k in os.environ if k.startswith("CONNECTOR_") and k.endswith("_KEY"))]:
         monkeypatch.delenv(var, raising=False)
+    from walaa.core import addresses
+
+    monkeypatch.setattr(addresses, "mine_file", lambda: tmp_path / "addresses.json")  # never your real changes
     monkeypatch.setattr(connectors, "CONNECTORS", tmp_path / "connectors")
     connectors.reload()  # only the test's own connectors are tools
     yield

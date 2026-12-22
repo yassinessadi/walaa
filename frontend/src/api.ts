@@ -132,6 +132,17 @@ export interface DesktopApps {
   works: boolean;
 }
 
+/** A web address or model file a built-in tool uses (walaa/addresses.json), and whether you changed it. */
+export interface Address {
+  name: string;
+  group: string;
+  about: string;
+  default: string;
+  url: string;
+  changed: boolean;
+  sendsKey: boolean;
+}
+
 /** An engine that sees pictures on this PC (walaa/tools/pictures.py). */
 export interface PictureEngine {
   name: "ollama" | "onnx" | "ultralytics";
@@ -278,6 +289,10 @@ export interface ToolAction {
   params: Record<string, string>;
   required: string[];
   risky: boolean;
+  /** read, create, update, delete or send. */
+  kind: "read" | "create" | "update" | "delete" | "send";
+  /** Off: switched off in Tools, nothing may use it. */
+  on: boolean;
   anyValues: boolean;
   example: string;
   /** Only reads and is quick: may run as you type. */
@@ -316,6 +331,8 @@ export interface ConnectorAction {
   required: string[];
   fixed?: Record<string, string | number | boolean>;
   risky?: boolean;
+  /** read, create, update, delete or send (by default, from the method). */
+  kind?: ToolAction["kind"];
 }
 
 /** Your own tool from a web API. The key is never in it: it is kept in the vault. */
@@ -1090,6 +1107,13 @@ export const api = {
   removeFromDesktop: () => call<unknown>("DELETE", "/settings/claude-desktop"),
   desktopApps: () => call<DesktopApps>("GET", "/desktop/apps"),
   setDesktopApps: (apps: string[]) => call<DesktopApps>("PUT", "/desktop/apps", { apps }),
+  addresses: () => call<{ addresses: Address[] }>("GET", "/addresses"),
+  changeAddress: (name: string, url: string) => call<{ addresses: Address[] }>("PUT", `/addresses/${name}`, { url }),
+  resetAddress: (name: string) => call<{ addresses: Address[] }>("DELETE", `/addresses/${name}`),
+  connectorFromOpenAPI: (body: { text?: string; url?: string }) =>
+    call<{ spec: Connector; notes: string[] }>("POST", "/connectors/openapi", body),
+  switchAction: (tool: string, action: string, on: boolean) =>
+    call<{ tool: string; action: string; on: boolean }>("PUT", `/tools/${tool}/${action}/on`, { on }),
   pictureEngines: () => call<PictureEngines>("GET", "/pictures/engines"),
   choosePictureEngine: (engine: string, model = "") => call<PictureEngines>("PUT", "/pictures/engines", { engine, model }),
   installPictureEngine: (name: string) => call<PictureEngines>("POST", `/pictures/engines/${name}/install`),

@@ -18,9 +18,8 @@ import httpx
 
 from walaa.ai.core import AIUnavailable
 from walaa.core import settings
+from walaa.core.addresses import url as address  # web addresses: walaa/addresses.json, changed in Tools → Addresses
 
-OPENAI_URL = "https://api.openai.com/v1/responses"
-GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 TIMEOUT = httpx.Timeout(300.0, connect=15.0)
 JSON_NOTE = "\n\nAnswer with only one JSON object, no other text, that matches this JSON schema:\n"
 
@@ -102,7 +101,7 @@ def openai_request(system, content, schema=None, web=False, http=None, model=Non
         body["tools"] = [{"type": "web_search"}]
     if schema is not None:
         body["text"] = {"format": {"type": "json_schema", "name": "answer", "schema": schema, "strict": False}}
-    data = _post(http, OPENAI_URL, {"Authorization": f"Bearer {key}"}, body, "ChatGPT")
+    data = _post(http, address("ai.openai"), {"Authorization": f"Bearer {key}"}, body, "ChatGPT")
     result = extract_json(_openai_text(data))
     result["_model"] = data.get("model") or body["model"]
     return result
@@ -157,7 +156,7 @@ def gemini_request(system, content, schema=None, web=False, http=None, model=Non
         body["tools"] = [{"google_search": {}}]
     else:
         body["generationConfig"]["responseMimeType"] = "application/json"
-    data = _post(http, GEMINI_URL.format(model=model), {"x-goog-api-key": key}, body, "Gemini")
+    data = _post(http, address("ai.gemini").format(model=model), {"x-goog-api-key": key}, body, "Gemini")
     text = _gemini_text(data)
     try:
         result = extract_json(text, schema)
@@ -172,7 +171,7 @@ def gemini_request(system, content, schema=None, web=False, http=None, model=Non
             "generationConfig": {"maxOutputTokens": 16000, "responseMimeType": "application/json"},
         }
         result = extract_json(
-            _gemini_text(_post(http, GEMINI_URL.format(model=model), {"x-goog-api-key": key}, fix, "Gemini")), schema
+            _gemini_text(_post(http, address("ai.gemini").format(model=model), {"x-goog-api-key": key}, fix, "Gemini")), schema
         )
     result["_model"] = data.get("modelVersion") or model
     return result

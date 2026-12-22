@@ -404,14 +404,16 @@ A sheet cell that starts with `= + - @` gets a `'` in front, so Excel never runs
 A **connector** is a tool made from a small JSON file, so Walaa can grow without new Python. On the **Tools** page:
 
 - **Store**: ready connectors to install, or remove, in one click, on shelves you can search: **Everyday** (`weather`, `wikipedia`, `money`, `holidays`, `news`, `ntfy`, `todoist`), **Maps & places** (`places` from Open-Meteo, `maps` from OpenStreetMap: a place, an address, things nearby), **Shops & products** (your own `shopify` or `woocommerce` shop, `food_products` from Open Food Facts), **Posting** (`facebook_page`, `instagram`), **Media server** (`jellyfin`, `plex`, `radarr`, `sonarr`), **Home & devices** (`home_assistant`) and **Developers** (`github`, `dokploy`). Each one uses the service's official API. Installing copies the file; nothing is called until you use it. A tool on your own server (a shop, Dokploy, Home Assistant…) starts with a placeholder address: change it in its **Details**. Not there? **Make a connector** for any web API with a key.
-- **New connector**: a form (title, address, key type, actions with their parameters) checked as you type, with the JSON shown beside it. **Import** takes a connector file, **Download** gives one back, so you can share them.
+- **New connector**: a form (title, address, key type, actions with their parameters and kind) checked as you type, with the JSON shown beside it. **Import** takes a connector file, **Download** gives one back, so a company can share its connectors as files. **Import** also takes your company's **OpenAPI / Swagger** file (JSON; YAML too when PyYAML is installed) or its address (`https://…/openapi.json`, or `http://localhost…` for an API on this computer): every path and method becomes an action (at most 40), with its path and query values and the fields of its JSON body, its key type from the file's security scheme, and a kind from its method. It opens in the form to check and change; nothing is saved or called until you press Save (`POST /connectors/openapi` with `text` or `url`, owner only).
 - Each tool's **Details**: its key, on/off, edit, delete (to the trash), every action with the line to write in a bloc, and **Try it**.
+- **Each action has a kind and a switch**, for built-in tools and connectors alike: `read`, `create`, `update`, `delete` or `send`, and **On/Off** beside it (Gmail: send off; your shop: read on, delete off). An action that's off can't be used by any bloc, agent, Telegram or Claude Desktop (a bloc that uses it doesn't pass the check) and the AI bloc writer isn't offered it. Switching on never skips a question: send, delete, pay and every non-`GET` still ask you first. Kept in `settings.json` under `actions.off`; `PUT /tools/{tool}/{action}/on` with `{"on": false}`, owner only.
+- **Addresses** (a tab of the Tools page): every web address and model file the built-in tools use (ChatGPT, Gemini, Brave, Telegram, Google sign-in, Sheets, Gmail, Vision, YouTube, AniList, TMDB, the YOLO and CLIP model files), with their defaults in `walaa/addresses.json`. When an API moves or a newer model comes out, change the line here: no code. Your changes go to `data/addresses.json` (an update of Walaa never overwrites them), **Reset** brings the default back. Only `https://` (or `http://localhost`), no passwords in it, and the same `{placeholders}` as the default; the ones marked **gets your key** receive your key or Google sign-in. A model file on Hugging Face is still checked against the hash Hugging Face lists. `GET /addresses`, `PUT /addresses/{name}` (`{"url": …}`), `DELETE /addresses/{name}`; changing is owner only.
 
 The file is `data/connectors/<name>.json`:
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "name": "weather",
   "title": "Weather",
   "about": "Today's weather anywhere, from Open-Meteo (free, no key)",
@@ -419,7 +421,7 @@ The file is `data/connectors/<name>.json`:
   "auth": {"type": "none"},
   "actions": [
     {"name": "now", "about": "the weather now at a place",
-     "method": "GET", "path": "/forecast",
+     "method": "GET", "path": "/forecast", "kind": "read",
      "params": {"latitude": "e.g. 34.02", "longitude": "e.g. -6.83"},
      "required": ["latitude", "longitude"],
      "fixed": {"current": "temperature_2m,wind_speed_10m"}}
@@ -428,7 +430,7 @@ The file is `data/connectors/<name>.json`:
 }
 ```
 
-`params` are the values a bloc gives (name → a hint), `fixed` the ones always sent. `auth.type` is `none`, `header` or `query` (with `name`, the header or `?name` the API wants, like `X-Api-Key`), `bearer`, or `basic` (the key is `user:password`, sent as HTTP Basic: WooCommerce's `ck_…:cs_…`). `"live": false` on an action makes **Try it** wait for its button instead of calling as you type (OpenStreetMap's rules forbid search-as-you-type). A `{name}` in a path is filled from the value of that name. Then in a bloc: `use tool weather.now with latitude = 24.7, longitude = 46.7 -> w`.
+`params` are the values a bloc gives (name → a hint), `fixed` the ones always sent. `kind` is `read`, `create`, `update`, `delete` or `send`; without it, it follows the method (`GET` read, `POST` create, `PUT`/`PATCH` update, `DELETE` delete), and `send` or `delete` always asks first, even on a `GET`. Version 2 added `kind`: a version 1 file is moved over by itself the first time it loads. `auth.type` is `none`, `header` or `query` (with `name`, the header or `?name` the API wants, like `X-Api-Key`), `bearer`, or `basic` (the key is `user:password`, sent as HTTP Basic: WooCommerce's `ck_…:cs_…`). `"live": false` on an action makes **Try it** wait for its button instead of calling as you type (OpenStreetMap's rules forbid search-as-you-type). A `{name}` in a path is filled from the value of that name. Then in a bloc: `use tool weather.now with latitude = 24.7, longitude = 46.7 -> w`.
 
 The safety rules: the address must be `https://` (or `http://` on this computer only: `localhost`, `127.0.0.1`, or `host.docker.internal` when Walaa runs in Docker); the key is never in the file, it goes in the vault and is sent only to that address; an action that isn't `GET` always asks you first, like any risky tool action (so never from Claude Desktop or the HTTP API); redirects are not followed, answers stop at 2 MB, and errors name the host, never the key. Every call says who it is (`User-Agent: Walaa/<version> (personal desktop assistant; +http://localhost:4317)`), as Wikipedia and other open APIs ask: a nameless client gets a 403. The endpoints: `GET /connectors`, `GET /connectors/gallery`, `POST /connectors/gallery/{name}`, `POST /connectors/check`, `PUT /connectors/{name}`, `PATCH /connectors/{name}` (`{"on": false}`), `DELETE /connectors/{name}`.
 
@@ -676,7 +678,7 @@ The release also has `walaa-extension.zip` (unzip, then **Load unpacked** in `ch
 python -m pytest
 ```
 
-702 tests, about a minute and a half. In `frontend/`, `npm run typecheck` checks the app's TypeScript and `npm run test` runs its Vitest tests. They never touch your own `data/` folder (skills, blocs, searches, memory and trash go to a temporary folder).
+710 tests, about a minute and a half. In `frontend/`, `npm run typecheck` checks the app's TypeScript and `npm run test` runs its Vitest tests. They never touch your own `data/` folder (skills, blocs, searches, memory and trash go to a temporary folder).
 
 ## Code style
 

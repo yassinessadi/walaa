@@ -241,3 +241,125 @@ def test_basic_auth_and_actions_that_wait_for_the_button(api):
     assert seen[-1]["headers"]["Authorization"] == "Basic Y2tfdXNlcjpjc19zZWNyZXQ="
     listed = next(t for t in toolkit.describe() if t["name"] == "shop")
     assert not next(a for a in listed["actions"] if a["name"] == "item")["live"]
+
+
+def test_each_action_has_a_kind_and_can_be_switched_off(api, env):  # noqa: F811
+    base, seen = api
+    connectors.save(
+        shop(base, actions=[*shop(base)["actions"], {"name": "tell", "method": "GET", "path": "/tell", "kind": "send"}])
+    )
+    info = {a["name"]: a for a in next(t for t in toolkit.describe() if t["name"] == "shop")["actions"]}
+    assert {n: a["kind"] for n, a in info.items()} == {"item": "read", "order": "create", "broken": "read", "tell": "send"}
+    assert info["tell"]["risky"]  # a GET that sends still asks first
+    assert {a["kind"] for a in next(t for t in toolkit.describe() if t["name"] == "gmail")["actions"]} == {"send"}
+    files = {a["name"]: a["kind"] for a in next(t for t in toolkit.describe() if t["name"] == "files")["actions"]}
+    assert files["read"] == "read" and files["write"] == "create" and files["move"] == "update"
+    with pytest.raises(connectors.ConnectorError, match="kind is one of"):
+        connectors.check(shop(base, actions=[{"name": "x", "path": "/x", "kind": "pay"}]))
+
+    c = env["client"]
+    assert c.put("/tools/shop/item/on", json={"on": False}).json() == {"tool": "shop", "action": "item", "on": False}
+    with pytest.raises(toolkit.ToolError, match="switched off in Tools → My shop"):
+        toolkit.call("shop", "item", {"id": "1"})
+    assert not bloc.check('use tool shop.item with id = "7" -> it')["ok"]  # a bloc can't use it either
+    assert not next(a for a in next(t for t in toolkit.describe() if t["name"] == "shop")["actions"] if a["name"] == "item")["on"]
+    assert "shop.item:" not in bloc.tools_reference()  # the AI isn't offered it
+    assert seen == []
+    c.put("/tools/shop/item/on", json={"on": True})
+    assert toolkit.call("shop", "item", {"id": "1"})["path"] == "/items/1?v=2"
+    assert c.put("/tools/shop/nope/on", json={"on": False}).status_code == 404
+    from walaa.core import accounts
+
+    assert accounts.allowed("member", "PUT", "/tools/gmail/send/on")
+
+
+def test_version_1_files_move_to_version_2_by_themselves(api):
+    base, _ = api
+    old = {**shop(base), "version": 1}
+    connectors.CONNECTORS.mkdir(parents=True, exist_ok=True)
+    f = connectors.CONNECTORS / "shop.json"
+    f.write_text(json.dumps(old), encoding="utf-8")
+    connectors.reload()
+    now = json.loads(f.read_text(encoding="utf-8"))
+    assert now["version"] == 2 and [a["kind"] for a in now["actions"]] == ["read", "create", "read"]
+    assert [a["path"] for a in now["actions"]] == [a["path"] for a in old["actions"]]
+    with pytest.raises(connectors.ConnectorError, match="newer Walaa"):
+        connectors.check({**old, "version": 3})
+
+
+SHOP_API = {
+    "openapi": "3.0.3",
+    "info": {"title": "Acme Orders", "description": "Orders of the Acme shop\nmore lines"},
+    "servers": [{"url": "https://{region}.acme.example/v2", "variables": {"region": {"default": "eu"}}}],
+    "components": {
+        "securitySchemes": {"key": {"type": "apiKey", "in": "header", "name": "X-Acme-Key"}},
+        "schemas": {
+            "Order": {"type": "object", "required": ["item"], "properties": {"item": {"description": "what"}, "count": {}}}
+        },
+        "parameters": {"Id": {"name": "id", "in": "path", "required": True}},
+    },
+    "paths": {
+        "/orders": {
+            "get": {"operationId": "listOrders", "summary": "list orders", "parameters": [{"name": "status", "in": "query"}]},
+            "post": {
+                "operationId": "createOrder",
+                "requestBody": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Order"}}}},
+            },
+        },
+        "/orders/{id}": {
+            "parameters": [{"$ref": "#/components/parameters/Id"}],
+            "put": {"summary": "change an order"},
+            "delete": {"operationId": "cancelOrder", "parameters": [{"name": "X-Trace", "in": "header"}]},
+        },
+    },
+}
+
+
+def test_a_company_api_becomes_a_connector_to_review(env):  # noqa: F811
+    got = connectors.from_openapi(SHOP_API)
+    spec = got["spec"]
+    assert (
+        spec["name"] == "acme_orders"
+        and spec["base"] == "https://eu.acme.example/v2"
+        and spec["about"] == "Orders of the Acme shop"
+    )
+    assert spec["auth"] == {"type": "header", "name": "X-Acme-Key", "label": "Acme Orders API key"}
+    acts = {a["name"]: a for a in spec["actions"]}
+    assert list(acts) == ["list_orders", "create_order", "put_orders_by_id", "cancel_order"]
+    assert [a["kind"] for a in acts.values()] == ["read", "create", "update", "delete"]
+    assert acts["list_orders"]["params"] == {"status": ""} and acts["create_order"]["required"] == ["item"]
+    assert acts["put_orders_by_id"]["required"] == ["id"] and "X-Trace" not in acts["cancel_order"]["params"]
+    saved = connectors.check(spec)  # it is a valid connector as it is
+    assert [a["risky"] for a in saved["actions"]] == [False, True, True, True]
+    assert not (connectors.CONNECTORS / "acme_orders.json").exists()  # nothing saved
+
+    c = env["client"]
+    r = c.post("/connectors/openapi", json={"text": json.dumps(SHOP_API)})
+    assert r.status_code == 200 and r.json()["spec"]["name"] == "acme_orders"
+    for body, why in [
+        ({"text": "{}"}, "isn't an OpenAPI"),
+        ({"text": "openapi: 3.0.0"}, "JSON"),
+        ({}, "Paste the OpenAPI"),
+        ({"url": "http://10.0.0.5/openapi.json"}, "public https://"),
+    ]:
+        bad = c.post("/connectors/openapi", json=body)
+        assert bad.status_code == 400 and why in bad.json()["detail"], (body, bad.json())
+
+
+def test_swagger_2_and_many_actions():
+    doc = {
+        "swagger": "2.0",
+        "info": {"title": "Old CRM"},
+        "host": "crm.example.com",
+        "basePath": "/api",
+        "securityDefinitions": {"t": {"type": "oauth2"}},
+        "paths": {
+            f"/things{i}": {"get": {}, "post": {"parameters": [{"in": "body", "schema": {"properties": {"name": {}}}}]}}
+            for i in range(25)
+        },
+    }
+    got = connectors.from_openapi(doc)
+    assert got["spec"]["base"] == "https://crm.example.com/api" and got["spec"]["auth"]["type"] == "bearer"
+    assert len(got["spec"]["actions"]) == 40 and any("10 more were left out" in n for n in got["notes"])
+    assert got["spec"]["actions"][1]["params"] == {"name": ""}
+    connectors.check(got["spec"])

@@ -4,7 +4,7 @@ A connector is one small JSON file in data/connectors/<name>.json that a person 
 and change:
 
     {
-      "version": 1,
+      "version": 2,
       "name": "weather",
       "title": "Weather",
       "about": "Today's weather anywhere, from Open-Meteo (free, no key)",
@@ -12,7 +12,7 @@ and change:
       "auth": {"type": "none"},
       "actions": [
         {"name": "now", "about": "the weather now at a place",
-         "method": "GET", "path": "/forecast",
+         "method": "GET", "path": "/forecast", "kind": "read",
          "params": {"latitude": "e.g. 34.02", "longitude": "e.g. -6.83"},
          "required": ["latitude", "longitude"],
          "fixed": {"current": "temperature_2m,wind_speed_10m"}}
@@ -22,6 +22,13 @@ and change:
 
 Once saved it is a tool like the built-in ones: `use tool weather.now with latitude = …`
 in a bloc, in the editor's list, for agents, Telegram and Claude Desktop.
+
+Each action has a kind: read, create, update, delete or send. Without one it follows the
+method (GET reads, POST creates, PUT/PATCH update, DELETE deletes); say "send" for an action
+that sends something to people. You can switch each action on or off in Tools.
+
+Version 2 added the kind. A version 1 file is moved over by itself the first time it loads
+(its actions get the kind of their method; nothing else changes).
 
 Safety, the same rules as every tool:
 - An action that isn't GET (it sends, changes or deletes something) is always risky: it
@@ -40,11 +47,12 @@ from pathlib import Path
 from urllib.parse import quote, urlencode, urlsplit
 
 from walaa import DATA, ROOT, __version__
-from walaa.tools.registry import TOOLS, Action, Tool, ToolError, register
+from walaa.tools.registry import KINDS, TOOLS, Action, Tool, ToolError, register
 
 CONNECTORS = DATA / "connectors"
 GALLERY = ROOT / "walaa" / "tools" / "gallery"
-VERSION = 1
+VERSION = 2
+METHOD_KINDS = {"GET": "read", "POST": "create", "PUT": "update", "PATCH": "update", "DELETE": "delete"}
 
 NAME_RE = re.compile(r"^[a-z][a-z0-9_]{1,29}$")
 ACTION_RE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
@@ -72,6 +80,9 @@ def check(spec) -> dict:
     """The connector, cleaned, or ConnectorError saying what is wrong (one thing at a time)."""
     if not isinstance(spec, dict):
         raise ConnectorError('A connector is a JSON object: { "name": …, "base": …, "actions": [ … ] }')
+    version = spec.get("version", 1)
+    if not isinstance(version, int) or version > VERSION:
+        raise ConnectorError(f"This connector was made for a newer Walaa (file version {version}): update Walaa first")
     name = str(spec.get("name") or "").strip()
     if not NAME_RE.match(name):
         raise ConnectorError("Name: 2 to 30 small letters, digits or _, starting with a letter (like my_shop)")
@@ -146,6 +157,9 @@ def check(spec) -> dict:
         if not isinstance(fixed, dict) or any(not PARAM_RE.match(str(k)) for k in fixed):
             raise ConnectorError(f"Action {an}: fixed values are name → value")
         fixed = {str(k): v for k, v in fixed.items() if isinstance(v, str | int | float | bool)}
+        kind = str(a.get("kind") or METHOD_KINDS[method]).strip().lower()
+        if kind not in KINDS:
+            raise ConnectorError(f"Action {an}: its kind is one of {', '.join(KINDS)}")
         clean_actions.append(
             {
                 "name": an,
@@ -155,8 +169,9 @@ def check(spec) -> dict:
                 "params": params,
                 "required": required,
                 "fixed": fixed,
-                # anything that isn't a GET sends, changes or deletes: it always asks you first
-                "risky": method != "GET" or bool(a.get("risky")),
+                "kind": kind,
+                # anything that isn't a GET, or says it deletes or sends, always asks you first
+                "risky": method != "GET" or kind in ("delete", "send") or bool(a.get("risky")),
                 # "live": false: Try it waits for the button, never calls as you type (for APIs that ask that)
                 **({"live": False} if a.get("live") is False else {}),
             }
@@ -282,6 +297,7 @@ def to_tool(spec: dict) -> Tool:
                 tuple(a["required"]),
                 a["risky"],
                 preview=lambda values, a=a: request_of(spec, a, values, None)["shown"],
+                kind=a.get("kind", ""),
                 live=a["method"] == "GET" and not a["risky"] and a.get("live", True),
             )
         )
@@ -298,7 +314,12 @@ def load_all() -> list[dict]:
             spec = json.loads(f.read_text(encoding="utf-8"))
             if spec.get("name") != f.stem:
                 raise ConnectorError(f"the file is {f.name} but its name says “{spec.get('name')}”")
-            out.append({"ok": True, **check(spec)})
+            clean = check(spec)
+            if spec.get("version", 1) < VERSION:
+                from walaa.core.store import write_json
+
+                write_json(f, clean)  # moved over to the new version, once
+            out.append({"ok": True, **clean})
         except (ValueError, ConnectorError) as err:
             out.append({"ok": False, "name": f.stem, "title": f.stem, "error": str(err)})
     return out
@@ -372,3 +393,183 @@ def install(name: str) -> dict:
     if path_of(name).exists():
         raise ConnectorError(f"“{name}” is installed already")
     return save({**spec, "from": "gallery"})
+
+
+# ------------------------------------------------------------------ from an OpenAPI (Swagger) file
+
+MAX_SPEC = 5_000_000
+OPENAPI_METHODS = ("get", "post", "put", "patch", "delete")
+
+
+def _snake(text: str, limit: int) -> str:
+    s = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", str(text or ""))
+    s = re.sub(r"[^a-z0-9]+", "_", s.lower()).strip("_")
+    if s and not s[0].isalpha():
+        s = "a_" + s
+    return s[:limit].rstrip("_")
+
+
+def parse_document(text: str) -> dict:
+    """An OpenAPI file as JSON, or YAML when PyYAML happens to be installed."""
+    text = (text or "").strip()
+    try:
+        doc = json.loads(text)
+    except ValueError:
+        try:
+            import yaml  # optional: not a Walaa dependency
+        except ImportError:
+            raise ConnectorError("That isn't JSON. Paste the OpenAPI file as JSON (most API docs offer openapi.json)") from None
+        try:
+            doc = yaml.safe_load(text)
+        except yaml.YAMLError as err:
+            raise ConnectorError(f"That YAML can't be read: {str(err)[:120]}") from None
+    if not isinstance(doc, dict) or not (doc.get("openapi") or doc.get("swagger")):
+        raise ConnectorError("That isn't an OpenAPI or Swagger file (it has no “openapi” or “swagger” line)")
+    return doc
+
+
+def fetch_document(url: str) -> str:
+    """Download an OpenAPI file: a public https:// address, or http:// on this computer (a company's own API)."""
+    import httpx
+
+    parts = urlsplit(url)
+    local = parts.scheme == "http" and parts.hostname in LOCAL_HOSTS
+    if not local:
+        from walaa.find.websearch import public_url
+
+        if parts.scheme != "https" or not public_url(url):
+            raise ConnectorError("The address must be a public https:// one (or http://localhost for your own API)")
+    try:
+        with httpx.Client(timeout=TIMEOUT, follow_redirects=False, headers={"User-Agent": USER_AGENT}) as client:
+            with client.stream("GET", url) as r:
+                raw = b""
+                for chunk in r.iter_bytes():
+                    raw += chunk
+                    if len(raw) > MAX_SPEC:
+                        raise ConnectorError("That file is bigger than 5 MB")
+                if r.status_code >= 300:
+                    raise ConnectorError(f"{parts.hostname} answered {r.status_code}")
+    except httpx.HTTPError as err:
+        raise ConnectorError(f"couldn't reach {parts.hostname}: {type(err).__name__}") from None
+    return raw.decode("utf-8", errors="replace")
+
+
+def _ref(doc: dict, item):
+    """Follow one local $ref (#/components/schemas/Order)."""
+    seen = 0
+    while isinstance(item, dict) and isinstance(item.get("$ref"), str) and item["$ref"].startswith("#/") and seen < 10:
+        node = doc
+        for part in item["$ref"][2:].split("/"):
+            node = node.get(part.replace("~1", "/").replace("~0", "~"), {}) if isinstance(node, dict) else {}
+        item, seen = node, seen + 1
+    return item if isinstance(item, dict) else {}
+
+
+def from_openapi(doc: dict, source: str = "") -> dict:
+    """A draft connector from an OpenAPI 3 or Swagger 2 file: {"spec", "notes"}. Nothing is saved or called."""
+    notes = []
+    info = doc.get("info") or {}
+    title = str(info.get("title") or "My API").strip()[:60]
+    if doc.get("swagger"):
+        host = doc.get("host") or urlsplit(source).netloc
+        scheme = (doc.get("schemes") or ["https"])[0]
+        base = f"{scheme}://{host}{doc.get('basePath') or ''}" if host else ""
+    else:
+        servers = [s.get("url", "") for s in doc.get("servers") or [] if isinstance(s, dict)]
+        base = servers[0] if servers else ""
+        if base.startswith("/") and source:
+            p = urlsplit(source)
+            base = f"{p.scheme}://{p.netloc}{base}"
+        if len(servers) > 1:
+            notes.append(
+                f"It lists {len(servers)} servers; this uses the first ({base}). Change the address if you need another."
+            )
+        # {region} and other server variables: their default value
+        first = (doc.get("servers") or [{}])[0]
+        for var, v in ((first.get("variables") if isinstance(first, dict) else None) or {}).items():
+            base = base.replace("{" + var + "}", str((v or {}).get("default", "")))
+    base = base.rstrip("/")
+
+    schemes = (doc.get("components") or {}).get("securitySchemes") or doc.get("securityDefinitions") or {}
+    auth = {"type": "none"}
+    for s in (_ref(doc, v) for v in schemes.values()):
+        kind, where = s.get("type"), s.get("in")
+        if kind == "apiKey" and where in ("header", "query"):
+            auth = {"type": where, "name": str(s.get("name") or "X-Api-Key"), "label": f"{title} API key"}
+        elif kind == "http" and str(s.get("scheme", "")).lower() in ("bearer", "basic"):
+            auth = {
+                "type": str(s["scheme"]).lower(),
+                "label": f"{title} {'token' if s['scheme'].lower() == 'bearer' else 'user:password'}",
+            }
+        elif kind in ("oauth2", "openIdConnect"):
+            auth = {"type": "bearer", "label": f"{title} access token"}
+            notes.append("It signs in with OAuth: paste an access token as its key (Walaa doesn't do that sign-in for you).")
+        else:
+            continue
+        break
+
+    actions, names, skipped = [], set(), 0
+    for path, item in (doc.get("paths") or {}).items():
+        item = _ref(doc, item)
+        shared = [_ref(doc, p) for p in item.get("parameters") or []]
+        for method in OPENAPI_METHODS:
+            op = item.get(method)
+            if not isinstance(op, dict):
+                continue
+            if len(actions) >= 40:
+                skipped += 1
+                continue
+            name = _snake(op.get("operationId") or f"{method} {path.replace('{', 'by ').replace('}', '')}", 40) or method
+            while name in names:
+                name = f"{name[:36]}_{len(names)}"
+            names.add(name)
+            params, required = {}, []
+            for p in shared + [_ref(doc, p) for p in op.get("parameters") or []]:
+                pname, where = str(p.get("name") or ""), p.get("in")
+                if where not in ("path", "query") or not PARAM_RE.match(pname):
+                    if where == "body":  # Swagger 2 puts the body here
+                        for k, v in (_ref(doc, p.get("schema") or {}).get("properties") or {}).items():
+                            if PARAM_RE.match(k):
+                                params[k] = str(_ref(doc, v).get("description") or "")[:200]
+                    continue
+                params[pname] = str(p.get("description") or "")[:200]
+                if p.get("required") or where == "path":
+                    required.append(pname)
+            body = ((op.get("requestBody") and _ref(doc, op["requestBody"]).get("content")) or {}).get("application/json") or {}
+            schema = _ref(doc, body.get("schema") or {})
+            for k, v in (schema.get("properties") or {}).items():
+                if PARAM_RE.match(k):
+                    params.setdefault(k, str(_ref(doc, v).get("description") or "")[:200])
+                    if k in (schema.get("required") or []):
+                        required.append(k)
+            for p in re.findall(r"\{([^}]*)\}", path):
+                if p not in params:
+                    params[p] = ""
+            actions.append(
+                {
+                    "name": name,
+                    "about": str(op.get("summary") or op.get("description") or name).strip().split("\n")[0][:200],
+                    "method": method.upper(),
+                    "path": path if path.startswith("/") else "/" + path,
+                    "params": params,
+                    "required": list(dict.fromkeys(required)),
+                    "kind": METHOD_KINDS[method.upper()],
+                }
+            )
+    if skipped:
+        notes.append(f"A connector has at most 40 actions: {skipped} more were left out. Delete the ones you don't need.")
+    if not actions:
+        raise ConnectorError("That file has no paths (actions) to make a connector from")
+    notes.append(
+        "Check each action's kind: say “send” for one that sends something to people. Nothing is saved until you press Save."
+    )
+    spec = {
+        "version": VERSION,
+        "name": _snake(title, 30) if NAME_RE.match(_snake(title, 30) or "") else "my_api",
+        "title": title,
+        "about": str(info.get("description") or "").strip().split("\n")[0][:300],
+        "base": base or "https://",
+        "auth": auth,
+        "actions": actions,
+    }
+    return {"spec": spec, "notes": notes}

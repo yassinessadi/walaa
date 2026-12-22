@@ -22,6 +22,7 @@ import importlib
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -30,6 +31,7 @@ from pathlib import Path
 
 import httpx
 
+from walaa.core.addresses import url as address  # model files: walaa/addresses.json, changed in Tools → Addresses
 from walaa.tools.registry import Action, Tool, ToolError, number, register
 
 ENGINES = {
@@ -46,12 +48,13 @@ ENGINES = {
         "about": "YOLOv10n finds objects with boxes; CLIP finds look-alike pictures and pictures that match words.",
         "size": "about 165 MB (onnxruntime, numpy, pillow, tokenizers and three models)",
         "packages": ["onnxruntime>=1.18", "numpy>=1.26", "pillow>=10", "tokenizers>=0.19"],
+        # (its address in walaa/addresses.json, the file it becomes in data/models/)
         "files": [
-            ("onnx-community/yolov10n", "onnx/model.onnx", "yolov10n.onnx"),
-            ("onnx-community/yolov10n", "config.json", "yolov10n.json"),
-            ("Xenova/clip-vit-base-patch32", "onnx/vision_model_quantized.onnx", "clip-vision.onnx"),
-            ("Xenova/clip-vit-base-patch32", "onnx/text_model_quantized.onnx", "clip-text.onnx"),
-            ("Xenova/clip-vit-base-patch32", "tokenizer.json", "clip-tokenizer.json"),
+            ("models.yolov10n", "yolov10n.onnx"),
+            ("models.yolov10n_labels", "yolov10n.json"),
+            ("models.clip_vision", "clip-vision.onnx"),
+            ("models.clip_text", "clip-text.onnx"),
+            ("models.clip_tokenizer", "clip-tokenizer.json"),
         ],
         "can": ["detect", "find", "similar"],
         "license": "YOLOv10: AGPL-3.0; CLIP: MIT",
@@ -62,15 +65,15 @@ ENGINES = {
         "size": "about 1 GB (PyTorch) and 15 MB of models",
         "packages": ["ultralytics>=8.3", "pillow>=10"],
         "files": [
-            (None, f"https://github.com/ultralytics/assets/releases/download/v8.3.0/{n}", n)
-            for n in ("yolo11n.pt", "yolo11n-seg.pt", "yolo11n-cls.pt")
+            ("models.yolo11n", "yolo11n.pt"),
+            ("models.yolo11n_seg", "yolo11n-seg.pt"),
+            ("models.yolo11n_cls", "yolo11n-cls.pt"),
         ],
         "can": ["detect", "segment", "similar"],
         "license": "AGPL-3.0",
     },
 }
 IMPORTS = {"onnx": ["onnxruntime", "numpy", "PIL", "tokenizers"], "ultralytics": ["ultralytics", "PIL"]}
-HF = "https://huggingface.co"
 MAX_IMAGE = 20_000_000
 MAX_PICTURES = 500
 TIMEOUT = httpx.Timeout(300.0, connect=10.0)
@@ -181,8 +184,17 @@ def _download(url: str, target: Path, sha256: str = ""):
     os.replace(part, target)
 
 
+def hf_file(url: str) -> tuple[str, str] | None:
+    """(repo, path) of a Hugging Face file address (…/owner/repo/resolve/main/onnx/model.onnx), else None."""
+    hf = address("models.huggingface").rstrip("/")
+    m = re.match(re.escape(hf) + r"/([\w.-]+/[\w.-]+)/resolve/[\w.-]+/(.+)$", url)
+    return (m.group(1), m.group(2)) if m else None
+
+
 def _hf_hashes(repo: str) -> dict:
-    r = httpx.get(f"{HF}/api/models/{repo}", params={"blobs": "true"}, timeout=httpx.Timeout(30.0))
+    r = httpx.get(
+        f"{address('models.huggingface').rstrip('/')}/api/models/{repo}", params={"blobs": "true"}, timeout=httpx.Timeout(30.0)
+    )
     r.raise_for_status()
     return {s["rfilename"]: (s.get("lfs") or {}).get("sha256", "") for s in r.json().get("siblings", [])}
 
@@ -207,17 +219,18 @@ def _install(name: str, runner=subprocess.run, downloader=None):
             importlib.invalidate_caches()
         models_dir().mkdir(parents=True, exist_ok=True)
         hashes: dict[str, dict] = {}
-        for repo, path, local in spec["files"]:
+        for name, local in spec["files"]:
             target = models_dir() / local
             if target.exists():
                 continue
             job["step"] = f"downloading {local}"
-            if repo:
+            url, sha = address(name), ""
+            on_hf = hf_file(url)
+            if on_hf:  # Hugging Face lists each file's hash: the download must match it
+                repo, path = on_hf
                 if repo not in hashes:
                     hashes[repo] = _hf_hashes(repo)
-                url, sha = f"{HF}/{repo}/resolve/main/{path}", hashes[repo].get(path, "")
-            else:
-                url, sha = path, ""
+                sha = hashes[repo].get(path, "")
             (downloader or _download)(url, target, sha)
         job.update(state="done", step="ready")
     except Exception as e:  # noqa: BLE001 (any failure is shown on the Tools page)

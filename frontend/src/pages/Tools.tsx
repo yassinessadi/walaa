@@ -6,6 +6,7 @@ import DownloadOutlined from "@mui/icons-material/DownloadOutlined";
 import EditOutlined from "@mui/icons-material/EditOutlined";
 import ExtensionOutlined from "@mui/icons-material/ExtensionOutlined";
 import KeyOutlined from "@mui/icons-material/KeyOutlined";
+import LinkRounded from "@mui/icons-material/LinkRounded";
 import SearchRounded from "@mui/icons-material/SearchRounded";
 import ShieldOutlined from "@mui/icons-material/ShieldOutlined";
 import StorefrontOutlined from "@mui/icons-material/StorefrontOutlined";
@@ -43,6 +44,7 @@ import Builder, { blankConnector } from "./tools/Builder";
 import { CopyLine, Empty, MethodChip, ToolIcon, TryAction } from "./tools/parts";
 import DesktopAppsPanel from "./tools/DesktopApps";
 import PictureEnginesPanel from "./tools/PictureEngines";
+import Addresses from "./tools/Addresses";
 import Folders from "./tools/Folders";
 import OpenWithPanel from "./tools/OpenWith";
 import GoogleSheets from "./tools/GoogleSheets";
@@ -131,6 +133,9 @@ function ToolCard({ t, onOpen }: { t: Tool; onOpen: () => void }) {
 }
 
 /** Everything about one tool: its key, its actions (to copy into a bloc or try), and for a connector, on/off, change, delete. */
+/** The colour of an action's kind: reading is calm, deleting and sending stand out. */
+const KIND_COLOR = { read: "default", create: "primary", update: "info", delete: "error", send: "warning" } as const;
+
 function Details(props: { t: Tool; spec?: Connector; onClose: () => void; onChanged: () => void }) {
   const { t, spec } = props;
   const say = useNotify();
@@ -146,6 +151,11 @@ function Details(props: { t: Tool; spec?: Connector; onClose: () => void; onChan
       say(messageOf(err), true);
     }
   };
+  const switchAction = (action: string, on: boolean) =>
+    run(
+      () => api.switchAction(t.name, action, on),
+      on ? `${t.name}.${action} is on` : `${t.name}.${action} is off: nothing can use it`,
+    );
   const download = () => {
     const blob = new Blob([JSON.stringify(spec, null, 2)], { type: "application/json" });
     const a = document.createElement("a");
@@ -298,18 +308,28 @@ function Details(props: { t: Tool; spec?: Connector; onClose: () => void; onChan
                     variant="outlined"
                     sx={{ overflow: "hidden", borderColor: on ? "primary.main" : undefined }}
                   >
-                    <CardActionArea onClick={() => setOpen(on ? null : a.name)} sx={{ p: 1.5 }}>
-                      <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
-                        {action && <MethodChip method={action.method} />}
-                        <Typography sx={{ fontWeight: 600, fontFamily: "'JetBrains Mono', monospace", fontSize: 13 }}>
-                          {a.name}
-                        </Typography>
-                        <Typography variant="body2" color="text.secondary" noWrap sx={{ flex: 1 }}>
-                          {a.about}
-                        </Typography>
-                        {a.risky && <Chip size="small" color="warning" variant="outlined" label="asks you first" />}
-                      </Stack>
-                    </CardActionArea>
+                    <Stack direction="row" sx={{ alignItems: "center", opacity: a.on ? 1 : 0.6 }}>
+                      <CardActionArea onClick={() => setOpen(on ? null : a.name)} sx={{ p: 1.5, flex: 1, minWidth: 0 }}>
+                        <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+                          {action && <MethodChip method={action.method} />}
+                          <Chip size="small" variant="outlined" label={a.kind} color={KIND_COLOR[a.kind]} />
+                          <Typography sx={{ fontWeight: 600, fontFamily: "'JetBrains Mono', monospace", fontSize: 13 }}>
+                            {a.name}
+                          </Typography>
+                          <Typography variant="body2" color="text.secondary" noWrap sx={{ flex: 1 }}>
+                            {a.about}
+                          </Typography>
+                          {a.risky && <Chip size="small" color="warning" variant="outlined" label="asks you first" />}
+                        </Stack>
+                      </CardActionArea>
+                      <Switch
+                        size="small"
+                        checked={a.on}
+                        sx={{ mr: 1 }}
+                        slotProps={{ input: { "aria-label": `Allow ${t.name}.${a.name}` } }}
+                        onChange={(e) => switchAction(a.name, e.target.checked)}
+                      />
+                    </Stack>
                     {on && (
                       <Stack spacing={1.5} sx={{ p: 1.5, pt: 0 }}>
                         {t.ready ? (
@@ -617,6 +637,7 @@ export default function Tools() {
           label={`Installed${tools ? ` · ${tools.length}` : ""}`}
         />
         <Tab value="gallery" icon={<StorefrontOutlined />} iconPosition="start" label="Store" />
+        <Tab value="addresses" icon={<LinkRounded />} iconPosition="start" label="Addresses" />
         <Tab
           value="new"
           icon={<AddRounded />}
@@ -684,6 +705,8 @@ export default function Tools() {
           </Typography>
         </Stack>
       )}
+
+      {view === "addresses" && <Addresses />}
 
       {view === "gallery" && (
         <Gallery

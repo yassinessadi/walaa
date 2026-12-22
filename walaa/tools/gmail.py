@@ -13,10 +13,10 @@ from email.utils import getaddresses
 
 import httpx
 
+from walaa.core.addresses import url as address  # web addresses: walaa/addresses.json, changed in Tools → Addresses
 from walaa.tools import gsheets
 from walaa.tools.registry import Action, Tool, ToolError, register
 
-SEND_URL = "https://gmail.googleapis.com/gmail/v1/users/me/messages/send"
 EMAIL = re.compile(r"[^@\s<>,;\"]+@[^@\s<>,;\"]+\.[A-Za-z]{2,}")
 MAX_TO = 20
 MAX_ATTACH = 20_000_000
@@ -87,7 +87,7 @@ def send(values: dict) -> dict:
     raw = base64.urlsafe_b64encode(msg.as_bytes()).decode("ascii")
     try:
         r = httpx.post(
-            SEND_URL,
+            address("google.gmail_send"),
             json={"raw": raw},
             headers={"Authorization": f"Bearer {gsheets.access_token()}"},
             timeout=TIMEOUT,

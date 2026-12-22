@@ -27,6 +27,7 @@ import httpx
 
 from walaa import DATA
 from walaa.core import approvals, settings, vault
+from walaa.core.addresses import url as address  # web addresses: walaa/addresses.json, changed in Tools → Addresses
 from walaa.core.store import read_json, write_json
 
 logging.getLogger("httpx").setLevel(logging.WARNING)  # its request log would show the token
@@ -113,7 +114,7 @@ class TelegramError(Exception):
 def call(token: str, method: str, **params):
     """One Bot API call. Errors never include the URL, which contains the token."""
     try:
-        r = httpx.post(f"https://api.telegram.org/bot{token}/{method}", json=params, timeout=httpx.Timeout(40.0, connect=10.0))
+        r = httpx.post(f"{address('telegram.api')}/bot{token}/{method}", json=params, timeout=httpx.Timeout(40.0, connect=10.0))
     except httpx.HTTPError:
         raise TelegramError("couldn't reach Telegram (no internet?)") from None
     try:

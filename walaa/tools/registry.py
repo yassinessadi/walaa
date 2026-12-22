@@ -35,6 +35,7 @@ class Action:
     needs_ok: Callable[[dict], bool] | None = None
     question: Callable[[dict], str] | None = None  # what to ask, in place of the action's "about"
     owner_only: bool = False  # only an owner may answer (SSH commands)
+    kind: str = ""  # read, create, update, delete or send ("" = worked out from the name, see kind_of)
 
 
 @dataclass
@@ -53,19 +54,57 @@ class Tool:
 
 TOOLS: dict[str, Tool] = {}
 
+# What an action does, so you can switch each one on or off in Tools (Gmail: read on, send off).
+KINDS = ("read", "create", "update", "delete", "send")
+# An action's kind from the first word of its name, when it doesn't say.
+NAME_KINDS = {
+    "read": "search video read list top servers find windows describe detect similar web projects posts summary now days open get status",
+    "create": "add save write append create copy download word excel segment new make",
+    "update": "mark move type click keys run deploy set edit rename update",
+    "delete": "delete remove trash clear",
+    "send": "send post photo publish email reply",
+}
+_BY_WORD = {w: k for k, words in NAME_KINDS.items() for w in words.split()}
+
+
+def kind_of(a: Action) -> str:
+    if a.kind in KINDS:
+        return a.kind
+    guess = _BY_WORD.get(a.name.split("_")[0])
+    return guess or ("send" if a.risky else "read")
+
+
+def off() -> set:
+    """The actions you switched off in Tools ("gmail.send"): nothing can use them until you switch them on."""
+    from walaa.core import settings
+
+    return set(settings.load()["actions"].get("off") or [])
+
+
+def set_on(tool: str, action: str, on: bool) -> dict:
+    a = get(tool, action, even_off=True)
+    from walaa.core import settings
+
+    name = f"{tool}.{a.name}"
+    now = (off() - {name}) if on else (off() | {name})
+    settings.update("actions", off=sorted(now))
+    return {"tool": tool, "action": a.name, "on": name not in now}
+
 
 def register(tool: Tool) -> Tool:
     TOOLS[tool.name] = tool
     return tool
 
 
-def get(tool: str, action: str) -> Action:
+def get(tool: str, action: str, even_off: bool = False) -> Action:
     t = TOOLS.get(tool)
     if t is None:
         raise ToolError(f"there's no tool called {tool} (there are: {', '.join(TOOLS)})")
     a = t.actions.get(action)
     if a is None:
         raise ToolError(f"{tool} can't {action} (it can: {', '.join(t.actions)})")
+    if not even_off and f"{tool}.{action}" in off():
+        raise ToolError(f"{tool}.{action} is switched off in Tools → {t.title}: switch it on there to use it")
     return a
 
 
@@ -107,6 +146,7 @@ def preview(tool: str, action: str, values: dict) -> dict:
 def describe() -> list:
     """For the dashboard, Telegram and the AI: every tool, whether it's ready, and its actions."""
     out = []
+    stopped = off()
     for t in TOOLS.values():
         ready, why = t.status()
         out.append(
@@ -125,6 +165,8 @@ def describe() -> list:
                         "params": a.params,
                         "required": list(a.required),
                         "risky": a.risky,
+                        "kind": kind_of(a),
+                        "on": f"{t.name}.{a.name}" not in stopped,
                         "anyValues": a.any_values,
                         "live": a.live and not a.risky,
                         "preview": a.preview is not None,

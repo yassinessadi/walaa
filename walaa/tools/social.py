@@ -11,6 +11,7 @@ import re
 
 import httpx
 
+from walaa.core.addresses import url as address  # web addresses: walaa/addresses.json, changed in Tools → Addresses
 from walaa.tools.registry import Action, Tool, ToolError, register
 
 TELEGRAM_KEY = "telegram_token"  # the same key the Telegram bot uses
@@ -79,7 +80,7 @@ def channel_post(values: dict) -> dict:
     else:
         method, body = "sendMessage", {"chat_id": channel, "text": text}
     try:
-        r = httpx.post(f"https://api.telegram.org/bot{token}/{method}", json=body, timeout=TIMEOUT)
+        r = httpx.post(f"{address('telegram.api')}/bot{token}/{method}", json=body, timeout=TIMEOUT)
         data = r.json()
     except (httpx.HTTPError, ValueError) as e:
         raise ToolError(f"Telegram didn't answer: {type(e).__name__}") from e

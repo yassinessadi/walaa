@@ -10,6 +10,7 @@ from tests.test_outputs import BLOC
 from tests.test_remote import env  # noqa: F401 (fixture)
 from walaa.blocs import lang as bloc
 from walaa.core import vault
+from walaa.core.addresses import url as address
 from walaa.tools import gsheets, sheets
 from walaa.tools import registry as toolkit
 
@@ -34,7 +35,7 @@ class FakeGoogle:
 
     def post(self, url, data=None, **kw):
         self.forms.append((url, data))
-        if url == gsheets.REVOKE_URL:
+        if url == address("google.revoke"):
             return Reply(200, {})
         if data.get("code") == "bad":
             return Reply(400, {"error": "invalid_grant", "error_description": "Bad Request"})
@@ -46,7 +47,7 @@ class FakeGoogle:
     def request(self, method, url, params=None, json=None, headers=None, **kw):
         self.calls.append((method, url, params, json))
         assert headers["Authorization"] == "Bearer at-1"
-        if SID not in url and method == "POST" and url == gsheets.API:
+        if SID not in url and method == "POST" and url == address("google.sheets"):
             return Reply(200, {"spreadsheetId": SID, "spreadsheetUrl": LINK})
         if SID not in url:
             return Reply(404, {"error": {"message": "Requested entity was not found."}})
@@ -96,7 +97,7 @@ def test_connecting_asks_google_for_spreadsheets_only(google):
     with pytest.raises(toolkit.ToolError, match="Google said no: Bad Request"):
         gsheets.finish(parse_qs(urlparse(url).query)["state"][0], "bad")
     gsheets.disconnect()
-    assert vault.get(gsheets.REFRESH) is None and google.forms[-1] == (gsheets.REVOKE_URL, {"token": "rt-secret-123456"})
+    assert vault.get(gsheets.REFRESH) is None and google.forms[-1] == (address("google.revoke"), {"token": "rt-secret-123456"})
 
 
 def test_append_read_and_create(google):
@@ -129,7 +130,7 @@ def test_connect_and_export_from_the_app(env, google, monkeypatch, tmp_path):
     assert c.get("/oauth/google/start", follow_redirects=False).status_code == 400  # no client yet
     assert c.put("/google/client", json={"clientId": CLIENT, "clientSecret": "GOCSPX-secret"}).json()["configured"]
     go = c.get("/oauth/google/start", follow_redirects=False)
-    assert go.status_code == 303 and go.headers["location"].startswith(gsheets.AUTH_URL)
+    assert go.status_code == 303 and go.headers["location"].startswith(address("google.signin"))
     state = parse_qs(urlparse(go.headers["location"]).query)["state"][0]
     no = c.get("/oauth/google/callback?error=access_denied", follow_redirects=False)
     assert "access_denied" in no.headers["location"]

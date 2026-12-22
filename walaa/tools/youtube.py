@@ -6,9 +6,9 @@ SearXNG's YouTube engine. `via = "api"` or `via = "searxng"` picks one."""
 
 import re
 
+from walaa.core.addresses import url as address  # web addresses: walaa/addresses.json, changed in Tools → Addresses
 from walaa.tools.registry import Action, Tool, ToolError, number, register
 
-API = "https://www.googleapis.com/youtube/v3"
 YOUTUBE_KEY = "youtube_key"
 
 
@@ -56,7 +56,7 @@ def api_get(path: str, params: dict, http=None) -> dict:
     if not key:
         raise ToolError("this needs a YouTube Data API key: add one in Tools → YouTube (free, from Google Cloud)")
     try:
-        r = (http or httpx).get(f"{API}/{path}", params={**params, "key": key}, timeout=20.0)
+        r = (http or httpx).get(f"{address('google.youtube')}/{path}", params={**params, "key": key}, timeout=20.0)
     except Exception as err:
         raise ToolError(f"couldn't reach YouTube ({type(err).__name__})") from err
     if r.status_code in (400, 403):

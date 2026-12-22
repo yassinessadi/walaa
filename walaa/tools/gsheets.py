@@ -14,6 +14,7 @@ from urllib.parse import quote, urlencode
 
 import httpx
 
+from walaa.core.addresses import url as address  # web addresses: walaa/addresses.json, changed in Tools → Addresses
 from walaa.tools.registry import Action, Tool, ToolError, number, register
 
 CLIENT_ID = "google_client_id"
@@ -22,10 +23,6 @@ REFRESH = "google_refresh_token"
 SCOPE = "https://www.googleapis.com/auth/spreadsheets"
 GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.send"  # send only: it can't read your mail
 SCOPES = (SCOPE, GMAIL_SCOPE)
-AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
-TOKEN_URL = "https://oauth2.googleapis.com/token"
-REVOKE_URL = "https://oauth2.googleapis.com/revoke"
-API = "https://sheets.googleapis.com/v4/spreadsheets"
 CALLBACK = "/oauth/google/callback"
 SHEET_ID = re.compile(r"[A-Za-z0-9_-]{20,100}")
 TIMEOUT = httpx.Timeout(20.0, connect=10.0)
@@ -120,7 +117,7 @@ def start(redirect: str) -> str:
         "include_granted_scopes": "false",
         "state": state,
     }
-    return f"{AUTH_URL}?{urlencode(query)}"
+    return f"{address('google.signin')}?{urlencode(query)}"
 
 
 def finish(state: str, code: str):
@@ -157,7 +154,7 @@ def disconnect():
     refresh = _get(REFRESH)
     if refresh:
         try:
-            httpx.post(REVOKE_URL, data={"token": refresh}, timeout=TIMEOUT)
+            httpx.post(address("google.revoke"), data={"token": refresh}, timeout=TIMEOUT)
         except httpx.HTTPError:
             pass  # forgotten here either way
     vault.delete(REFRESH)
@@ -169,7 +166,7 @@ def disconnect():
 
 def _post_token(form: dict) -> dict:
     try:
-        r = httpx.post(TOKEN_URL, data=form, timeout=TIMEOUT)
+        r = httpx.post(address("google.token"), data=form, timeout=TIMEOUT)
         data = r.json()
     except (httpx.HTTPError, ValueError) as e:
         raise ToolError(f"Google didn't answer: {type(e).__name__}") from e
@@ -265,7 +262,7 @@ def append(values: dict) -> dict:
     sid = sheet_id(values.get("spreadsheet"))
     rows = rows_of(values)
     tab = _tab(values)
-    first = _api("GET", f"{API}/{sid}/values/{quote(tab + '1:1', safe='')}").get("values") or [[]]
+    first = _api("GET", f"{address('google.sheets')}/{sid}/values/{quote(tab + '1:1', safe='')}").get("values") or [[]]
     header = [str(h) for h in first[0]]
     new = [k for r in rows for k in r if k not in header]
     new = list(dict.fromkeys(new))
@@ -273,18 +270,22 @@ def append(values: dict) -> dict:
         header += new
         _api(
             "PUT",
-            f"{API}/{sid}/values/{quote(tab + 'A1', safe='')}",
+            f"{address('google.sheets')}/{sid}/values/{quote(tab + 'A1', safe='')}",
             params={"valueInputOption": "RAW"},
             json={"values": [header]},
         )
     table = [[cell(r.get(h)) for h in header] for r in rows]
     done = _api(
         "POST",
-        f"{API}/{sid}/values/{quote(tab + 'A1', safe='')}:append",
+        f"{address('google.sheets')}/{sid}/values/{quote(tab + 'A1', safe='')}:append",
         params={"valueInputOption": "RAW", "insertDataOption": "INSERT_ROWS"},
         json={"values": table},
     )
-    title = _api("GET", f"{API}/{sid}", params={"fields": "properties.title"}).get("properties", {}).get("title", "")
+    title = (
+        _api("GET", f"{address('google.sheets')}/{sid}", params={"fields": "properties.title"})
+        .get("properties", {})
+        .get("title", "")
+    )
     return {
         "url": link(sid),
         "title": title,
@@ -296,7 +297,12 @@ def append(values: dict) -> dict:
 def read(values: dict) -> dict:
     sid = sheet_id(values.get("spreadsheet"))
     limit = number(values.get("limit"), 200, 1, MAX_ROWS)
-    got = _api("GET", f"{API}/{sid}/values/{quote(_tab(values) + 'A1:ZZ' + str(limit + 1), safe='')}").get("values") or []
+    got = (
+        _api("GET", f"{address('google.sheets')}/{sid}/values/{quote(_tab(values) + 'A1:ZZ' + str(limit + 1), safe='')}").get(
+            "values"
+        )
+        or []
+    )
     if not got:
         return {"url": link(sid), "rows": []}
     header = [str(h) or f"column {i + 1}" for i, h in enumerate(got[0])]
@@ -308,7 +314,7 @@ def create(values: dict) -> dict:
     title = str(values.get("title") or "").strip()
     if not title:
         raise ToolError("give the new sheet a title")
-    made = _api("POST", API, json={"properties": {"title": title[:200]}})
+    made = _api("POST", address("google.sheets"), json={"properties": {"title": title[:200]}})
     sid = made.get("spreadsheetId", "")
     out = {"url": made.get("spreadsheetUrl") or link(sid), "title": title, "spreadsheet": sid, "rows": 0}
     if values.get("rows") is not None:
