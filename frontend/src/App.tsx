@@ -21,6 +21,7 @@ const Sites = lazy(() => import("./pages/Sites"));
 const Skill = lazy(() => import("./pages/Skill"));
 const Skills = lazy(() => import("./pages/Skills"));
 const Teach = lazy(() => import("./pages/Teach"));
+const TeachDesktop = lazy(() => import("./pages/TeachDesktop"));
 const Tools = lazy(() => import("./pages/Tools"));
 const Waiting = lazy(() => import("./pages/Waiting"));
 
@@ -39,6 +40,7 @@ export default function App() {
           <Route path="skills" element={<Skills />} />
           <Route path="skills/:name" element={<Skill />} />
           <Route path="teach" element={<Teach />} />
+          <Route path="teach/desktop" element={<TeachDesktop />} />
           <Route path="sites" element={<Sites />} />
           <Route path="find" element={<Find />} />
           <Route path="find/:id" element={<Find />} />

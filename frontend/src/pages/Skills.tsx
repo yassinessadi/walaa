@@ -1,5 +1,6 @@
 import AccountTreeOutlined from "@mui/icons-material/AccountTreeOutlined";
 import AddOutlined from "@mui/icons-material/AddOutlined";
+import DesktopWindowsOutlined from "@mui/icons-material/DesktopWindowsOutlined";
 import FiberManualRecordOutlined from "@mui/icons-material/FiberManualRecordOutlined";
 import RateReviewOutlined from "@mui/icons-material/RateReviewOutlined";
 import {
@@ -37,6 +38,14 @@ function WaysToMake() {
       label: "Start recording",
     },
     {
+      icon: <DesktopWindowsOutlined color="error" />,
+      title: "Show it on the desktop",
+      text: "Do it once in Notepad, Excel or another app you allowed. Walaa writes down the buttons and fields, you read the steps, then it can do it alone.",
+      to: "/teach/desktop",
+      state: undefined,
+      label: "Teach on the desktop",
+    },
+    {
       icon: <AccountTreeOutlined color="primary" />,
       title: "Build it from steps",
       text: "Search, read, ask the AI, fill a sheet, run your skills: put steps together in the Blocs editor.",
@@ -54,7 +63,13 @@ function WaysToMake() {
     },
   ];
   return (
-    <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "minmax(0, 1fr)", md: "repeat(3, minmax(0, 1fr))" } }}>
+    <Box
+      sx={{
+        display: "grid",
+        gap: 2,
+        gridTemplateColumns: { xs: "minmax(0, 1fr)", md: "repeat(2, minmax(0, 1fr))", lg: "repeat(4, minmax(0, 1fr))" },
+      }}
+    >
       {ways.map((w) => (
         <Paper key={w.title} variant="outlined" sx={{ p: 2, display: "flex", flexDirection: "column", gap: 1 }}>
           <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
@@ -77,6 +92,7 @@ function WaysToMake() {
   );
 }
 import DeleteSkillsDialog from "./skill/DeleteSkillsDialog";
+import ReadyTasks from "./skill/ReadyTasks";
 
 /** On (scheduled), Learning (shown once), or Off. */
 export function skillStatus(
@@ -198,6 +214,7 @@ export default function Skills() {
       </Stack>
 
       <WaysToMake />
+      <ReadyTasks />
 
       {error && <Alert severity="error">Can't load the skills: {error}</Alert>}
       {!skills && !error && <CircularProgress />}

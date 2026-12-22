@@ -375,4 +375,149 @@ review "Rows to add to the Google Sheet" with book.rows -> rows
 use tool gsheets.append with spreadsheet = sheet, rows = rows -> added
 tell me "Added {added.rows} rows: {added.url}"`,
   ],
+  [
+    "Product research desk",
+    "Web search, the AI cleans the offers, you check, Excel in a new folder, then your Google Form",
+    `bloc "Product research desk"
+about "Searches a product on the web, keeps the priced offers, an agent advises, I check, it saves an Excel file in a new folder and opens it, then fills my Google Form once per offer through a skill I teach once (it asks before it sends)"
+input product = "iPhone 13 128GB"
+input city = "Casablanca"
+# Folders: allow one called docs in Tools → Files. The form: teach the skill fill-my-google-form once in Chrome.
+
+# 1. Search the web (your SearXNG, Brave or the AI's search: never google.com)
+try 2 times:
+  find "{product} price {city}" -> found
+if it fails:
+  stop "The web search didn't work: {error}"
+expect found.count > 0 else "Nothing found for {product}"
+
+# 2. Clean: only offers with a price, cheapest first, at most 15
+set offers = take(sort(found.priced, "price"), 15)
+expect len(offers) > 0 else "None of the {found.count} results had a price"
+set lines = join(pick(offers, "title"), " | ")
+agent "analyst" -> advice:
+  goal "Which of these offers for {product} in {city} looks the best deal, and which look suspicious (too cheap, no shop)? Open one or two pages if you need to. Offers: {lines}"
+  can read page
+  max steps 4
+
+# 3. You check: untick bad offers, fix a price
+review "Offers for {product} (advice: {advice})" with offers -> kept
+expect kept is not empty else "You kept none"
+
+# 4. Excel in a new folder, opened in your app
+use tool docs.excel with path = "docs/research/{product}", title = "{product} {today()}", rows = kept -> book
+use tool files.open with path = book.path
+
+# 5. Each offer into your Google Form (the skill asks you before it submits)
+for each k in kept:
+  run skill fill-my-google-form with product = "{k.title}", price = "{k.price}", link = "{k.url}" -> sent
+tell me "{len(kept)} offers for {product}: Excel in {book.path}, and {len(kept)} form entries. Advice: {advice}"`,
+  ],
+  [
+    "COD order confirmation",
+    "New cash-on-delivery orders, an agent team writes and checks each confirmation, you approve, it emails and logs",
+    `bloc "COD order confirmation"
+about "Every morning: new cash-on-delivery orders from my Google Sheet; a writer agent and a checker agent prepare each confirmation, I approve every email, and confirmed orders go to the Confirmed tab"
+when weekdays at 09:30
+input orders = "https://docs.google.com/spreadsheets/d/..."
+input shop = "My shop"
+# The orders sheet has the columns order, name, email, product, total, status (new for new orders),
+# and a second tab called Confirmed. Connect Google (Sheets and Gmail) in Tools → Google Sheets.
+
+use tool gsheets.read with spreadsheet = orders -> book
+set todo = where(book.rows, "status", "new")
+if todo is empty:
+  stop "No new orders today"
+
+# You choose which ones get an email (untick the ones you'll call instead)
+review "New orders to confirm" with todo -> picked
+set sent = 0
+for each o in picked:
+  agent "writer" -> draft:
+    goal "Write a short, warm cash-on-delivery confirmation email from {shop} to {o.name} for order {o.order}: {o.product}, total {o.total} MAD, paid on delivery. Ask them to reply YES to confirm, or to answer with any change. Leave a note for the checker if something looks odd. Text only."
+    can team notes
+    max steps 2
+  agent "checker" -> final:
+    goal "Check this confirmation for order {o.order} ({o.product}, {o.total} MAD, to {o.name}): the order, product and total must be exactly these. Read the writer's notes. Fix anything wrong, keep it short and polite, and give only the final text. Draft: {draft}"
+    can team notes
+    max steps 2
+  # gmail.send shows you the email and waits for your yes
+  try:
+    use tool gmail.send with to = o.email, subject = "{shop}: please confirm your order {o.order}", text = final
+    use tool gsheets.append with spreadsheet = orders, tab = "Confirmed", order = o.order, name = o.name, total = o.total, emailed = today()
+    set sent = sent + 1
+  if it fails:
+    tell me "Order {o.order} wasn't emailed: {error}"
+tell me "{sent} of {len(picked)} confirmations sent and logged in the Confirmed tab"`,
+  ],
+  [
+    "Reply desk",
+    "Questions from your Google Form: a writer and a checker agent answer from your notes, you approve each reply",
+    `bloc "Reply desk"
+about "Answers the new questions people sent through my Google Form: a writer agent answers from my notes, in my way of writing; a checker agent removes anything not in my notes; I approve every reply before it is emailed"
+when every 2 hours
+input form = "https://docs.google.com/spreadsheets/d/..."
+input facts_note = "my answers"
+# The form's sheet has the columns email and question. Write your prices, hours, rules and a few of your
+# own replies in the note “my answers” (Lists & notes): that is how the agents learn your style.
+
+use tool notes.read with note = facts_note -> facts
+use tool gsheets.read with spreadsheet = form -> book
+recall done -> before
+if before is empty:
+  set before = 0
+set new = skip(book.rows, before)
+if new is empty:
+  stop "No new questions"
+
+set answered = 0
+for each q in new:
+  agent "writer" -> draft:
+    goal "Answer this question the way I write in my notes, using only the facts in them. If the notes don't answer it, say I'll get back to them soon. Question from {q.email}: {q.question}. My notes: {facts}"
+    can team notes
+    max steps 3
+  agent "checker" -> answer:
+    goal "Check this reply against my notes: take out any fact, price or promise that isn't in them, keep it short and kind, and give only the final text. Notes: {facts}. Reply: {draft}"
+    can team notes
+    max steps 2
+  # You read it, change it if you like; Skip leaves it unanswered
+  review "Reply to {q.email}: {q.question}" with answer -> final
+  if final is empty:
+    next
+  use tool gmail.send with to = q.email, subject = "Re: your question", text = final
+  use tool notes.write with note = "reply desk log", text = "{q.email}: {q.question} → {final}"
+  set answered = answered + 1
+remember done = len(book.rows)
+tell me "{answered} of {len(new)} new questions answered (log: the note “reply desk log”)"`,
+  ],
+  [
+    "Desktop organizer",
+    "Sorts a folder into Pictures, Documents and Archives, writes a Word summary and opens it",
+    `bloc "Desktop organizer"
+about "Sorts the files of a folder into Pictures, Documents and Archives, makes those folders if needed, writes a Word summary of what moved and opens it in my app. Every move asks me first"
+input folder = "downloads"
+# Allow the folder in Tools → Files with the name downloads (or change the input).
+
+use tool files.list with folder = folder -> all
+set moved = []
+for each f in all:
+  if f.kind is "folder":
+    next
+  set ext = lower(last(split(f.name, ".")))
+  if ext in ["png", "jpg", "jpeg", "gif", "webp", "heic"]:
+    set to = "{folder}/Pictures"
+  else if ext in ["pdf", "docx", "xlsx", "pptx", "txt", "md", "csv"]:
+    set to = "{folder}/Documents"
+  else if ext in ["zip", "rar", "7z"]:
+    set to = "{folder}/Archives"
+  else:
+    next
+  use tool files.move with path = f.path, to = to
+  add "- {f.name} → {to}" to moved
+expect len(moved) > 0 else "Nothing to sort in {folder}"
+set summary = "# Sorted {len(moved)} files\\n\\n" + join(moved, "\\n")
+use tool docs.word with path = "{folder}/Documents", title = "Sorted {today()}", text = summary -> doc
+use tool files.open with path = doc.path
+tell me "Sorted {len(moved)} files in {folder}. Summary: {doc.path}"`,
+  ],
 ];

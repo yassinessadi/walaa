@@ -132,6 +132,26 @@ export interface DesktopApps {
   works: boolean;
 }
 
+/** One thing Walaa saw while you showed it a task on the desktop. */
+export interface DesktopStep {
+  action: "click" | "type";
+  app: string;
+  name?: string;
+  field?: string;
+  text?: string;
+}
+
+/** Teach on the desktop: is it watching, what it saw, and the bloc it made (once stopped). */
+export interface DesktopTeach {
+  recording: boolean;
+  since: number | null;
+  apps: string[];
+  steps: DesktopStep[];
+  error: string | null;
+  maxMinutes: number;
+  bloc?: string;
+}
+
 /** Which app opens each kind of file (".docx": "word"), and the apps found on this computer. */
 export interface OpenWith {
   choices: Record<string, string>;
@@ -1049,6 +1069,10 @@ export const api = {
   removeFromDesktop: () => call<unknown>("DELETE", "/settings/claude-desktop"),
   desktopApps: () => call<DesktopApps>("GET", "/desktop/apps"),
   setDesktopApps: (apps: string[]) => call<DesktopApps>("PUT", "/desktop/apps", { apps }),
+  desktopTeach: () => call<DesktopTeach>("GET", "/desktop/teach"),
+  startDesktopTeach: () => call<DesktopTeach>("POST", "/desktop/teach/start"),
+  stopDesktopTeach: () => call<DesktopTeach>("POST", "/desktop/teach/stop"),
+  forgetDesktopTeach: () => call<DesktopTeach>("POST", "/desktop/teach/forget"),
   openWith: () => call<OpenWith>("GET", "/files/open-with"),
   setOpenWith: (ext: string, app: string) => call<OpenWith>("PUT", `/files/open-with/${encodeURIComponent(ext)}`, { app }),
   folders: () => call<{ folders: AllowedFolder[] }>("GET", "/files/folders"),

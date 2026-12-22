@@ -156,16 +156,17 @@ def strip_comment(line: str) -> str:
 
 
 def split_outside(text: str, sep: str) -> list[str]:
-    """Split on `sep` (a regex) only where it isn't inside quotes or {braces}."""
+    """Split on `sep` (a regex) only where it isn't inside quotes, {braces}, (brackets) or [lists]:
+    `with text = join(names, ", "), sheet = "x"` is two values."""
     parts, depth, quoted, start, i = [], 0, False, 0, 0
     pattern = re.compile(sep, re.IGNORECASE)
     while i < len(text):
         ch = text[i]
         if ch == '"' and (i == 0 or text[i - 1] != "\\"):
             quoted = not quoted
-        elif not quoted and ch == "{":
+        elif not quoted and ch in "{([":
             depth += 1
-        elif not quoted and ch == "}":
+        elif not quoted and ch in "})]":
             depth = max(0, depth - 1)
         elif not quoted and depth == 0:
             m = pattern.match(text, i)

@@ -2089,6 +2089,42 @@ def set_desktop_apps(body: DesktopApps):
         raise HTTPException(400, str(err)) from None
 
 
+@app.get("/desktop/teach")
+def desktop_teach_state():
+    """Teach on the desktop: is Walaa watching, and the steps it saw (with the bloc, once stopped)."""
+    from walaa.tools import watch
+
+    return watch.status()
+
+
+@app.post("/desktop/teach/start")
+def desktop_teach_start():
+    """Start watching the apps you allowed (at most an hour). You pressed Record: that is the yes."""
+    from walaa.tools import watch
+
+    try:
+        return watch.start()
+    except watch.ToolError as err:
+        raise HTTPException(400, str(err)) from None
+
+
+@app.post("/desktop/teach/stop")
+def desktop_teach_stop():
+    from walaa.tools import watch
+
+    return watch.stop()
+
+
+@app.post("/desktop/teach/forget")
+def desktop_teach_forget():
+    """Throw away what it saw."""
+    from walaa.tools import watch
+
+    watch.stop()
+    watch.forget()
+    return watch.status()
+
+
 # ------------------------------------------------------------------ Google Sheets (OAuth)
 
 

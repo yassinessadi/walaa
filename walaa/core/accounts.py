@@ -471,7 +471,7 @@ OWNER_ONLY = (  # (method or "*", path regex): what only an owner may do
     ("PUT|POST|DELETE", r"/google(/.*)?"),
     ("*", r"/oauth/google/(start|callback)"),
     ("PUT|POST|DELETE", r"/files/(folders|open-with)(/.*)?"),
-    ("PUT|POST|DELETE", r"/desktop/apps"),
+    ("PUT|POST|DELETE", r"/desktop/(apps|teach/(start|stop|forget))"),  # watching the desktop is the owner's
     ("POST|PUT|PATCH|DELETE", r"/connectors/(?!check$)[^/]+(/[^/]+)?"),  # they hold keys
     ("POST", r"/trash/empty"),
     ("DELETE", r"/trash/[^/]+"),  # for good; putting back is for members too

@@ -250,3 +250,11 @@ def test_expect_stops_with_your_reason_and_can_be_caught():
     caught = 'set n = 3\ntry:\n  expect n > 5 else "need more than 5"\nif it fails:\n  tell me "caught: {error}"'
     assert told(caught) == ["caught: need more than 5"]
     assert not errors('expect it is empty else "nothing yet"')
+
+
+def test_commas_inside_calls_and_lists_stay_in_one_value():
+    text = 'set names = ["Ali", "Sara"]\nuse tool notes.write with note = "x", text = "Hi " + join(names, ", ")'
+    program = bloc.parse(text)
+    values = program["body"][1]["with"]
+    assert list(values) == ["note", "text"]
+    assert not errors('use tool sheet.add_row with sheet = "s", tags = ["a", "b"], n = max(1, 2)')
