@@ -14,7 +14,7 @@ from tests.test_images import ANSWER
 from walaa.blocs import lang as bloc
 from walaa.core import settings, vault
 from walaa.find import websearch
-from walaa.tools import files, gsheets, images
+from walaa.tools import files, gsheets, images, openwith
 
 EXAMPLES = Path(__file__).parent.parent / "frontend" / "src" / "editor" / "examples.ts"
 
@@ -103,7 +103,8 @@ def test_report_from_ai_to_word_to_gmail(folders, monkeypatch):
         return type("R", (), {"status_code": 200, "json": lambda s: {"access_token": "at", "expires_in": 3600}})()
 
     monkeypatch.setattr(httpx, "post", post)
-    monkeypatch.setattr(files, "open_file", lambda values: {"opened": values["path"]})
+    opened = []
+    monkeypatch.setattr(openwith, "open_with", lambda path, app=None: opened.append(path.name) or "default")
     vault.put(gsheets.CLIENT_ID, "1-a.apps.googleusercontent.com")
     vault.put(gsheets.CLIENT_SECRET, "GOCSPX-secret")
     vault.put(gsheets.REFRESH, "rt-1234567890")
@@ -113,7 +114,7 @@ def test_report_from_ai_to_word_to_gmail(folders, monkeypatch):
     (status, _), r = run(example("Word, check, email"), you, {"to": "sara@example.com"})
     assert status == "done", r.lines
     doc = folders / "Docs" / "reports" / "This week's sales.docx"
-    assert doc.exists() and len(sent) == 1
+    assert doc.exists() and len(sent) == 1 and opened == [doc.name]
     assert any("To: sara@example.com" in q and "reports/This week's sales.docx" in q for q in you.asked)
     assert you.told == ["Done: This week's sales.docx sent to sara@example.com"]
     you = You()

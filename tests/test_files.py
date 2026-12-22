@@ -28,7 +28,7 @@ def pics(tmp_path):
 def test_nothing_until_you_allow_a_folder(tmp_path):
     with pytest.raises(toolkit.ToolError, match="isn't ready"):
         toolkit.call("files", "list", {"folder": "pictures"})
-    for path, why in [("relative/path", "full path"), (str(tmp_path / "nope"), "no folder"), ("C:\\", "whole drive")]:
+    for path, why in [("relative/path", "full path"), (str(tmp_path / "nope"), "no folder"), (tmp_path.anchor, "whole drive")]:
         with pytest.raises(toolkit.ToolError, match=why):
             files.add_folder("x", path)
     with pytest.raises(toolkit.ToolError, match="short word"):
