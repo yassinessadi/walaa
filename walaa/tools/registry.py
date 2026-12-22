@@ -197,6 +197,7 @@ BUILT_IN = (
     "desktop",
     "gmail",
     "images",
+    "pictures",
 )
 
 

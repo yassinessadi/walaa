@@ -1,0 +1,146 @@
+"""Pictures on this PC: free local engines, only your folders, installs only the fixed list."""
+
+import hashlib
+import sys
+
+import pytest
+
+from tests.test_remote import env  # noqa: F401 (fixture)
+from walaa.core import accounts
+from walaa.tools import files, pictures
+from walaa.tools import registry as toolkit
+
+
+@pytest.fixture
+def pics(tmp_path, monkeypatch):
+    root = tmp_path / "Pictures"
+    root.mkdir()
+    for n in ("cat.png", "dog.jpg", "car.webp"):
+        (root / n).write_bytes(b"\x89PNG " + n.encode())
+    (root / "notes.txt").write_text("not a picture", encoding="utf-8")
+    files.add_folder("pictures", str(root))
+    monkeypatch.setattr(pictures, "models_dir", lambda: tmp_path / "models")
+    monkeypatch.setattr(pictures, "vision_models", lambda http=None: ["qwen3.5:4b"])
+    pictures.JOBS.clear()
+    return root
+
+
+def test_not_ready_without_a_folder_or_an_engine(tmp_path, monkeypatch):
+    monkeypatch.setattr(pictures, "vision_models", lambda http=None: [])
+    with pytest.raises(toolkit.ToolError, match="allow a folder"):
+        toolkit.call("pictures", "describe", {"path": "pictures/cat.png"})
+    files.add_folder("pictures", str(tmp_path))
+    monkeypatch.setattr(pictures, "models_dir", lambda: tmp_path / "models")
+    with pytest.raises(toolkit.ToolError, match="get an engine ready"):
+        toolkit.call("pictures", "describe", {"path": "pictures/cat.png"})
+
+
+def test_ollama_describes_finds_and_searches(pics, monkeypatch):
+    asked = []
+
+    def look(p, task, schema, model="", http=None, max_tokens=700):
+        asked.append((p.name, task))
+        if "match" in schema["properties"]:
+            return {"match": p.name != "car.webp", "why": "an animal"}
+        if "query" in schema["properties"]:
+            return {"query": "tabby cat", "summary": "A cat."}
+        return {"summary": "A cat on a sofa.", "things": ["cat"], "text": "مرحبا"}
+
+    monkeypatch.setattr(pictures, "ask_picture", look)
+    got = toolkit.call("pictures", "describe", {"path": "pictures/cat.png"})
+    assert got["summary"] == "A cat on a sofa." and got["text"] == "مرحبا" and got["path"] == "pictures/cat.png"
+    found = toolkit.call("pictures", "find", {"folder": "pictures", "what": "an animal"})
+    assert [r["name"] for r in found] == ["cat.png", "dog.jpg"]  # notes.txt is never looked at
+    import walaa.find.websearch as ws
+
+    monkeypatch.setattr(ws, "engine_results", lambda q, http=None: [{"title": f"{q} page", "url": "https://x.test/1"}])
+    web = toolkit.call("pictures", "web", {"path": "pictures/cat.png"})
+    assert web["query"] == "tabby cat" and web["results"][0]["title"] == "tabby cat page"
+    with pytest.raises(toolkit.ToolError, match="isn't one of your folders"):
+        toolkit.call("pictures", "describe", {"path": "secret/x.png"})
+    with pytest.raises(toolkit.ToolError, match="isn't a picture"):
+        toolkit.call("pictures", "describe", {"path": "pictures/notes.txt"})
+
+
+def test_each_action_uses_an_engine_that_can(pics, monkeypatch):
+    with pytest.raises(toolkit.ToolError, match="can't segment"):
+        pictures.pick_engine({"engine": "ollama"}, "segment")
+    with pytest.raises(toolkit.ToolError, match="isn't ready: press Install"):
+        pictures.pick_engine({"engine": "onnx"}, "detect")
+    with pytest.raises(toolkit.ToolError, match="get one of these ready"):
+        pictures.pick_engine({}, "similar")  # nobody installed onnx or ultralytics
+    assert pictures.pick_engine({}, "detect") == "ollama"
+    monkeypatch.setattr(pictures, "engine_ready", lambda n, http=None: (n != "ollama", ""))
+    assert pictures.pick_engine({}, "detect") == "onnx" and pictures.pick_engine({}, "segment") == "ultralytics"
+    pictures.choose("ultralytics")
+    assert pictures.pick_engine({}, "detect") == "ultralytics"
+    monkeypatch.setattr(pictures, "yolo_detect", lambda p, t: [{"label": "cat", "confidence": 0.9, "box": [1, 2, 3, 4]}] * 2)
+    got = toolkit.call("pictures", "detect", {"path": "pictures/cat.png"})
+    assert got["summary"] == "I see 2 cat" and got["engine"] == "ultralytics"
+
+
+def test_install_runs_only_the_fixed_list_and_checks_hashes(pics, monkeypatch):
+    ran, fetched = [], []
+    monkeypatch.setattr(pictures, "_hf_hashes", lambda repo: {"onnx/model.onnx": hashlib.sha256(b"good").hexdigest()})
+
+    class Done:
+        returncode, stdout, stderr = 0, "ok", ""
+
+    def fetch(url, target, sha):
+        fetched.append((url, sha != ""))
+        target.write_bytes(b"x")
+
+    pictures.install("onnx", background=False, runner=lambda cmd, **kw: ran.append(cmd) or Done(), downloader=fetch)
+    assert ran == [[sys.executable, "-m", "pip", "install", "--disable-pip-version-check", *pictures.ENGINES["onnx"]["packages"]]]
+    assert all(u.startswith("https://huggingface.co/") for u, _ in fetched) and fetched[0][1]
+    assert pictures.JOBS["onnx"]["state"] == "done"
+    with pytest.raises(toolkit.ToolError, match="nothing to install"):
+        pictures.install("ollama")
+    with pytest.raises(toolkit.ToolError, match="nothing to install"):
+        pictures.install("evil; rm -rf /")
+
+    class Failed:
+        returncode, stdout, stderr = 1, "", "no wheel"
+
+    pictures.install("ultralytics", background=False, runner=lambda cmd, **kw: Failed())
+    assert pictures.JOBS["ultralytics"]["state"] == "failed" and "no wheel" in pictures.JOBS["ultralytics"]["log"]
+
+
+def test_a_download_that_doesnt_match_is_not_kept(tmp_path, monkeypatch):
+    import httpx
+
+    def handler(request):
+        return httpx.Response(200, content=b"tampered")
+
+    monkeypatch.setattr(httpx, "stream", lambda method, url, **kw: _fake(handler, method, url))
+    target = tmp_path / "m.onnx"
+    with pytest.raises(toolkit.ToolError, match="didn't match"):
+        pictures._download("https://huggingface.co/x", target, hashlib.sha256(b"good").hexdigest())
+    assert not target.exists() and not list(tmp_path.glob("*.part"))
+
+
+def _fake(handler, method, url):
+    import httpx
+
+    return httpx.Client(transport=httpx.MockTransport(handler)).stream(method, url)
+
+
+def test_only_the_owner_installs_or_chooses(env, pics):  # noqa: F811
+    for method, path in [("POST", "/pictures/engines/onnx/install"), ("PUT", "/pictures/engines")]:
+        assert accounts.allowed("member", method, path)
+    assert accounts.allowed("member", "GET", "/pictures/engines") is None
+    c = env["client"]
+    got = c.get("/pictures/engines").json()
+    assert [e["name"] for e in got["engines"]] == ["ollama", "onnx", "ultralytics"] and got["model"] == "qwen3.5:4b"
+    assert c.put("/pictures/engines", json={"engine": "onnx"}).json()["engine"] == "onnx"
+    assert c.put("/pictures/engines", json={"engine": "nope"}).status_code == 400
+
+
+def test_review_thumbnails_only_from_your_folders(env, pics, tmp_path):  # noqa: F811
+    c = env["client"]
+    got = c.get("/files/picture", params={"path": "pictures/cat.png"})
+    assert got.status_code == 200 and got.content.startswith(b"\x89PNG")
+    (tmp_path / "secret.png").write_bytes(b"x")
+    for path in ["pictures/notes.txt", "pictures/../secret.png", str(tmp_path / "secret.png"), "nope/x.png"]:
+        assert c.get("/files/picture", params={"path": path}).status_code == 404
+    assert accounts.allowed("member", "GET", "/files/picture")

@@ -362,6 +362,24 @@ for each p in picked:
 tell me "Kept {len(picked)} pictures in {keep_in}"`,
   ],
   [
+    "Photos on this PC",
+    "Finds your photos of something with a free local model, you pick, they're copied and described",
+    `bloc "Photos on this PC"
+about "Finds my photos that show something, with a model on this PC (no API key), I pick, it copies them and writes what each shows"
+input look_for = "a red car"
+input copy_to = "pictures/picked"
+
+use tool pictures.find with folder = "pictures", what = look_for, count = 20 -> found
+expect len(found) > 0 else "No photo shows {look_for}"
+review "Pick the photos to keep" with found -> picked
+set notes = []
+for each p in picked:
+  use tool files.copy with path = p.path, to = copy_to
+  use tool pictures.describe with path = p.path -> seen
+  set notes = notes + ["{p.name}: {seen.summary}"]
+tell me "Copied {len(picked)} photos to {copy_to}\\n" + join(notes, "\\n")`,
+  ],
+  [
     "Excel to Google Sheet",
     "Copies the rows of an Excel file to a Google Sheet, after you check them",
     `bloc "Excel to Google Sheet"

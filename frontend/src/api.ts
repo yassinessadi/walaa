@@ -132,6 +132,27 @@ export interface DesktopApps {
   works: boolean;
 }
 
+/** An engine that sees pictures on this PC (walaa/tools/pictures.py). */
+export interface PictureEngine {
+  name: "ollama" | "onnx" | "ultralytics";
+  title: string;
+  about: string;
+  size: string;
+  can: string[];
+  license: string;
+  ready: boolean;
+  why: string;
+  installable: boolean;
+  job: { state: "installing" | "done" | "failed"; step: string; error: string; log: string } | null;
+}
+
+export interface PictureEngines {
+  engine: string;
+  model: string;
+  visionModels: string[];
+  engines: PictureEngine[];
+}
+
 /** One thing Walaa saw while you showed it a task on the desktop. */
 export interface DesktopStep {
   action: "click" | "type";
@@ -1069,6 +1090,9 @@ export const api = {
   removeFromDesktop: () => call<unknown>("DELETE", "/settings/claude-desktop"),
   desktopApps: () => call<DesktopApps>("GET", "/desktop/apps"),
   setDesktopApps: (apps: string[]) => call<DesktopApps>("PUT", "/desktop/apps", { apps }),
+  pictureEngines: () => call<PictureEngines>("GET", "/pictures/engines"),
+  choosePictureEngine: (engine: string, model = "") => call<PictureEngines>("PUT", "/pictures/engines", { engine, model }),
+  installPictureEngine: (name: string) => call<PictureEngines>("POST", `/pictures/engines/${name}/install`),
   desktopTeach: () => call<DesktopTeach>("GET", "/desktop/teach"),
   startDesktopTeach: () => call<DesktopTeach>("POST", "/desktop/teach/start"),
   stopDesktopTeach: () => call<DesktopTeach>("POST", "/desktop/teach/stop"),

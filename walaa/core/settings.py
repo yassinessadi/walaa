@@ -88,6 +88,9 @@ DEFAULTS = {
     # What Google allowed when you connected (walaa/tools/gsheets.py): Sheets, Gmail sending.
     # None: connected before Gmail was added, so Sheets only.
     "google": {"scopes": None},
+    # Pictures on this PC (walaa/tools/pictures.py): "auto", "ollama", "onnx" or "ultralytics",
+    # and the Ollama model that sees pictures ("" = the first one that can).
+    "pictures": {"engine": "auto", "model": ""},
 }
 
 

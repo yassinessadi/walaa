@@ -2039,6 +2039,20 @@ class OpenWithIn(BaseModel):
     app: str = Field(min_length=2, max_length=30)
 
 
+@app.get("/files/picture")
+def folder_picture(path: str):
+    """A picture of your allowed folders, for the thumbnails you review (nothing outside them)."""
+    from walaa.tools import files
+
+    try:
+        p = files.resolve(path)
+    except files.ToolError as err:
+        raise HTTPException(404, str(err)) from None
+    if p.is_dir() or p.suffix.lower() not in files.IMAGES - {".svg"}:
+        raise HTTPException(404, "that isn't a picture")
+    return FileResponse(p, headers={"Cache-Control": "private, max-age=300", "X-Content-Type-Options": "nosniff"})
+
+
 @app.get("/files/open-with")
 def open_with_choices():
     """Which app opens each kind of file, and the apps found on this computer."""
@@ -2086,6 +2100,40 @@ def set_desktop_apps(body: DesktopApps):
     try:
         return desktop.set_apps(body.apps)
     except desktop.ToolError as err:
+        raise HTTPException(400, str(err)) from None
+
+
+class PictureEngine(BaseModel):
+    engine: str = "auto"
+    model: str = ""
+
+
+@app.get("/pictures/engines")
+def picture_engines():
+    """The engines that see pictures on this PC: ready or not, and what each can do."""
+    from walaa.tools import pictures
+
+    return pictures.status()
+
+
+@app.put("/pictures/engines")
+def choose_picture_engine(body: PictureEngine):
+    from walaa.tools import pictures
+
+    try:
+        return pictures.choose(body.engine, body.model)
+    except pictures.ToolError as err:
+        raise HTTPException(400, str(err)) from None
+
+
+@app.post("/pictures/engines/{name}/install")
+def install_picture_engine(name: str):
+    """The owner pressed Install: its fixed packages from PyPI and model files, in the background."""
+    from walaa.tools import pictures
+
+    try:
+        return pictures.install(name)
+    except pictures.ToolError as err:
         raise HTTPException(400, str(err)) from None
 
 

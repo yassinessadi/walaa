@@ -19,6 +19,14 @@ import type { Cell, Review, ReviewRow } from "../../api";
 /** A column holding a picture's address: shown as a thumbnail above its text. */
 const PICTURE = /^(image|picture|thumbnail|photo)$/i;
 
+/** A web picture as it is; a picture of your folders (pictures/cat.png) through the server. */
+export function pictureSrc(value: string): string {
+  if (/^https:\/\//.test(value)) return value;
+  if (/^[\w.-]+\/.+\.(png|jpe?g|gif|webp|bmp|avif|tiff?)$/i.test(value) && !value.includes(".."))
+    return `/files/picture?path=${encodeURIComponent(value)}`;
+  return "";
+}
+
 /** What the page holds while you edit: rows keep a "keep" tick next to their values. */
 export type Draft =
   | { kind: "table"; columns: string[]; rows: { keep: boolean; row: ReviewRow }[] }
@@ -132,10 +140,10 @@ export default function ReviewEditor({
                   </TableCell>
                   {draft.columns.map((c) => (
                     <TableCell key={c} sx={{ minWidth: 120, py: 0.25 }}>
-                      {PICTURE.test(c) && /^https:\/\//.test(show(r.row[c])) && (
+                      {PICTURE.test(c) && pictureSrc(show(r.row[c])) && (
                         <Box
                           component="img"
-                          src={show(r.row[c])}
+                          src={pictureSrc(show(r.row[c]))}
                           alt=""
                           loading="lazy"
                           referrerPolicy="no-referrer"

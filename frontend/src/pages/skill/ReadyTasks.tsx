@@ -9,6 +9,7 @@ const READY = [
   "Reply desk",
   "Desktop organizer",
   "Word, check, email",
+  "Photos on this PC",
   "Picture search",
   "Excel to Google Sheet",
 ];

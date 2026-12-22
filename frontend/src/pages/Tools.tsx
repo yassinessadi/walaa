@@ -42,6 +42,7 @@ import { KeyForm } from "./settings/AiCard";
 import Builder, { blankConnector } from "./tools/Builder";
 import { CopyLine, Empty, MethodChip, ToolIcon, TryAction } from "./tools/parts";
 import DesktopAppsPanel from "./tools/DesktopApps";
+import PictureEnginesPanel from "./tools/PictureEngines";
 import Folders from "./tools/Folders";
 import OpenWithPanel from "./tools/OpenWith";
 import GoogleSheets from "./tools/GoogleSheets";
@@ -229,6 +230,7 @@ function Details(props: { t: Tool; spec?: Connector; onClose: () => void; onChan
           {t.name === "files" && <Folders onChanged={props.onChanged} />}
           {t.name === "files" && <OpenWithPanel />}
           {t.name === "desktop" && <DesktopAppsPanel onChanged={props.onChanged} />}
+          {t.name === "pictures" && <PictureEnginesPanel onChanged={props.onChanged} />}
           {t.key && (
             <Box>
               <Typography variant="subtitle2" gutterBottom>
