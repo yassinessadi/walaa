@@ -49,9 +49,12 @@ services:
     image: searxng/searxng:latest
     restart: unless-stopped
     configs:
+      # Its own path, not /etc/searxng: a SearXNG made by an older Walaa compose has that folder
+      # mounted read-only, and Docker can't put the file there when it remakes the container.
       - source: searxng
-        target: /etc/searxng/settings.yml
+        target: /etc/walaa-searxng/settings.yml
     environment:
+      SEARXNG_SETTINGS_PATH: /etc/walaa-searxng/settings.yml
       SEARXNG_SECRET: ${SEARXNG_SECRET:-}
     # Without a SEARXNG_SECRET it makes a random one at each start (only Walaa talks to it).
     entrypoint: ["/bin/sh", "-c"]
