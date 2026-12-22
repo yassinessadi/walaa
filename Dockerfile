@@ -8,7 +8,7 @@
 ARG PLAYWRIGHT_VERSION=1.66.1
 
 # 1. The app (React + MUI, with the visual editor), built once; only its files go into the image.
-FROM node:22-slim AS app
+FROM node:26-slim AS app
 WORKDIR /frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
