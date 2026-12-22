@@ -167,3 +167,71 @@ def test_a_list_made_by_a_bloc_gets_a_readable_title():
     keep.add({"list": "Kdrama to see", "items": ["Moving"]})
     assert lists.load("my-anime")["title"] == "My anime"
     assert lists.load("kdrama-to-see")["title"] == "Kdrama to see"
+
+
+def research_desk() -> str:
+    """The "Research desk" example, as the app gets it from examples.ts."""
+    import re
+    from pathlib import Path
+
+    block = (Path(__file__).parent.parent / "frontend" / "src" / "editor" / "examples.ts").read_text(encoding="utf-8")
+    raw = dict(re.findall(r'\[\s*"([^"]+)",\s*"[^"]*",\s*`(.*?)`,?\s*\]', block, re.S))["Research desk"]
+    return re.sub(r"\\(.)", lambda m: {"n": "\n"}.get(m.group(1), m.group(1)), raw)
+
+
+def test_the_research_desk_example_runs_from_search_to_note(env, monkeypatch):
+    """The biggest example, end to end: web and YouTube (faked), the budget function, an agent,
+    your review, then a real list, sheet and note, and what is new the second time."""
+    from walaa.find import finder
+
+    found = {
+        "results": [
+            {"title": "Laptop A 16GB", "price": 6500, "url": "https://shop.ma/a"},
+            {"title": "Laptop B gaming", "price": 9900, "url": "https://shop.ma/b"},  # over the budget
+            {"title": "Laptop C", "price": None, "url": "https://shop.ma/c"},  # no price: kept to check
+            {"title": "Laptop D", "price": 5200, "url": "https://shop.ma/d"},
+        ]
+    }
+    monkeypatch.setattr("walaa.core.settings.can_search", lambda: True)
+    monkeypatch.setattr(finder, "search", lambda req: found)
+    monkeypatch.setattr(finder, "save", lambda req, result: result)
+    monkeypatch.setattr(bloc.Tools, "read_page", lambda self, url: "Laptop A: great screen, 10 h battery.")
+    real_use = bloc.Tools.use_tool
+
+    def use_tool(self, tool, action, values):
+        if tool == "youtube":
+            return [{"title": "Best laptops under 7000", "url": "https://y.t/1"}]
+        return real_use(self, tool, action, values)
+
+    monkeypatch.setattr(bloc.Tools, "use_tool", use_tool)
+    turns = []
+
+    def think(system, schema, content, client=None, **kw):
+        turns.append(content)
+        if len(turns) % 2:
+            return {"thought": "Open the best one", "action": "read_page", "input": "https://shop.ma/a", "values": []}
+        return {"thought": "Done", "action": "finish", "input": "Best: Laptop A https://shop.ma/a", "values": []}
+
+    monkeypatch.setattr("walaa.ai.core.ask_json", think)
+
+    text = research_desk()
+    t = answer("approve", [{"_row": 0, "title": "Laptop A 16GB"}, {"_row": 2, "title": "Laptop D"}])
+    run = bloc.Run(text, "research-desk", {})
+    status, _ = run.start()
+    t.join(2)
+    assert status == "done", run.lines
+    assert "Laptop A 16GB (6500) https://shop.ma/a" in turns[0] and "Laptop B" not in turns[0]  # the budget function
+    assert "Best laptops under 7000" in turns[0]  # what YouTube found, for the agent
+    told = [line for line in run.lines if "kept 2 (2 new since last time)" in line]
+    assert told and "Best: Laptop A" in told[0]
+    assert [i["title"] for i in lists.load("shopping")["items"]] == ["Laptop A 16GB", "Laptop D"]
+    assert len(toolkit.call("sheet", "read", {"sheet": "research best budget laptop 2026"})) == 2
+    note = lists.read_note("research-desk")
+    assert "# best budget laptop 2026" in note and "Best: Laptop A" in note and "https://y.t/1" in note
+
+    # The second time, nothing is new and nothing is added twice.
+    t = answer("approve", [{"_row": 0, "title": "Laptop A 16GB"}])
+    run = bloc.Run(text, "research-desk", {})
+    assert run.start()[0] == "done"
+    t.join(2)
+    assert any("kept 1 (0 new since last time), 0 added" in line for line in run.lines)

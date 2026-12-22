@@ -206,7 +206,9 @@ def test_every_editor_example_is_a_valid_bloc():
     block = (Path(bloc.__file__).parent.parent.parent / "frontend" / "src" / "editor" / "examples.ts").read_text(encoding="utf-8")
     examples = re.findall(r'\[\s*"([^"]+)",\s*"[^"]*",\s*`(.*?)`,?\s*\]', block, re.S)
     assert len(examples) >= 8
-    for label, code in examples:
+    for label, raw in examples:
+        # What the app gets from the TypeScript template: \\ is one backslash, \n a line break.
+        code = re.sub(r"\\(.)", lambda m: {"n": "\n", "t": "\t"}.get(m.group(1), m.group(1)), raw)
         assert bloc.check(code)["ok"], (label, bloc.check(code)["errors"])
 
 

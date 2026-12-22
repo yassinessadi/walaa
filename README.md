@@ -339,6 +339,7 @@ In the editor, saved agents are in the list on the left (click to add `ask agent
 | **Best value** | A function, a list and a loop: the 3 cheapest offers under your budget, with what you save. |
 | **Small agent** | Compares offers on its own and explains its choice. |
 | **Make an app** | Makes a small page (calculator, checklist) you open in the browser. |
+| **Research desk** | Everything in one run: searches the web (two tries) and YouTube (goes on without it), keeps what fits your budget with your own function, an AI agent opens the best pages and writes advice, **you check the shortlist**, then it adds it to a list, saves a sheet and a note, remembers what it saw and tells you what is new. Watch it in **Inspect → Map**. |
 | **Find, check, keep** / **Watch next** / **Form for each row** | You in the loop: Walaa finds or reads, you check and fix it, then it keeps, opens or fills (see *You in the loop* above). |
 
 With a local model (`qwen2.5:1.5b` on a laptop CPU) a find takes about 30–70 seconds and an agent several minutes; Claude, ChatGPT or Gemini are much faster and better at agents.
@@ -601,7 +602,7 @@ Good to know:
 python -m pytest
 ```
 
-630 tests, about a minute and a half. In `frontend/`, `npm run typecheck` checks the app's TypeScript and `npm run test` runs its Vitest tests. They never touch your own `data/` folder (skills, blocs, searches, memory and trash go to a temporary folder).
+632 tests, about a minute and a half. In `frontend/`, `npm run typecheck` checks the app's TypeScript and `npm run test` runs its Vitest tests. They never touch your own `data/` folder (skills, blocs, searches, memory and trash go to a temporary folder).
 
 ## Code style
 

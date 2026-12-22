@@ -166,6 +166,71 @@ use tool lists.add with list = "my-anime", items = picked, statuses = "to watch,
 tell me "Added {saved.added} to My anime ({saved.skipped} were already there)"`,
   ],
   [
+    "Research desk",
+    "Everything together: web and YouTube, an AI agent, your check, then a list, a sheet and a note",
+    `bloc "Research desk"
+about "A full job in one bloc: searches the web and YouTube, an AI agent compares, I check the shortlist, then it keeps a list, a sheet and a note, and tells me what is new since last time"
+input topic = "best budget laptop 2026"
+input budget = 7000
+input count = 8
+# to run it every Monday morning, add: when weekdays at 09:00
+
+define fits(item):
+  if item.price is empty:
+    return yes
+  return item.price <= budget
+
+# 1. Gather: the web (two tries), then YouTube (it may be off: go on without it)
+try 2 times:
+  find "{topic} review price Morocco" -> web
+if it fails:
+  stop "The web search didn't work: {error}"
+try:
+  use tool youtube.search with query = "{topic} review", count = 5 -> videos
+if it fails:
+  set videos = []
+
+# 2. Keep what fits the budget, at most {count}
+set picks = []
+set options = []
+for each o in web:
+  if fits(o):
+    add o to picks
+    add "{o.title} ({o.price}) {o.url}" to options
+  if len(picks) is count:
+    leave loop
+if picks is empty:
+  stop "Nothing under {budget} in today's results"
+
+# 3. An AI agent reads the best pages and writes the advice (short lines: small local models think faster)
+set choices = join(options, " | ")
+set clips = join(pick(videos, "title"), "; ")
+agent "analyst" -> advice:
+  goal "Compare these options for “{topic}” under {budget} MAD and open the most promising page. Then give the best pick, a runner-up and one thing to avoid, each with its link. Options: {choices}. Videos people watch: {clips}"
+  can read page, find
+  max steps 6
+
+# 4. You check: untick what you don't want, fix a title or a price, then approve
+review "Shortlist for {topic}: keep what is worth buying" with picks -> kept
+if kept is empty:
+  stop "You kept none"
+
+# 5. What is new since last time
+recall seen -> before
+set new = 0
+for each k in kept:
+  if k.url not in before:
+    set new = new + 1
+remember seen = join(pick(kept, "url"), " ")
+
+# 6. Keep it: a list to follow, a sheet for Excel, a note with the advice
+use tool lists.add with list = "shopping", items = kept, statuses = "to check, ordered, done" -> saved
+use tool sheet.save with sheet = "research {topic}", rows = kept
+set links = join(pick(videos, "url"), "\\n")
+use tool notes.write with note = "research-desk", text = "# {topic}\\n\\n{advice}\\n\\nVideos:\\n{links}"
+tell me "{topic}: kept {len(kept)} ({new} new since last time), {saved.added} added to Shopping. Advice in the note “research-desk”, the table in the sheet “research {topic}”.\\n\\n{advice}"`,
+  ],
+  [
     "Watch next",
     "Takes the next show from your list, asks you, opens it, and marks it watching",
     `bloc "Watch next"
@@ -239,7 +304,7 @@ for each o in offers.priced:
     leave loop
 if picks is empty:
   stop "Nothing under {budget} today"
-tell me "Under {budget}:\n" + join(picks, "\n")`,
+tell me "Under {budget}:\\n" + join(picks, "\\n")`,
   ],
   [
     "Small agent",
