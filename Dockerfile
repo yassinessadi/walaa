@@ -38,7 +38,7 @@ RUN echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries \
 
 COPY walaa ./walaa
 COPY examples ./examples
-COPY --from=app /app-build ./walaa/web/app
+COPY --from=app /app-build ./frontend/dist
 
 # Run as a normal user; everything Walaa keeps goes to the /data volume.
 RUN useradd --create-home --uid 10001 walaa \

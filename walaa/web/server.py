@@ -570,7 +570,7 @@ def iso_ms(ms) -> str | None:
 # ------------------------------------------------------------------- pages
 
 
-APP = Path(__file__).resolve().parent / "app"  # the React app (frontend/), built by Vite
+APP = ROOT / "frontend" / "dist"  # the React app (frontend/), built by Vite (npm run build)
 APP_MISSING = """<!doctype html><meta charset="utf-8"><title>Walaa</title>
 <body style="font-family:system-ui;max-width:40rem;margin:4rem auto;line-height:1.6">
 <h1>The Walaa app isn't built yet</h1><p>It needs Node.js once. In the Walaa folder:</p>

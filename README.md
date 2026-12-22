@@ -24,8 +24,8 @@ Chrome extension  ──►  Python server  ──►  data/recordings/*.json
 |---|---|---|
 | Recorder | `extension/` | Records clicks, typing and choices on allowed sites only. Never saves passwords or card numbers. (Chrome extensions must be JavaScript; everything else is Python.) |
 | Server | `walaa/web/server.py` | Saves recordings on your computer, serves the app at http://localhost:4317 and a practice page at `/demo`. |
-| App | `frontend/` (built into `walaa/web/app/`) | The new web app (React + MUI) at http://localhost:4317/app: home, **Needs you**, and the visual editor that builds blocs by dragging steps, tools and agents (`/app/editor`). |
-| App | `frontend/` (built to `walaa/web/app/`) | Make skills from recordings, run and schedule them, answer "Go ahead?", see the history, add tools and connectors. |
+| App | `frontend/` (built into `frontend/dist/`) | The new web app (React + MUI) at http://localhost:4317/app: home, **Needs you**, and the visual editor that builds blocs by dragging steps, tools and agents (`/app/editor`). |
+| App | `frontend/` (built to `frontend/dist/`) | Make skills from recordings, run and schedule them, answer "Go ahead?", see the history, add tools and connectors. |
 | Skill writer | `walaa/skills/build.py` | Cleans the recording, finds what changes between two runs, writes `SKILL.md`. |
 | AI skill writer | `walaa/ai/core.py` | Asks Claude to give variables clear names, describe steps in plain words, and suggest extra "asks you first" checkpoints. Optional. |
 | Runner | `walaa/skills/runner.py` | Runs a skill with Playwright, asks before risky steps, refuses other sites, opens “result #1” of lists, reads what you asked it to, asks the AI when a page changed, logs every run in `data/runs/`. |
@@ -286,7 +286,7 @@ The app is built once with Node.js (`setup.bat` does it when Node.js is installe
 ```
 cd frontend
 npm ci
-npm run build        (into walaa/web/app/, served at /app)
+npm run build        (into frontend/dist/, served at /app)
 npm run dev          (while changing it: http://localhost:5173/app/, talks to the server on 4317)
 npm run test         (Vitest: the editor's layout, model lines, names, and the words pages use for times and schedules)
 npm run api-types    (after changing an endpoint: writes src/generated/openapi.d.ts from the server)
