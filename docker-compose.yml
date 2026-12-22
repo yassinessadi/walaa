@@ -1,34 +1,44 @@
-# Walaa + its own SearXNG (for web, YouTube and review searches).
+# Walaa + its own SearXNG, in one file: on your computer, or on a server (Dokploy, Coolify…).
 #
-# One step: docker-setup.bat (Windows) or ./docker-setup.sh (Linux, macOS). It makes .env
-# with a random SEARXNG_SECRET the first time, builds, starts, and opens http://localhost:4317.
+# On your computer
+#   docker compose up -d            (the signed prebuilt image from ghcr.io; nothing to build)
+#   docker compose up -d --build    (or build it from this folder's code)
+#   then open http://localhost:4317: Setup asks for the rest (AI key or local model, Telegram…)
+#   and saves it in a .env file inside Walaa's data volume.
 #
-# By hand:
-#   copy .env.example .env      then put a long random SEARXNG_SECRET in .env
-#   docker compose up -d --build
+# On a server (Dokploy: Create Service → Compose → this repository, Compose Path ./docker-compose.yml)
+#   Environment:  WALAA_PUBLIC_HOSTS=walaa.example.com   (the names Walaa answers to)
+#                 WALAA_TRUST_PROXY=1                    (behind Dokploy's / your https proxy)
+#   Domains:      service walaa, port 4317, HTTPS on. Then open the Logs of walaa: it prints the
+#   setup code for the owner account. Everything else is set up in the app.
 #
-# Keys (AI, Telegram, TMDB, connectors…) can go in .env too, or in the app: see .env.example.
-#
-# Walaa's port is published on 127.0.0.1 only: other computers on your network can't reach it.
-# SearXNG isn't published at all: only Walaa talks to it, inside this compose network.
+# Optional, in a .env file next to this one (or the Environment of Dokploy): any line from
+# .env.example (keys, WALAA_VERSION, SEARXNG_SECRET…). The port is published on 127.0.0.1 only:
+# other computers on your network can't reach it; on a server only the proxy does.
+# Check the image before you run it (the release notes have the exact command):
+#   cosign verify ghcr.io/yassinessadi/walaa:0.3 --certificate-identity-regexp \
+#     '^https://github.com/yassinessadi/walaa/.github/workflows/release.yml@refs/tags/v' \
+#     --certificate-oidc-issuer https://token.actions.githubusercontent.com
+# Needs Docker Compose 2.23 or newer.
 
 services:
   walaa:
+    image: ghcr.io/yassinessadi/walaa:${WALAA_VERSION:-0.3}
     build: .
-    image: walaa:0.3.0
     restart: unless-stopped
     ports:
-      - "127.0.0.1:4317:4317"
+      - "127.0.0.1:${WALAA_PORT:-4317}:4317"
     volumes:
-      - walaa-data:/data
-    # your keys from .env (optional: Walaa starts without it, and keys can be saved in the app)
+      - walaa-data:/data # skills, settings, accounts, and the .env that Setup writes
     env_file:
       - path: .env
         required: false
     environment:
+      WALAA_PUBLIC_HOSTS: ${WALAA_PUBLIC_HOSTS:-}
+      WALAA_TRUST_PROXY: ${WALAA_TRUST_PROXY:-0}
       WALAA_SEARCH_ENGINE: searxng
       WALAA_SEARXNG_URL: http://searxng:8080
-      # Ollama (or LM Studio) running on your computer, outside Docker:
+      # Ollama or LM Studio on this computer (on a server: OLLAMA_HOST=0.0.0.0), or any OpenAI-style address
       WALAA_LOCAL_URL: ${WALAA_LOCAL_URL:-http://host.docker.internal:11434/v1}
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -38,10 +48,40 @@ services:
   searxng:
     image: searxng/searxng:latest
     restart: unless-stopped
-    volumes:
-      - ./docker/searxng:/etc/searxng:ro
+    configs:
+      - source: searxng
+        target: /etc/searxng/settings.yml
     environment:
-      SEARXNG_SECRET: ${SEARXNG_SECRET:?put a long random SEARXNG_SECRET in .env (see .env.example)}
+      SEARXNG_SECRET: ${SEARXNG_SECRET:-}
+    # Without a SEARXNG_SECRET it makes a random one at each start (only Walaa talks to it).
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        if [ -z "$$SEARXNG_SECRET" ]; then
+          SEARXNG_SECRET="$$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
+          export SEARXNG_SECRET
+        fi
+        exec /usr/local/searxng/entrypoint.sh
+
+configs:
+  searxng:
+    # JSON answers on, no rate limiter: SearXNG isn't published, only Walaa uses it.
+    content: |
+      use_default_settings: true
+      general:
+        instance_name: "Walaa search"
+      search:
+        safe_search: 1
+        formats:
+          - html
+          - json
+      server:
+        limiter: false
+        image_proxy: false
+        public_instance: false
+      engines:
+        - name: youtube
+          disabled: false
 
 volumes:
   walaa-data:

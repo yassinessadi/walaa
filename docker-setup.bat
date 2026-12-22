@@ -54,7 +54,7 @@ if not errorlevel 1 (
   where git >nul 2>nul
   if not errorlevel 1 if exist ".git" (
     echo  This folder is in OneDrive: building from the files saved in git.
-    git archive --format=tar HEAD | docker build -t walaa:0.3.0 -
+    git archive --format=tar HEAD | docker build -t ghcr.io/yassinessadi/walaa:0.3 -
     if errorlevel 1 (
       echo  The build didn't work. See the messages above.
       pause
@@ -64,7 +64,7 @@ if not errorlevel 1 (
   )
 )
 if defined BUILT (
-  docker compose up -d
+  docker compose up -d --pull never
 ) else (
   docker compose up -d --build
 )

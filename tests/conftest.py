@@ -94,6 +94,7 @@ def private_settings(tmp_path, monkeypatch):
     monkeypatch.setattr(accounts, "SCRYPT", {"n": 2**10, "r": 8, "p": 1})  # quick hashes in tests
     monkeypatch.setattr(accounts, "FAILS", {})
     monkeypatch.setattr(ssh, "SSH", tmp_path / "ssh")  # no real servers, key or known_hosts
+    monkeypatch.setenv("WALAA_ENV_FILE", str(tmp_path / "walaa.env"))  # never the real .env
     monkeypatch.delenv("WALAA_TRUST_PROXY", raising=False)
     monkeypatch.delenv("WALAA_PUBLIC_HOSTS", raising=False)
     for p in settings.PROVIDERS.values():

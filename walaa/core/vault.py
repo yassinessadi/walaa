@@ -37,6 +37,7 @@ ENV_NAMES = {
     "brave_key": "BRAVE_API_KEY",
     "tmdb_key": "TMDB_API_KEY",
     "youtube_key": "YOUTUBE_API_KEY",
+    "discord_webhook": "DISCORD_WEBHOOK_URL",
 }
 
 
@@ -120,20 +121,40 @@ def _save(items: dict):
         os.chmod(VAULT, 0o600)
 
 
+def to_env_file() -> bool:
+    from walaa.core import settings
+
+    return settings.keys_store() == "env"
+
+
 def put(name: str, value: str):
     value = (value or "").strip()
     if not value:
         raise VaultError("empty value")
-    raw = value.encode("utf-8")
-    sealed = _dpapi(raw, True) if encrypted() else raw
+    var = env_name(name)
+    if var and to_env_file():  # you chose the .env file in Setup: it goes there, in plain text
+        from walaa.core import envfile
+
+        try:
+            envfile.write(var, value)
+        except envfile.EnvFileError as e:
+            raise VaultError(str(e)) from e
+        if name in _items():
+            delete(name)
+        return
     items = _items()
-    items[name] = {
+    items[name] = _sealed(value, value.encode("utf-8"))
+    _save(items)
+
+
+def _sealed(value: str, raw: bytes) -> dict:
+    sealed = _dpapi(raw, True) if encrypted() else raw
+    return {
         "data": base64.b64encode(sealed).decode("ascii"),
         "protected": encrypted(),
         "hint": value[-4:] if len(value) >= 12 else "",
         "at": datetime.now(UTC).isoformat(timespec="seconds"),
     }
-    _save(items)
 
 
 def get(name: str) -> str | None:
@@ -169,9 +190,53 @@ def info(name: str) -> dict | None:
 
 
 def delete(name: str) -> bool:
+    """Forget a key: from the vault, and from the .env file Setup writes (never from .env lines you wrote)."""
+    removed = False
+    var = env_name(name)
+    if var and to_env_file():
+        from walaa.core import envfile
+
+        removed = envfile.remove(var)
     items = _items()
     if name not in items:
-        return False
+        return removed
     del items[name]
     _save(items)
     return True
+
+
+def move_all(to: str) -> int:
+    """Move every key that has a .env name to "env" (the .env file) or back to "vault". How many moved."""
+    from walaa.core import envfile
+
+    moved = 0
+    if to == "env":
+        for name in list(_items()):
+            var = env_name(name)
+            value = get(name)
+            if var and value:
+                envfile.write(var, value)
+                delete_from_vault(name)
+                moved += 1
+    else:
+        saved = envfile.read()
+        for name, var in [(n, env_name(n)) for n in [*ENV_NAMES, *connector_names(saved)]]:
+            if var and saved.get(var):
+                value = saved[var]
+                items = _items()
+                raw = value.encode("utf-8")
+                items[name] = _sealed(value, raw)
+                _save(items)
+                envfile.remove(var)
+                moved += 1
+    return moved
+
+
+def connector_names(saved: dict) -> list[str]:
+    return [f"connector:{m.group(1).lower()}" for k in saved if (m := re.fullmatch(r"CONNECTOR_([A-Z][A-Z0-9_]{1,29})_KEY", k))]
+
+
+def delete_from_vault(name: str):
+    items = _items()
+    if items.pop(name, None) is not None:
+        _save(items)

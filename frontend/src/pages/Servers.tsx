@@ -383,6 +383,8 @@ export default function Servers() {
   if (!state) return <Skeleton variant="rounded" height={240} />;
 
   const keyLine = state.publicKey ?? "";
+  // Adds the key once (not again if it is there), with the rights sshd wants.
+  const addKeyLine = `umask 077; mkdir -p ~/.ssh && touch ~/.ssh/authorized_keys && (grep -qxF '${keyLine}' ~/.ssh/authorized_keys || echo '${keyLine}' >> ~/.ssh/authorized_keys)`;
   return (
     <Stack spacing={2.5} sx={{ maxWidth: 900 }}>
       <Box>
@@ -468,21 +470,33 @@ export default function Servers() {
                 <Typography variant="body2" sx={{ mt: 1.5 }}>
                   On each server, as the user Walaa signs in as:
                 </Typography>
-                <Box
-                  component="pre"
-                  sx={{
-                    ...mono,
-                    m: 0,
-                    mt: 0.5,
-                    p: 1,
-                    bgcolor: "action.hover",
-                    borderRadius: 1,
-                    whiteSpace: "pre-wrap",
-                    overflowWrap: "anywhere",
-                  }}
-                >
-                  {`mkdir -p ~/.ssh && echo "${keyLine}" >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys`}
-                </Box>
+                <Stack direction="row" spacing={1} sx={{ alignItems: "flex-start", mt: 0.5 }}>
+                  <Box
+                    component="pre"
+                    sx={{
+                      ...mono,
+                      m: 0,
+                      p: 1,
+                      flex: 1,
+                      bgcolor: "action.hover",
+                      borderRadius: 1,
+                      whiteSpace: "pre-wrap",
+                      overflowWrap: "anywhere",
+                    }}
+                  >
+                    {addKeyLine}
+                  </Box>
+                  <Tooltip title="Copy the command">
+                    <IconButton
+                      aria-label="Copy the command that adds Walaa's key"
+                      onClick={() =>
+                        navigator.clipboard?.writeText(addKeyLine).then(() => say("Copied: paste it on the server."))
+                      }
+                    >
+                      <ContentCopyOutlined />
+                    </IconButton>
+                  </Tooltip>
+                </Stack>
                 <Typography variant="caption" color="text.secondary">
                   A user with only the rights Walaa needs (not root) is safer: then even an approved command can't do more.
                 </Typography>

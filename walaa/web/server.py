@@ -2066,7 +2066,61 @@ def ai_settings() -> dict:
 def get_settings():
     from walaa.channels import claude_desktop, telegram
 
-    return {"ai": ai_settings(), "telegram": telegram.status(), "claudeDesktop": claude_desktop.status()}
+    return {
+        "ai": ai_settings(),
+        "telegram": telegram.status(),
+        "claudeDesktop": claude_desktop.status(),
+        "setup": setup_state(),
+    }
+
+
+def setup_state() -> dict:
+    """The first-run setup: done or not, where keys go, and the .env file it writes."""
+    import os
+    from pathlib import Path
+
+    from walaa.core import envfile, settings, vault
+
+    data = settings.load()["setup"]
+    return {
+        "done": bool(data.get("done")),
+        "keys": settings.keys_store(),
+        "envFile": envfile.status(),
+        "encrypted": vault.encrypted(),
+        "docker": Path("/.dockerenv").exists() or os.environ.get("WALAA_DATA") == "/data",
+    }
+
+
+@app.get("/settings/setup")
+def get_setup():
+    return setup_state()
+
+
+class SetupChoice(BaseModel):
+    keys: str | None = Field(None, pattern="^(env|vault)$")
+    done: bool | None = None
+
+
+@app.put("/settings/setup")
+def set_setup(body: SetupChoice, request: Request):
+    """Where keys go (moving the ones saved already), and whether the setup is finished."""
+    from walaa.core import accounts, envfile, settings, vault
+
+    moved = 0
+    if body.keys and body.keys != settings.keys_store():
+        if body.keys == "env" and not envfile.status()["writable"]:
+            raise HTTPException(400, f"Walaa can't write {envfile.path()}: check the folder's rights")
+        try:
+            moved = vault.move_all(body.keys)
+        except (envfile.EnvFileError, vault.VaultError) as err:
+            raise HTTPException(400, str(err))
+        settings.update("setup", keys=body.keys)
+        accounts.log(
+            "keys moved to " + (".env file" if body.keys == "env" else "the vault"), user=getattr(request.state, "user", None)
+        )
+    if body.done is not None:
+        settings.update("setup", done=body.done)
+    return {**setup_state(), "moved": moved}
 
 
 class AIChoice(BaseModel):

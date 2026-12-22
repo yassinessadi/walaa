@@ -15,6 +15,7 @@ import PendingActionsOutlined from "@mui/icons-material/PendingActionsOutlined";
 import SchoolOutlined from "@mui/icons-material/SchoolOutlined";
 import SettingsBrightnessOutlined from "@mui/icons-material/SettingsBrightnessOutlined";
 import SettingsOutlined from "@mui/icons-material/SettingsOutlined";
+import RocketLaunchOutlined from "@mui/icons-material/RocketLaunchOutlined";
 import GroupOutlined from "@mui/icons-material/GroupOutlined";
 import DnsOutlined from "@mui/icons-material/DnsOutlined";
 import TravelExploreOutlined from "@mui/icons-material/TravelExploreOutlined";
@@ -81,7 +82,7 @@ const GROUPS: [string, Item[]][] = [
       { to: "/teach", label: "Teach a task", icon: <AddCircleOutlineOutlined /> },
       { to: "/editor", label: "Blocs editor", icon: <AccountTreeOutlined /> },
       { to: "/agents", label: "Agents", icon: <SmartToyOutlined /> },
-      { to: "/tools", label: "Tools", icon: <ExtensionOutlined /> },
+      { to: "/tools", label: "Tools & store", icon: <ExtensionOutlined /> },
     ],
   ],
   [
@@ -99,11 +100,15 @@ const GROUPS: [string, Item[]][] = [
       { to: "/sites", label: "Connected sites", icon: <PublicOutlined /> },
       { to: "/servers", label: "Servers (SSH)", icon: <DnsOutlined /> },
       { to: "/people", label: "People & access", icon: <GroupOutlined /> },
+      { to: "/setup", label: "Setup", icon: <RocketLaunchOutlined /> },
       { to: "/settings", label: "Settings", icon: <SettingsOutlined /> },
     ],
   ],
 ];
 const PAGES = GROUPS.flatMap(([, items]) => items);
+const OWNER_PAGES = ["/people", "/servers", "/setup"]; // only an owner may change these
+/** On a server the caption says so: "this computer" would be wrong there. */
+const LOCAL = ["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname);
 
 /** Walaa's mark: a "W" in a rounded square. */
 function Brand() {
@@ -261,7 +266,7 @@ export default function Shell() {
               </ListSubheader>
             )}
             {items
-              .filter((p) => !["/people", "/servers"].includes(p.to) || role === "owner")
+              .filter((p) => !OWNER_PAGES.includes(p.to) || role === "owner")
               .map((p) => (
                 <ListItemButton
                   key={p.to}
@@ -299,7 +304,7 @@ export default function Shell() {
         ))}
       </List>
       <Typography variant="caption" color="text.secondary" sx={{ px: 2.5, py: 1.5 }}>
-        Runs on this computer. Risky steps always ask you.
+        {LOCAL ? "Runs on this computer." : "Runs on your server."} Risky steps always ask you.
       </Typography>
     </Box>
   );

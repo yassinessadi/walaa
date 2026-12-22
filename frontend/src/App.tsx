@@ -16,6 +16,7 @@ const EditorPage = lazy(() => import("./editor/EditorPage"));
 const Find = lazy(() => import("./pages/Find"));
 const History = lazy(() => import("./pages/History"));
 const Settings = lazy(() => import("./pages/Settings"));
+const Setup = lazy(() => import("./pages/Setup"));
 const Sites = lazy(() => import("./pages/Sites"));
 const Skill = lazy(() => import("./pages/Skill"));
 const Skills = lazy(() => import("./pages/Skills"));
@@ -52,6 +53,7 @@ export default function App() {
           <Route path="tools/:view" element={<Tools />} />
           <Route path="tools/:view/:name" element={<Tools />} />
           <Route path="settings" element={<Settings />} />
+          <Route path="setup" element={<Setup />} />
           <Route path="account" element={<Account />} />
           <Route path="people" element={<People />} />
           <Route path="servers" element={<Servers />} />

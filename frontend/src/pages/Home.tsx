@@ -7,7 +7,7 @@ import StopCircleOutlined from "@mui/icons-material/StopCircleOutlined";
 import TravelExploreOutlined from "@mui/icons-material/TravelExploreOutlined";
 import RadioButtonUncheckedOutlined from "@mui/icons-material/RadioButtonUncheckedOutlined";
 import TipsAndUpdatesOutlined from "@mui/icons-material/TipsAndUpdatesOutlined";
-import { Box, Button, Chip, LinearProgress, Link, Paper, Stack, Typography } from "@mui/material";
+import { Alert, Box, Button, Chip, LinearProgress, Link, Paper, Stack, Typography } from "@mui/material";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link as RouterLink, useNavigate } from "react-router";
 import {
@@ -22,6 +22,7 @@ import {
   type Schedule,
   type SkillSummary,
 } from "../api";
+import { useRole } from "../auth";
 import { usePendingContext } from "../Shell";
 import { RUN_STATUS, cronText, duration, hhmm, nextText, plural, sourceText, when } from "../words";
 import AskCard from "./home/AskCard";
@@ -264,6 +265,7 @@ export default function Home() {
     else if (a.type === "teach") navigate("/teach", { state: { task: a.task, hosts: a.hosts } });
   };
 
+  const role = useRole();
   const setup: [boolean, string, string][] = settings
     ? [
         [!!health?.aiReady, "Connect an AI", "Claude, ChatGPT, Gemini or a local model: for Find for me and smarter skills."],
@@ -274,6 +276,18 @@ export default function Home() {
 
   return (
     <Stack spacing={3} sx={{ maxWidth: 1200 }}>
+      {role === "owner" && settings && !settings.setup.done && (
+        <Alert
+          severity="info"
+          action={
+            <Button color="inherit" size="small" component={RouterLink} to="/setup">
+              Set up
+            </Button>
+          }
+        >
+          Finish setting up Walaa: your AI (a key or a local model), Telegram, and where your keys are kept.
+        </Alert>
+      )}
       <Paper
         variant="outlined"
         sx={{

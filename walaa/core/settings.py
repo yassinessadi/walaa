@@ -76,6 +76,9 @@ DEFAULTS = {
         "wrongCodes": 0,
         "webhook": None,
     },
+    # The first-run setup (Settings → Setup). keys: where keys typed in the app go,
+    # "env" (the .env file, envfile.py) or "vault" (the default, also for older setups).
+    "setup": {"done": False, "keys": "vault"},
 }
 
 
@@ -152,6 +155,14 @@ def load_env():
     except ImportError:
         return
     load_dotenv(ROOT / ".env", encoding="utf-8")
+    from walaa.core import envfile
+
+    envfile.load()  # the file the app's setup writes (WALAA_ENV_FILE): what you saved last wins
+
+
+def keys_store() -> str:
+    """Where a key typed in the app goes: "env" (the .env file) or "vault"."""
+    return "env" if load()["setup"].get("keys") == "env" else "vault"
 
 
 def api_key(p: str | None = None) -> str | None:
