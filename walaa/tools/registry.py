@@ -182,7 +182,22 @@ def number(v, default: int, low: int, high: int) -> int:
 
 
 # The tools that come with Walaa. Each module registers its tools when imported.
-BUILT_IN = ("youtube", "web", "sheets", "titles", "keep", "ssh", "social", "webhooks", "gsheets")
+BUILT_IN = (
+    "youtube",
+    "web",
+    "sheets",
+    "titles",
+    "keep",
+    "ssh",
+    "social",
+    "webhooks",
+    "gsheets",
+    "files",
+    "docs",
+    "desktop",
+    "gmail",
+    "images",
+)
 
 
 def load_built_in():

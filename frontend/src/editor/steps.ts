@@ -112,6 +112,13 @@ export const STEPS: StepKind[] = [
   },
   { kind: "wait", label: "Wait", group: "flow", template: "wait 5 seconds", hint: "Pause (up to 1 hour)." },
   { kind: "stop", label: "Stop", group: "flow", template: 'stop "nothing new"', hint: "End the run here." },
+  {
+    kind: "expect",
+    label: "Expect",
+    group: "flow",
+    template: 'expect len(it) > 0 else "Nothing found"',
+    hint: "Check the last result before going on; stops with your reason if it isn't so.",
+  },
   { kind: "return", label: "Return", group: "flow", template: "return result", hint: "End and give back a value." },
   {
     kind: "define",

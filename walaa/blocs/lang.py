@@ -310,6 +310,7 @@ PATTERNS = [
     ("when", r"when\s+(.+)"),
     ("input", r"input\s+(" + VAR + r")(?:\s*=\s*(.+))?"),
     ("set", r"set\s+(" + VAR + r")\s*=\s*(.+)"),
+    ("expect", r"expect\s+(.+?)(?:\s+else\s+(\"[^\"]*\"|'[^']*'))?"),
     ("tell me", r"tell\s+me\s+(.+)"),
     ("ask me", r"ask\s+me\s+(.+?)" + ARROW),
     ("review", r"review\s+(\"[^\"]*\"|'[^']*')\s+with\s+(.+?)" + ARROW),
@@ -471,6 +472,9 @@ def build(kind, n, g):
         s["var"], s["value"] = g[0], value(g[1], n) if g[1] else ("text", "")
     elif kind == "set":
         s["var"], s["value"] = g[0], expression(g[1], n)
+    elif kind == "expect":
+        s["cond"], s["text"] = condition(g[0], n), g[0].strip()
+        s["value"] = value(g[1], n) if g[1] else None
     elif kind == "remember":
         s["var"], s["value"] = g[0], expression(g[1], n)
     elif kind == "recall":
@@ -628,7 +632,7 @@ def trigger_cron(src: str, n: int) -> str:
     raise BlocError(n, "write it like: when weekdays at 09:00 (or daily, weekends, monday…, or every 30 minutes)")
 
 
-BUILT_IN = {"error", "result"}
+BUILT_IN = {"error", "result", "it"}  # it: the last step's result (see Run.pass_on)
 
 
 def known_names(body, inputs=(), functions=None):
@@ -1424,13 +1428,21 @@ class Run:
         if self.steps > MAX_STEPS:
             raise BlocError(s["line"], f"more than {MAX_STEPS} steps: is there a loop that never ends?")
 
+    def pass_on(self, s):
+        """A step that gives a result (-> name) also passes it on as {it}, so the next step can use it."""
+        into = s.get("into")
+        if isinstance(into, str) and into in self.vars:
+            self.vars["it"] = self.vars[into]
+
     def statement(self, s):
         if s["kind"] not in TRACED:
-            return self.run_statement(s)
+            self.run_statement(s)
+            return self.pass_on(s)
         event = self.note(type="step", step=s["kind"], line=s["line"])
         began = time.monotonic()
         try:
             self.run_statement(s)
+            self.pass_on(s)
             if s.get("into") and s["into"] in self.vars:
                 event["result"] = short(self.vars[s["into"]])
         except (BlocError, Stop) as err:
@@ -1447,6 +1459,11 @@ class Run:
         try:
             if k == "set":
                 self.vars[s["var"]] = self.eval(s["value"])
+            elif k == "expect":
+                if not self.test(s["cond"]):
+                    why = self.text(s["value"]) if s["value"] else f"I expected {s['text']}, and it isn't so"
+                    raise BlocError(n, why)
+                self.say(f"  ✓ {s['text']}")
             elif k == "tell me":
                 text = self.text(s["value"])
                 self.say(f"💬 {text}")
@@ -2481,6 +2498,9 @@ use tool youtube.search with query = topic, count = 10 -> videos   use one of Wa
 remember last = price                keep a value for the next run of this bloc
 recall last -> before                what the last run remembered ("" the first time)
 forget last
+{it}                                 the last step's result (any step with -> name): one step passes it on to the next
+expect len(offers) > 0 else "Nothing found"   check before going on: stops with the reason when it isn't so
+                                     (a try: catches it); without else it says what was expected
 add price to prices                  add to a list (it starts empty); remove "x" from names
 teach "every Monday I email unpaid invoices"   plan a new task to show Walaa in Chrome
 schedule skill find-anime weekdays at 09:00

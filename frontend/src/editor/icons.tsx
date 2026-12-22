@@ -14,6 +14,7 @@ import ErrorOutlineOutlined from "@mui/icons-material/ErrorOutlineOutlined";
 import ExtensionOutlined from "@mui/icons-material/ExtensionOutlined";
 import FunctionsOutlined from "@mui/icons-material/FunctionsOutlined";
 import HelpOutlineOutlined from "@mui/icons-material/HelpOutlineOutlined";
+import FactCheckOutlined from "@mui/icons-material/FactCheckOutlined";
 import HourglassEmptyOutlined from "@mui/icons-material/HourglassEmptyOutlined";
 import InsertDriveFileOutlined from "@mui/icons-material/InsertDriveFileOutlined";
 import KeyboardReturnOutlined from "@mui/icons-material/KeyboardReturnOutlined";
@@ -67,6 +68,7 @@ const ICONS: Record<string, ComponentType<SvgIconProps>> = {
   "if it fails": ReportProblemOutlined,
   wait: HourglassEmptyOutlined,
   stop: StopCircleOutlined,
+  expect: FactCheckOutlined,
   return: KeyboardReturnOutlined,
   define: FunctionsOutlined,
   "make page": WebOutlined,

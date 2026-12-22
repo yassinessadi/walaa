@@ -222,3 +222,31 @@ def test_every_saved_bloc_on_this_computer_still_checks():
     real = Path(__file__).resolve().parent.parent / "data" / "blocs"
     for f in real.glob("*.bloc") if real.is_dir() else []:
         assert bloc.check(f.read_text(encoding="utf-8"))["ok"], (f.name, bloc.check(f.read_text(encoding="utf-8"))["errors"])
+
+
+# ------------------------------------------------------------------ it and expect: one step's result flows to the next
+
+
+def test_it_is_the_last_steps_result():
+    text = """set offers = [3, 1, 2]
+call sort(offers) -> sorted
+tell me "first {it.first}"
+find "phones" -> found
+tell me "{it.count} found"
+set it = "mine"
+tell me "{it}"
+"""
+    result, r, said = run(text)
+    assert said[0] == "first 1" and said[1].endswith("found") and said[2] == "mine"
+
+
+def test_expect_stops_with_your_reason_and_can_be_caught():
+    result, r, said = run('set n = 3\nexpect n > 2\nexpect {n} is 3\ntell me "ok"')
+    assert said == ["ok"] and "  ✓ n > 2" in r.lines
+    with pytest.raises(bloc.BlocError, match="too few: 3"):
+        run('set n = 3\nexpect n > 5 else "too few: {n}"')
+    with pytest.raises(bloc.BlocError, match="I expected n > 5, and it isn't so"):
+        run("set n = 3\nexpect n > 5")
+    caught = 'set n = 3\ntry:\n  expect n > 5 else "need more than 5"\nif it fails:\n  tell me "caught: {error}"'
+    assert told(caught) == ["caught: need more than 5"]
+    assert not errors('expect it is empty else "nothing yet"')

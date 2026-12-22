@@ -466,9 +466,12 @@ OWNER_ONLY = (  # (method or "*", path regex): what only an owner may do
     ("*", r"/auth/settings"),
     ("PUT|POST|DELETE|PATCH", r"/settings(/.*)?"),
     ("PUT|DELETE", r"/tools/[^/]+/key"),
+    # where data may go and what Walaa may touch: web addresses, Google, your folders and desktop apps
     ("PUT|POST|DELETE", r"/webhooks/[^/]+(/test)?"),
-    ("PUT|POST|DELETE", r"/google(/.*)?"),  # your Google OAuth client and connection
-    ("*", r"/oauth/google/(start|callback)"),  # your web addresses: where data may be sent
+    ("PUT|POST|DELETE", r"/google(/.*)?"),
+    ("*", r"/oauth/google/(start|callback)"),
+    ("PUT|POST|DELETE", r"/files/folders(/.*)?"),
+    ("PUT|POST|DELETE", r"/desktop/apps"),
     ("POST|PUT|PATCH|DELETE", r"/connectors/(?!check$)[^/]+(/[^/]+)?"),  # they hold keys
     ("POST", r"/trash/empty"),
     ("DELETE", r"/trash/[^/]+"),  # for good; putting back is for members too

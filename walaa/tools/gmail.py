@@ -1,0 +1,127 @@
+"""Send an email from your Gmail, through Google's official Gmail API: always with your yes.
+
+It uses the Google connection of Tools → Google Sheets, with one more permission, gmail.send:
+Walaa can send mail as you but can't read your mailbox. Every email shows you who it goes to,
+its subject, its text and its attachment, and waits for your yes; with nobody to answer it waits.
+An attachment must be a file in one of your folders (Tools → Files), at most 20 MB."""
+
+import base64
+import mimetypes
+import re
+from email.message import EmailMessage
+from email.utils import getaddresses
+
+import httpx
+
+from walaa.tools import gsheets
+from walaa.tools.registry import Action, Tool, ToolError, register
+
+SEND_URL = "https://gmail.googleapis.com/gmail/v1/users/me/messages/send"
+EMAIL = re.compile(r"[^@\s<>,;\"]+@[^@\s<>,;\"]+\.[A-Za-z]{2,}")
+MAX_TO = 20
+MAX_ATTACH = 20_000_000
+TIMEOUT = httpx.Timeout(60.0, connect=10.0)
+
+
+def ready() -> tuple[bool, str]:
+    ok, why = gsheets.ready()
+    if not gsheets.connected():
+        return False, why.replace("Google Sheets", "Google Sheets (Connect Google)")
+    if gsheets.GMAIL_SCOPE not in gsheets.granted():
+        return False, "press Connect Google again in Tools → Google Sheets and allow sending email"
+    return True, ""
+
+
+def addresses(value) -> list[str]:
+    items = value if isinstance(value, list) else [value]
+    out = []
+    for _, addr in getaddresses([str(x) for x in items if x]):
+        addr = addr.strip()
+        if not EMAIL.fullmatch(addr):
+            raise ToolError(f"“{addr or value}” isn't an email address")
+        out.append(addr)
+    if not out:
+        raise ToolError("who is it for? give an email address in “to”")
+    if len(out) > MAX_TO:
+        raise ToolError(f"at most {MAX_TO} people at a time")
+    return list(dict.fromkeys(out))
+
+
+def _text(v) -> str:
+    if isinstance(v, str):
+        return v
+    from walaa.blocs.lang import to_text
+
+    return to_text(v)
+
+
+def question(values: dict) -> str:
+    to = ", ".join(str(x) for x in (values.get("to") if isinstance(values.get("to"), list) else [values.get("to")]))
+    attach = f"\nAttached: {values.get('attach')}" if values.get("attach") else ""
+    body = _text(values.get("text") or "")
+    body = body if len(body) <= 800 else body[:800] + "…"
+    return f"Send this email from your Gmail?\nTo: {to}\nSubject: {values.get('subject') or '(none)'}{attach}\n\n{body}"
+
+
+def message(values: dict) -> EmailMessage:
+    msg = EmailMessage()
+    msg["To"] = ", ".join(addresses(values.get("to")))
+    if values.get("cc"):
+        msg["Cc"] = ", ".join(addresses(values.get("cc")))
+    subject = str(values.get("subject") or "").strip().replace("\r", " ").replace("\n", " ")
+    msg["Subject"] = subject[:250]
+    msg.set_content(_text(values.get("text") or ""))
+    if values.get("attach"):
+        from walaa.tools import files
+
+        p = files.resolve(values["attach"])
+        if p.is_dir() or p.stat().st_size > MAX_ATTACH:
+            raise ToolError(f"attach one file of at most {MAX_ATTACH // 1_000_000} MB")
+        kind = (mimetypes.guess_type(p.name)[0] or "application/octet-stream").split("/", 1)
+        msg.add_attachment(p.read_bytes(), maintype=kind[0], subtype=kind[1], filename=p.name)
+    return msg
+
+
+def send(values: dict) -> dict:
+    msg = message(values)
+    raw = base64.urlsafe_b64encode(msg.as_bytes()).decode("ascii")
+    try:
+        r = httpx.post(
+            SEND_URL,
+            json={"raw": raw},
+            headers={"Authorization": f"Bearer {gsheets.access_token()}"},
+            timeout=TIMEOUT,
+        )
+        data = r.json()
+    except (httpx.HTTPError, ValueError) as e:
+        raise ToolError(f"Gmail didn't answer: {type(e).__name__}") from e
+    if r.status_code >= 300:
+        why = (data.get("error") or {}).get("message") if isinstance(data.get("error"), dict) else ""
+        raise ToolError(f"Gmail said no ({r.status_code}){': ' + why if why else ''}")
+    return {"sent": True, "id": data.get("id"), "to": msg["To"], "subject": msg["Subject"]}
+
+
+register(
+    Tool(
+        "gmail",
+        "Gmail",
+        "Send an email from your Gmail (official API, send only: it can't read your mail). Every email waits for your yes.",
+        ready,
+    ).add(
+        Action(
+            "send",
+            "send an email, with a file of your folders attached if you like",
+            {
+                "to": "the email address (or a list)",
+                "subject": "its subject",
+                "text": "what it says",
+                "attach": "a file to attach, like docs/report.docx (optional)",
+                "cc": "copy to (optional)",
+            },
+            send,
+            required=("to", "subject"),
+            risky=True,
+            question=question,
+        )
+    )
+)

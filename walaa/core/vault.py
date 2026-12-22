@@ -41,6 +41,7 @@ ENV_NAMES = {
     "google_client_id": "GOOGLE_CLIENT_ID",
     "google_client_secret": "GOOGLE_CLIENT_SECRET",
     "google_refresh_token": "GOOGLE_REFRESH_TOKEN",
+    "vision_key": "GOOGLE_VISION_KEY",
 }
 
 

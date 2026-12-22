@@ -86,7 +86,7 @@ def test_connecting_asks_google_for_spreadsheets_only(google):
     with pytest.raises(toolkit.ToolError, match="isn't a Google OAuth client id"):
         gsheets.save_client("abc", "GOCSPX-secret")
     q = connect()
-    assert q["scope"] == [gsheets.SCOPE] and q["access_type"] == ["offline"] and q["client_id"] == [CLIENT]
+    assert q["scope"] == [" ".join(gsheets.SCOPES)] and q["access_type"] == ["offline"] and q["client_id"] == [CLIENT]
     assert vault.get(gsheets.REFRESH) == "rt-secret-123456" and gsheets.ready() == (True, "")
     with pytest.raises(toolkit.ToolError, match="old or wasn't started here"):
         gsheets.finish(q["state"][0], "good-code")  # a state works once
@@ -144,3 +144,42 @@ def test_connect_and_export_from_the_app(env, google, monkeypatch, tmp_path):
     assert len(google.rows) == 3
     assert not c.post("/google/disconnect").json()["connected"]
     assert not c.delete("/google/client").json()["configured"]
+
+
+def test_gmail_sends_only_with_a_yes(google, monkeypatch, tmp_path):
+    import base64
+    from email import message_from_bytes, policy
+
+    from walaa.tools import files
+
+    sent = []
+    real_post = google.post
+
+    def post(url, data=None, json=None, **kw):
+        if url.startswith("https://gmail.googleapis.com"):
+            sent.append(json)
+            return Reply(200, {"id": "m1"})
+        return real_post(url, data=data, **kw)
+
+    monkeypatch.setattr(httpx, "post", post)
+    connect()
+    with pytest.raises(toolkit.ToolError, match="allow sending email"):  # Google gave Sheets only
+        toolkit.call("gmail", "send", {"to": "sara@example.com", "subject": "Hi"}, lambda q, owner_only=False: True)
+    from walaa.core import settings
+
+    settings.update("google", scopes=list(gsheets.SCOPES))
+    (tmp_path / "Docs").mkdir()
+    (tmp_path / "Docs" / "report.docx").write_bytes(b"DOCX")
+    files.add_folder("docs", str(tmp_path / "Docs"))
+    values = {"to": "Sara <sara@example.com>", "subject": "Report", "text": "مرحبا Sara", "attach": "docs/report.docx"}
+    asked = []
+    with pytest.raises(toolkit.ToolError, match="needs your OK"):
+        toolkit.call("gmail", "send", values, lambda q, owner_only=False: asked.append(q) or False)
+    assert not sent and "sara@example.com" in asked[0] and "docs/report.docx" in asked[0] and "مرحبا" in asked[0]
+    out = toolkit.call("gmail", "send", values, lambda q, owner_only=False: True)
+    assert out == {"sent": True, "id": "m1", "to": "sara@example.com", "subject": "Report"}
+    msg = message_from_bytes(base64.urlsafe_b64decode(sent[0]["raw"]), policy=policy.default)
+    assert msg["To"] == "sara@example.com" and [p.get_filename() for p in msg.iter_attachments()] == ["report.docx"]
+    for bad, why in [({"to": "not-an-email"}, "isn't an email"), ({"attach": "docs/../x"}, "outside")]:
+        with pytest.raises(toolkit.ToolError, match=why):
+            toolkit.call("gmail", "send", {**values, **bad}, lambda q, owner_only=False: True)

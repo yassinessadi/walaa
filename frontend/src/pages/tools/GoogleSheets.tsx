@@ -51,7 +51,8 @@ export default function GoogleSheets({ onChanged }: { onChanged: () => void }) {
           <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
             <CheckCircleRounded color="success" />
             <Typography variant="body2" sx={{ flex: 1 }}>
-              Connected: Walaa may add rows to and read your Google Sheets (nothing else in your Google account).
+              Connected: {state.sheets ? "add rows to and read your Google Sheets" : "not Sheets"}
+              {state.gmail ? ", and send email from your Gmail (every email asks you)" : ""}. Nothing else in your Google account.
             </Typography>
             <Button
               size="small"
@@ -62,6 +63,16 @@ export default function GoogleSheets({ onChanged }: { onChanged: () => void }) {
               Disconnect
             </Button>
           </Stack>
+          {!state.gmail && (
+            <Stack direction="row" spacing={1} sx={{ mt: 1, alignItems: "center" }}>
+              <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }}>
+                To send email from Gmail too, connect again and allow it.
+              </Typography>
+              <Button size="small" variant="outlined" href="/oauth/google/start">
+                Connect again
+              </Button>
+            </Stack>
+          )}
         </Paper>
       ) : (
         <Stack spacing={1.5}>

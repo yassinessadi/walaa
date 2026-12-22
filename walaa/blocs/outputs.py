@@ -43,6 +43,14 @@ def where(tool: str, action: str, values: dict, result) -> dict | None:
         return output("discord", "Your Discord channel", "", str(values.get("text") or "")[:80])
     if tool == "webhook" and action == "send":
         return output("webhook", f"Web address “{values.get('hook') or 'default'}”", "", str(res.get("host") or ""))
+    if tool == "gmail" and action == "send":
+        return output("email", f"Email to {res.get('to') or values.get('to')}", "", str(res.get("subject") or ""))
+    if tool == "files" and action in ("write", "copy", "move", "download"):
+        return output("file", f"File {res.get('path') or ''}".strip(), "", str(res.get("full") or ""))
+    if tool == "docs" and action in ("word", "excel"):
+        return output(
+            "file", f"{'Word' if action == 'word' else 'Excel'} {res.get('path') or ''}".strip(), "", str(res.get("full") or "")
+        )
     if tool == "gsheets" and action in ("append", "create"):
         return output(
             "gsheet", f"Google Sheet {res.get('title') or ''}".strip(), str(res.get("url") or ""), str(res.get("rows") or "")

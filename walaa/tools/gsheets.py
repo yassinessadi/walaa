@@ -20,6 +20,8 @@ CLIENT_ID = "google_client_id"
 CLIENT_SECRET = "google_client_secret"
 REFRESH = "google_refresh_token"
 SCOPE = "https://www.googleapis.com/auth/spreadsheets"
+GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.send"  # send only: it can't read your mail
+SCOPES = (SCOPE, GMAIL_SCOPE)
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 REVOKE_URL = "https://oauth2.googleapis.com/revoke"
@@ -52,16 +54,31 @@ def ready() -> tuple[bool, str]:
         return False, "paste your Google OAuth client id and secret in Tools → Google Sheets"
     if not _get(REFRESH):
         return False, "press Connect Google in Tools → Google Sheets"
+    if SCOPE not in granted():
+        return False, "Google didn't allow Sheets: press Connect Google again and tick it"
     return True, ""
+
+
+def granted() -> set:
+    """What Google allowed: Sheets, and Gmail sending if you connected since it was added."""
+    from walaa.core import settings
+
+    if not connected():
+        return set()
+    scopes = settings.load()["google"].get("scopes")
+    return {SCOPE} if scopes is None else set(scopes)
 
 
 def status(redirect: str) -> dict:
     from walaa.core import vault
 
     info = vault.info(CLIENT_ID) or {}
+    have = granted()
     return {
         "configured": configured(),
         "connected": connected(),
+        "sheets": SCOPE in have,
+        "gmail": GMAIL_SCOPE in have,
         "clientHint": _get(CLIENT_ID)[:12] + "…" if _get(CLIENT_ID) else "",
         "fromEnv": info.get("from") not in (None, "vault"),
         "redirect": redirect,
@@ -97,7 +114,7 @@ def start(redirect: str) -> str:
         "client_id": _get(CLIENT_ID),
         "redirect_uri": redirect,
         "response_type": "code",
-        "scope": SCOPE,
+        "scope": " ".join(SCOPES),
         "access_type": "offline",
         "prompt": "consent",
         "include_granted_scopes": "false",
@@ -122,11 +139,15 @@ def finish(state: str, code: str):
             "grant_type": "authorization_code",
         }
     )
-    if SCOPE not in str(data.get("scope") or SCOPE).split():
-        raise ToolError("Google didn't give access to spreadsheets: connect again and tick the Sheets box")
+    from walaa.core import settings
+
+    allowed = set(str(data.get("scope") or " ".join(SCOPES)).split()) & set(SCOPES)
+    if not allowed:
+        raise ToolError("Google gave neither Sheets nor Gmail: connect again and tick the boxes")
     if not data.get("refresh_token"):
         raise ToolError("Google gave no refresh token: remove Walaa at myaccount.google.com/permissions and connect again")
     vault.put(REFRESH, data["refresh_token"])
+    settings.update("google", scopes=sorted(allowed))
     _token.update(value=data.get("access_token") or "", until=time.time() + int(data.get("expires_in") or 0) - 60)
 
 
@@ -140,6 +161,9 @@ def disconnect():
         except httpx.HTTPError:
             pass  # forgotten here either way
     vault.delete(REFRESH)
+    from walaa.core import settings
+
+    settings.update("google", scopes=None)
     _token.update(value="", until=0.0)
 
 

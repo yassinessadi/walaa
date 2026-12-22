@@ -79,6 +79,14 @@ DEFAULTS = {
     # The first-run setup (Settings → Setup). keys: where keys typed in the app go,
     # "env" (the .env file, envfile.py) or "vault" (the default, also for older setups).
     "setup": {"done": False, "keys": "vault"},
+    # Folders blocs and agents may use (walaa/tools/files.py): [{"name": "pictures", "path": "C:/…"}].
+    # Nothing outside them, and nothing at all until you add one.
+    "files": {"folders": []},
+    # Desktop apps blocs and agents may use (walaa/tools/desktop.py): "notepad", "word"… or "app.exe".
+    "desktop": {"apps": []},
+    # What Google allowed when you connected (walaa/tools/gsheets.py): Sheets, Gmail sending.
+    # None: connected before Gmail was added, so Sheets only.
+    "google": {"scopes": None},
 }
 
 

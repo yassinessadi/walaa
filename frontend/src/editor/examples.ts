@@ -328,4 +328,51 @@ about "Makes a small page I can open in my browser"
 make page "a tip calculator: bill, tip %, number of people; big friendly buttons" -> page
 tell me "Your page is ready: {page}"`,
   ],
+  [
+    "Word, check, email",
+    "Writes a Word report, you check it, then it emails it",
+    `bloc "Report by email"
+about "The AI writes a report, I check it, it becomes a Word document and goes by Gmail"
+input topic = "This week's sales"
+input to = "someone@example.com"
+
+ask ai "Write a short report about {topic}. Use # for headings and - for points." -> draft
+review "Check the report before it becomes a document" with draft -> text
+expect text is not empty else "You skipped it: nothing was written"
+use tool docs.word with path = "docs/reports", title = topic, text = text -> doc
+use tool files.open with path = doc.path
+use tool gmail.send with to = to, subject = topic, text = "Here is the report.", attach = doc.path -> mail
+tell me "Done: {doc.name} sent to {mail.to}"`,
+  ],
+  [
+    "Picture search",
+    "Finds a picture in a folder, searches the web by it, keeps the ones you pick",
+    `bloc "Picture search"
+about "Finds my picture, searches the web by it, I pick, it downloads the ones I kept"
+input look_for = "cat"
+input keep_in = "pictures/found"
+
+use tool files.find with folder = "pictures", name = "*{look_for}*", kind = "image" -> found
+expect len(found) > 0 else "No picture called {look_for} in pictures"
+use tool images.similar with path = found[1].path -> matches
+expect matches.count > 0 else "Nothing like it on the web"
+review "Pick the pictures to keep" with matches.results -> picked
+for each p in picked:
+  use tool files.download with url = p.image, to = keep_in
+tell me "Kept {len(picked)} pictures in {keep_in}"`,
+  ],
+  [
+    "Excel to Google Sheet",
+    "Copies the rows of an Excel file to a Google Sheet, after you check them",
+    `bloc "Excel to Google Sheet"
+about "Reads my Excel file, I check the rows, they go to my Google Sheet"
+input workbook = "docs/orders.xlsx"
+input sheet = "https://docs.google.com/spreadsheets/d/..."
+
+use tool docs.read with path = workbook -> book
+expect len(book.rows) > 0 else "{workbook} has no rows"
+review "Rows to add to the Google Sheet" with book.rows -> rows
+use tool gsheets.append with spreadsheet = sheet, rows = rows -> added
+tell me "Added {added.rows} rows: {added.url}"`,
+  ],
 ];

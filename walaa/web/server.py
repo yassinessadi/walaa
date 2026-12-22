@@ -2010,6 +2010,61 @@ def test_webhook(name: str):
         raise HTTPException(400, str(err)) from None
 
 
+# ------------------------------------------------------------------ your folders (files tool)
+
+
+class FolderIn(BaseModel):
+    path: str = Field(min_length=2, max_length=1000)
+
+
+@app.get("/files/folders")
+def list_folders():
+    """The folders blocs and agents may use, by name."""
+    from walaa.tools import files
+
+    return {"folders": files.status()}
+
+
+@app.put("/files/folders/{name}")
+def add_folder(name: str, body: FolderIn):
+    from walaa.tools import files
+
+    try:
+        return {"folders": files.add_folder(name, body.path)}
+    except files.ToolError as err:
+        raise HTTPException(400, str(err)) from None
+
+
+@app.delete("/files/folders/{name}")
+def remove_folder(name: str):
+    """Stop using a folder (its files stay where they are)."""
+    from walaa.tools import files
+
+    return {"folders": files.remove_folder(name)}
+
+
+class DesktopApps(BaseModel):
+    apps: list[str] = Field(default_factory=list, max_length=30)
+
+
+@app.get("/desktop/apps")
+def desktop_apps():
+    """The desktop apps blocs and agents may use, and the ones Walaa knows by name."""
+    from walaa.tools import desktop
+
+    return desktop.status()
+
+
+@app.put("/desktop/apps")
+def set_desktop_apps(body: DesktopApps):
+    from walaa.tools import desktop
+
+    try:
+        return desktop.set_apps(body.apps)
+    except desktop.ToolError as err:
+        raise HTTPException(400, str(err)) from None
+
+
 # ------------------------------------------------------------------ Google Sheets (OAuth)
 
 

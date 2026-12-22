@@ -125,10 +125,28 @@ export interface RunState {
   values?: Record<string, ValueShape>;
 }
 
+/** The desktop apps Walaa may open, read and press buttons in (on this Windows PC). */
+export interface DesktopApps {
+  apps: string[];
+  known: string[];
+  works: boolean;
+}
+
+/** A folder blocs and agents may use, by its short name. */
+export interface AllowedFolder {
+  name: string;
+  path: string;
+  exists: boolean;
+  fromEnv: boolean;
+}
+
 /** Google Sheets: your OAuth client is set, and you connected (only spreadsheets access). */
 export interface GoogleStatus {
   configured: boolean;
   connected: boolean;
+  /** What Google allowed: adding to Sheets, sending email from Gmail. */
+  sheets: boolean;
+  gmail: boolean;
   clientHint: string;
   fromEnv: boolean;
   /** Paste this as an "Authorized redirect URI" in Google Cloud. */
@@ -1023,6 +1041,12 @@ export const api = {
   disconnectTelegram: () => call<unknown>("DELETE", "/settings/telegram"),
   addToDesktop: () => call<unknown>("POST", "/settings/claude-desktop"),
   removeFromDesktop: () => call<unknown>("DELETE", "/settings/claude-desktop"),
+  desktopApps: () => call<DesktopApps>("GET", "/desktop/apps"),
+  setDesktopApps: (apps: string[]) => call<DesktopApps>("PUT", "/desktop/apps", { apps }),
+  folders: () => call<{ folders: AllowedFolder[] }>("GET", "/files/folders"),
+  addFolder: (name: string, path: string) =>
+    call<{ folders: AllowedFolder[] }>("PUT", `/files/folders/${encodeURIComponent(name)}`, { path }),
+  removeFolder: (name: string) => call<{ folders: AllowedFolder[] }>("DELETE", `/files/folders/${encodeURIComponent(name)}`),
   google: () => call<GoogleStatus>("GET", "/google"),
   saveGoogleClient: (clientId: string, clientSecret: string) =>
     call<GoogleStatus>("PUT", "/google/client", { clientId, clientSecret }),

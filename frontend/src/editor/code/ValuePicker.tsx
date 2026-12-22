@@ -160,8 +160,12 @@ export function dropValue(e: DragEvent): boolean {
 /** The values set before this step, as chips to drag onto a field (click one for its parts). */
 export function DragValues({ code, line, values }: { code: string; line: number; values: Record<string, ValueShape> }) {
   const [open, setOpen] = useState<string | null>(null);
-  const names = namesBefore(code, line || Number.MAX_SAFE_INTEGER).filter((n) => n.line > 0);
-  if (!names.length) return null;
+  const set = namesBefore(code, line || Number.MAX_SAFE_INTEGER).filter((n) => n.line > 0);
+  if (!set.length) return null;
+  // it: whatever the step just above gave (once a step above gives a result)
+  const names = set.some((n) => n.kind !== "input" && n.kind !== "set")
+    ? [...set, { name: "it", line: 0, kind: "the last step's result" }]
+    : set;
   const parts = open ? fieldsOf(open, code, line || Number.MAX_SAFE_INTEGER, values) : [];
   return (
     <Box className="drag-values">

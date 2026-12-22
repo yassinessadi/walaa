@@ -24,7 +24,8 @@ export interface ValueShape {
 
 export const BUILT_IN_NAMES: BlocName[] = [
   { name: "error", line: 0, kind: "why it failed (inside “if it fails:”)" },
-  { name: "result", line: 0, kind: "the last step's result" },
+  { name: "result", line: 0, kind: "the bloc's result (return)" },
+  { name: "it", line: 0, kind: "the last step's result (any -> name)" },
 ];
 
 /** The first word(s) of a line, as the statement that sets "-> name". */
@@ -168,6 +169,11 @@ export const STATEMENTS: Statement[] = [
   { label: "recall", about: "what the last run remembered", template: "recall ${name} -> ${before}" },
   { label: "wait", about: "seconds, minutes or hours (1 hour at most)", template: "wait ${10} minutes" },
   { label: "stop", about: "end here", template: 'stop "${reason}"' },
+  {
+    label: "expect",
+    about: "check before going on (stops with the reason if not)",
+    template: 'expect ${len(it) > 0} else "${Nothing found}"',
+  },
   { label: "return", about: "end and give a value back", template: "return ${value}" },
   { label: "define", about: "your own function (top level)", template: "define ${name}(${value}):\n  return ${value}" },
   { label: "open", about: "open a site or a search in your browser", template: 'open "${youtube lofi}"' },
