@@ -1,10 +1,10 @@
 import DoneOutlined from "@mui/icons-material/DoneOutlined";
 import SkipNextOutlined from "@mui/icons-material/SkipNextOutlined";
 import StopCircleOutlined from "@mui/icons-material/StopCircleOutlined";
-import { Alert, Box, Button, Card, CardActions, CardContent, Chip, Stack, Typography } from "@mui/material";
+import { Alert, Box, Button, Card, CardActions, CardContent, Chip, Stack, TextField, Typography } from "@mui/material";
 import { useState } from "react";
 import { api, type Approval } from "../api";
-import { useRole } from "../auth";
+import { useMe, useRole } from "../auth";
 import { usePendingContext } from "../Shell";
 import ReviewEditor, { draftOf, editedOf, type Draft } from "./waiting/ReviewEditor";
 
@@ -17,7 +17,11 @@ function when(iso: string) {
 
 export function Question({ a, onDone }: { a: Approval; onDone: () => void }) {
   const role = useRole();
+  const { me } = useMe();
   const locked = !!a.ownerOnly && role !== "owner"; // e.g. a command on a server
+  const [password, setPassword] = useState("");
+  const [username, setUsername] = useState("");
+  const local = me.user?.id === "local"; // this computer came in without signing in: say whose password
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const values = Object.entries(a.values ?? {});
@@ -27,7 +31,8 @@ export function Question({ a, onDone }: { a: Approval; onDone: () => void }) {
     setBusy(true);
     setError("");
     try {
-      await api.answer(a.id, decision, decision === "approve" && draft ? editedOf(draft) : undefined);
+      const check = decision === "approve" && a.stepUp ? { password, ...(local ? { username } : {}) } : undefined;
+      await api.answer(a.id, decision, decision === "approve" && draft ? editedOf(draft) : undefined, check);
       onDone();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -81,6 +86,30 @@ export function Question({ a, onDone }: { a: Approval; onDone: () => void }) {
         <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 1 }}>
           Asked {when(a.createdAt)} · gives up {when(a.expiresAt)}
         </Typography>
+        {a.stepUp && !locked && (
+          <Stack direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ mt: 1.5, maxWidth: 520 }}>
+            {local && (
+              <TextField
+                size="small"
+                label="Owner's user name"
+                autoComplete="username"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+              />
+            )}
+            <TextField
+              size="small"
+              type="password"
+              label="Your password, to approve"
+              autoComplete="current-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && password && void decide("approve")}
+              helperText="A command on a server: type your password again to say yes"
+              sx={{ flex: 1 }}
+            />
+          </Stack>
+        )}
         {error && (
           <Alert severity="error" sx={{ mt: 1 }}>
             {error}
@@ -88,7 +117,12 @@ export function Question({ a, onDone }: { a: Approval; onDone: () => void }) {
         )}
       </CardContent>
       <CardActions sx={{ px: 2, pb: 2, flexWrap: "wrap", gap: 1 }}>
-        <Button variant="contained" startIcon={<DoneOutlined />} disabled={busy || locked} onClick={() => decide("approve")}>
+        <Button
+          variant="contained"
+          startIcon={<DoneOutlined />}
+          disabled={busy || locked || (!!a.stepUp && (!password || (local && !username)))}
+          onClick={() => decide("approve")}
+        >
           {a.review ? "Looks good, go on" : "Yes, do it"}
         </Button>
         <Button startIcon={<SkipNextOutlined />} disabled={busy || locked} onClick={() => decide("skip")}>

@@ -521,6 +521,8 @@ class Bot:
             a = approvals.get(approval_id)
             self.close_message(approval_id, a)
             return "Already decided."
+        except approvals.PasswordNeeded:
+            return "This one needs your password: approve it in the Walaa app (Needs you)."
         except (KeyError, ValueError):
             return "That question no longer exists."
         self.close_message(approval_id, a)

@@ -236,6 +236,20 @@ def too_many(username: str, address: str) -> bool:
     return len(FAILS[key]) >= MAX_FAILS
 
 
+def confirm_password(username: str, password: str, address: str = "") -> dict:
+    """Type your password again before something big (approving a command on a server).
+    Wrong tries count toward the same limit as signing in."""
+    username = (username or "").strip().lower()
+    if too_many(username, address):
+        raise AuthError("Too many wrong tries: wait 15 minutes", 429)
+    user = by_name(load(), username)
+    if not user or user.get("disabled") or not password_ok(password or "", user["password"]):
+        FAILS.setdefault((username, address), []).append(time.time())
+        log("password check failed", user=None, target=username, address=address)
+        raise AuthError("That password isn't right", 401)
+    return public(user)
+
+
 def sign_in(username: str, password: str, address: str = "", agent: str = "") -> tuple[str, dict]:
     """Check the password; returns (the session value for the cookie, the person)."""
     global DUMMY

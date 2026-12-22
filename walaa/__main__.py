@@ -112,6 +112,8 @@ def cmd_approvals(args):
         raise SystemExit(f'✗ No approval "{args.id}". See them with: python -m walaa approvals')
     except approvals.NotPending as err:
         raise SystemExit(f"✗ Too late: {err}.")
+    except approvals.PasswordNeeded as err:
+        raise SystemExit(f"✗ Not from here: {err}.")
     print(f"✓ {a['status'].capitalize()}: {a['skill']} · step {a['step']}: {a['description']}")
 
 

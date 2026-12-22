@@ -31,7 +31,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
-from walaa import DATA, RECORDINGS, ROOT, RUNS, SKILLS
+from walaa import DATA, RECORDINGS, ROOT, RUNS, SKILLS, __version__
 from walaa.core.store import read_json
 
 MAX_BODY = 20 * 1024 * 1024
@@ -98,7 +98,7 @@ def _stopping():
         STATE["scheduler"] = None
 
 
-app = FastAPI(title="Walaa", version="0.2.0", lifespan=lifespan)
+app = FastAPI(title="Walaa", version=__version__, lifespan=lifespan)
 # Only the extension needs cross-origin access; the dashboard is same-origin.
 app.add_middleware(CORSMiddleware, allow_origin_regex=r"^chrome-extension://[a-p]{32}$", allow_methods=["*"], allow_headers=["*"])
 
@@ -1158,6 +1158,8 @@ def list_approvals(status: str | None = "pending"):
 class Decision(BaseModel):
     decision: str
     edited: Any = None  # for a review: what you left (rows, items, values or text)
+    password: str | None = None  # approving a command on a server: the owner's password again
+    username: str | None = None  # whose, when this computer came in without signing in
 
 
 @app.post("/approvals/{approval_id}")
@@ -1168,12 +1170,26 @@ def decide_approval(approval_id: str, body: Decision, request: Request):
     user = getattr(request.state, "user", None)
     if asked and asked.get("ownerOnly") and user is not None and user.get("role") != "owner":
         raise HTTPException(403, "Only an owner can answer this one (a command on a server)")
+    checked, by = False, who_did(request)
+    if asked and asked.get("stepUp") and body.decision == "approve":
+        from walaa.core import accounts
+
+        if not body.password:
+            raise HTTPException(400, "Type your password to approve a command on a server")
+        name = body.username if user is None or user.get("id") == "local" else user["username"]
+        confirmed = auth_call(accounts.confirm_password, name or "", body.password, address_of(request))
+        if confirmed["role"] != "owner":
+            raise HTTPException(403, "Only an owner can answer this one (a command on a server)")
+        checked, by = True, confirmed["username"]  # who typed the password
     try:
-        return approvals.public(approvals.decide(approval_id, body.decision, by=who_did(request), edited=body.edited))
+        decided = approvals.decide(approval_id, body.decision, by=by, edited=body.edited, password_checked=checked)
+        return approvals.public(decided)
     except KeyError:
         raise HTTPException(404, "No such approval")
     except approvals.NotPending as err:
         raise HTTPException(409, f"Too late: {err}")
+    except approvals.PasswordNeeded as err:
+        raise HTTPException(400, str(err))
     except ValueError as err:
         raise HTTPException(400, str(err))
 
@@ -1783,7 +1799,10 @@ def bloc_run(run_id: str):
     waiting = None
     if state.get("status") == "running":
         waiting = next((a for a in approvals.list_all("pending") if a.get("run") == run_id), None)
-    return {**state, "waiting": waiting and {"id": waiting["id"], "question": waiting["description"], "line": waiting["step"]}}
+    asks = waiting and {"id": waiting["id"], "question": waiting["description"], "line": waiting["step"]}
+    if asks and waiting.get("stepUp"):
+        asks["stepUp"] = True  # approved only in Needs you, with the owner's password
+    return {**state, "waiting": asks}
 
 
 @app.post("/blocs/runs/{run_id}/stop")

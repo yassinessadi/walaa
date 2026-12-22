@@ -1,6 +1,7 @@
 import CenterFocusStrongOutlined from "@mui/icons-material/CenterFocusStrongOutlined";
 import StopRounded from "@mui/icons-material/StopRounded";
 import { Alert, Box, Button, Chip, CircularProgress, Stack, Typography } from "@mui/material";
+import { Link } from "react-router";
 import type { RunState } from "../api";
 
 interface Props {
@@ -55,9 +56,15 @@ export default function RunPanel({ run, onStop, onAnswer, onShowStep }: Props) {
           sx={{ mb: 1 }}
           action={
             <Stack direction="row" spacing={1}>
-              <Button size="small" variant="contained" onClick={() => onAnswer("approve")}>
-                Yes
-              </Button>
+              {run.waiting.stepUp ? (
+                <Button size="small" variant="contained" component={Link} to="/waiting">
+                  Answer in Needs you
+                </Button>
+              ) : (
+                <Button size="small" variant="contained" onClick={() => onAnswer("approve")}>
+                  Yes
+                </Button>
+              )}
               <Button size="small" onClick={() => onAnswer("skip")}>
                 No
               </Button>

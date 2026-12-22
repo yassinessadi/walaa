@@ -156,11 +156,49 @@ def test_only_the_owner_manages_servers_and_answers_ssh_questions(env, calls):
     question = approvals.create("bloc: fix", 1, 0, "Run this on the server web-1?\nreboot", owner_only=True)
     r = member.post(f"/approvals/{question['id']}", json={"decision": "approve"})
     assert r.status_code == 403 and "owner" in r.json()["detail"]
-    assert owner.post(f"/approvals/{question['id']}", json={"decision": "approve"}).json()["decidedBy"] == "sara"
+    r = owner.post(f"/approvals/{question['id']}", json={"decision": "approve", "password": PASSWORD})
+    assert r.json()["decidedBy"] == "sara"
+
+
+def test_approving_a_server_command_needs_the_owner_password_again(env):
+    accounts.setup_owner("sara", PASSWORD, "Sara")
+    owner = signed_in(here(), "sara", PASSWORD)
+    q = approvals.create("bloc: fix", 1, 0, "Run this on the server web-1?\nreboot", owner_only=True)
+    assert q["stepUp"] is True
+    say = lambda body: owner.post(f"/approvals/{q['id']}", json=body)  # noqa: E731
+    r = say({"decision": "approve"})
+    assert r.status_code == 400 and "password" in r.json()["detail"]
+    assert say({"decision": "approve", "password": "not it at all"}).status_code == 401
+    assert approvals.get(q["id"])["status"] == "pending"
+    assert "password check failed" in [e["event"] for e in accounts.activity(3)]
+    # Telegram and the command line can't approve it (no password there); saying no needs none.
+    with pytest.raises(approvals.PasswordNeeded):
+        approvals.decide(q["id"], "approve", by="telegram")
+    assert say({"decision": "skip"}).json()["status"] == "skipped"
+    # Wrong passwords count toward the sign-in limit.
+    q2 = approvals.create("bloc: fix", 1, 0, "Run this?", owner_only=True)
+    for _ in range(4):
+        owner.post(f"/approvals/{q2['id']}", json={"decision": "approve", "password": "nope nope nope"})
+    r = owner.post(f"/approvals/{q2['id']}", json={"decision": "approve", "password": PASSWORD})
+    assert r.status_code == 429
+
+
+def test_this_computer_without_sign_in_says_whose_password(env):
+    accounts.setup_owner("sara", PASSWORD, "Sara")
+    accounts.add_user("ali", PASSWORD + "x", "member")
+    accounts.set_local_open(True)
+    c = here()  # no sign-in: this computer may come in
+    q = approvals.create("bloc: fix", 1, 0, "Run this?", owner_only=True)
+    say = lambda body: c.post(f"/approvals/{q['id']}", json=body)  # noqa: E731
+    assert say({"decision": "approve", "password": PASSWORD}).status_code == 401  # whose?
+    assert say({"decision": "approve", "username": "ali", "password": PASSWORD + "x"}).status_code == 403
+    r = say({"decision": "approve", "username": "sara", "password": PASSWORD})
+    assert r.status_code == 200 and r.json()["decidedBy"] == "sara"
 
 
 def test_without_accounts_this_computer_is_the_owner(env, calls):
     c = TestClient(server.app, base_url="http://localhost:4317", client=("127.0.0.1", 50000))
     assert c.get("/ssh").json() == {"enabled": False, "available": True, "publicKey": None, "servers": []}
     question = approvals.create("bloc: fix", 1, 0, "Run this?", owner_only=True)
-    assert c.post(f"/approvals/{question['id']}", json={"decision": "skip"}).status_code == 200
+    assert "stepUp" not in question  # no accounts, no passwords: this computer answers
+    assert c.post(f"/approvals/{question['id']}", json={"decision": "approve"}).status_code == 200

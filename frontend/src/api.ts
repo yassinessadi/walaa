@@ -106,7 +106,7 @@ export interface RunState {
   visited?: number[];
   result?: string | null;
   error?: string;
-  waiting: { id: string; question: string; line: number } | null;
+  waiting: { id: string; question: string; line: number; stepUp?: boolean } | null;
 }
 
 export interface CheckResult {
@@ -225,6 +225,8 @@ export interface Approval {
   run?: string;
   /** Only an owner may answer (a command on a server). */
   ownerOnly?: boolean;
+  /** Approving it needs the owner's password typed again. */
+  stepUp?: boolean;
   /** A review: the value laid out for you to change before approving. */
   review?: Review;
 }
@@ -774,8 +776,12 @@ export const api = {
     call<NoteHit[]>("POST", `/agents/${encodeURIComponent(name)}/notes/search`, { question }),
   tryAgent: (name: string, task: string) =>
     call<{ started: boolean; id: string }>("POST", `/agents/${encodeURIComponent(name)}/run`, { task }),
-  answer: (approval: string, decision: "approve" | "skip" | "stop", edited?: unknown) =>
-    call<unknown>("POST", `/approvals/${encodeURIComponent(approval)}`, { decision, edited }),
+  answer: (
+    approval: string,
+    decision: "approve" | "skip" | "stop",
+    edited?: unknown,
+    check?: { password: string; username?: string },
+  ) => call<unknown>("POST", `/approvals/${encodeURIComponent(approval)}`, { decision, edited, ...check }),
   me: () => call<Me>("GET", "/auth/me"),
   setup: (body: { username: string; password: string; name: string; code?: string }) =>
     call<{ user: User }>("POST", "/auth/setup", body),

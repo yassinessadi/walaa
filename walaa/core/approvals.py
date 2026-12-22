@@ -21,6 +21,10 @@ class NotPending(Exception):
     pass
 
 
+class PasswordNeeded(Exception):
+    """Approving this one needs the owner's password typed again (a command on a server)."""
+
+
 def now() -> datetime:
     return datetime.now(UTC)
 
@@ -67,7 +71,11 @@ def create(
         "decidedBy": None,
     }
     if owner_only:
+        from walaa.core import accounts
+
         approval["ownerOnly"] = True  # e.g. an SSH command: members can't answer it
+        if accounts.has_accounts():
+            approval["stepUp"] = True  # and approving it needs the owner's password again
     if run:
         approval["run"] = run  # the bloc run asking (so the editor shows its own questions)
     if review is not None:
@@ -105,11 +113,17 @@ def _close(approval_id: str, status: str, by: str) -> dict:
     return approval
 
 
-def decide(approval_id: str, decision: str, by: str = "cli", edited=None) -> dict:
+def decide(approval_id: str, decision: str, by: str = "cli", edited=None, password_checked: bool = False) -> dict:
     """Approve, skip or stop. For a review, `edited` is what the person left (checked
-    against what was shown); approving without it keeps the value as it was."""
+    against what was shown); approving without it keeps the value as it was. A question with
+    "stepUp" is approved only after the server checked the owner's password again
+    (password_checked); skipping or stopping it never needs one."""
     if decision not in DECISIONS:
         raise ValueError(f"decision must be one of {', '.join(DECISIONS)}")
+    if decision == "approve" and not password_checked:
+        asked = get(approval_id)
+        if asked and asked.get("stepUp"):
+            raise PasswordNeeded("approve it in the Walaa app: it needs your password")
     if edited is not None:
         approval = get(approval_id)
         if approval is None:
