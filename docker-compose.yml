@@ -42,6 +42,14 @@ services:
       WALAA_LOCAL_URL: ${WALAA_LOCAL_URL:-http://host.docker.internal:11434/v1}
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    # /health answers everyone. (Images before 0.3.2 checked a page that needs sign-in, so once
+    # the owner account existed they looked unhealthy and Dokploy's proxy answered 404.)
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen(u.Request('http://127.0.0.1:4317/health', headers={'Host': 'localhost:4317'}), timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
     depends_on:
       - searxng
 

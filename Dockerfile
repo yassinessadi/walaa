@@ -49,7 +49,7 @@ VOLUME ["/data"]
 
 EXPOSE 4317
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-    CMD python -c "import urllib.request as u; u.urlopen(u.Request('http://127.0.0.1:4317/runs/active', headers={'Host': 'localhost:4317'}), timeout=4)"
+    CMD python -c "import urllib.request as u; u.urlopen(u.Request('http://127.0.0.1:4317/health', headers={'Host': 'localhost:4317'}), timeout=4)"
 
 # uvicorn serves the app directly. One process only (no --workers): runs, the scheduler and
 # Telegram live in it, and a second one on the same /data refuses to start (walaa/core/lock.py).
