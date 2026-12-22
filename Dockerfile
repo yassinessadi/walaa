@@ -14,7 +14,7 @@ RUN npx tsc --noEmit && npx vite build --outDir /app-build
 
 # 2. Walaa.
 # Debian 12: the system Playwright installs its browser libraries for (a floating tag moves under us).
-FROM python:3.11-slim-bookworm
+FROM python:3.15-slim-bookworm
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONIOENCODING=utf-8 \
