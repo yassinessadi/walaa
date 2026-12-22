@@ -21,7 +21,7 @@ Settings that matter when running in Docker (all optional):
 import os
 from pathlib import Path
 
-__version__ = "0.3.5"
+__version__ = "0.3.6"
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = Path(os.environ["WALAA_DATA"]).resolve() if os.environ.get("WALAA_DATA") else ROOT / "data"
