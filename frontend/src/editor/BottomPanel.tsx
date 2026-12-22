@@ -24,7 +24,7 @@ import {
 import { Suspense, lazy, useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link as RouterLink } from "react-router";
 import { api, type BlocRun, type CheckResult, type Made, type RunState, type Tool } from "../api";
-import type { ValueShape } from "./code/blocLang";
+import { makeUrl, type PartKind, type ValueShape } from "./code/blocLang";
 import { useConfirm } from "../components/Confirm";
 import { useNotify } from "../notify";
 import { StatusChip } from "../pages/History";
@@ -72,11 +72,17 @@ function Lines({ text, bad }: { text: string; bad: Set<number> }) {
 export function useBlocSources(bloc: string | null) {
   const [tools, setTools] = useState<Tool[]>([]);
   const [values, setValues] = useState<Record<string, ValueShape>>({});
+  const [parts, setParts] = useState<Record<PartKind, string[]>>({ skill: [], bloc: [], agent: [] });
   useEffect(() => {
     api
       .tools()
       .then((r) => setTools(r.tools))
       .catch(() => setTools([]));
+    const names = (x: { name: string }[] | { [k: string]: { name: string }[] }, key: string) =>
+      (Array.isArray(x) ? x : (x[key] ?? [])).map((i) => i.name);
+    Promise.all([api.skills().catch(() => []), api.blocs().catch(() => []), api.agents().catch(() => [])]).then(([s, b, a]) =>
+      setParts({ skill: names(s, "skills"), bloc: names(b, "blocs"), agent: names(a, "agents") }),
+    );
   }, []);
   useEffect(() => {
     setValues({});
@@ -86,7 +92,7 @@ export function useBlocSources(bloc: string | null) {
       .then((r) => setValues(r.values))
       .catch(() => setValues({}));
   }, [bloc]);
-  return { tools, values };
+  return { tools, values, parts };
 }
 
 /** The bloc as text: read it, or change it as code (with completion) and turn it back into steps. */
@@ -103,7 +109,7 @@ function TextTab({
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const [check, setCheck] = useState<CheckResult | null>(null);
-  const { tools, values } = useBlocSources(bloc);
+  const { tools, values, parts } = useBlocSources(bloc);
   useEffect(() => {
     if (draft === null) return;
     const t = setTimeout(() => {
@@ -131,7 +137,16 @@ function TextTab({
   return (
     <Stack spacing={1} sx={{ p: 1.5 }}>
       <Suspense fallback={<CircularProgress size={20} />}>
-        <BlocCode value={draft} onChange={setDraft} tools={tools} values={values} autoFocus />
+        <BlocCode
+          value={draft}
+          onChange={setDraft}
+          tools={tools}
+          values={values}
+          parts={parts}
+          // a new tab, so the text you are writing here stays
+          onMissing={(m) => window.open(makeUrl(m.kind, m.name, m.values), "_blank", "noopener")}
+          autoFocus
+        />
       </Suspense>
       <Stack direction="row" spacing={1} sx={{ alignItems: "center", flexWrap: "wrap" }}>
         <Button

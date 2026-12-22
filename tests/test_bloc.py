@@ -217,7 +217,7 @@ def test_use_bloc_as_a_tool():
     t = FakeTools(blocs={"helper": helper})
     _, _, r, _ = run('use bloc helper with x = 5 -> r\ntell me "{r}"', t)
     assert t.told == ["double 5"]
-    with pytest.raises(bloc.BlocError, match="no bloc called"):
+    with pytest.raises(bloc.BlocError, match="No bloc called “nothere” yet"):
         run("use bloc nothere")
 
 

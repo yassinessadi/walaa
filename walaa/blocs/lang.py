@@ -27,6 +27,7 @@ Safety stays the same as everywhere else in Walaa:
 - "read page" opens only public http(s) pages, in a fresh hidden browser with no sign-ins;
 - "remember" keeps small values per bloc in data/blocs/memory/<name>.json, on your computer."""
 
+import difflib
 import json
 import re
 import secrets
@@ -802,6 +803,69 @@ def check(text: str) -> dict:
     }
 
 
+def known_parts() -> dict:
+    """The skills, blocs and saved agents there are now, by kind."""
+    from walaa.ai import agents
+    from walaa.web import server
+
+    def names(folder: Path, pattern: str) -> list:
+        return (
+            sorted(p.parent.name if pattern == "*/skill.json" else p.stem for p in folder.glob(pattern))
+            if folder.is_dir()
+            else []
+        )
+
+    return {
+        "skill": names(server.SKILLS, "*/skill.json"),
+        "bloc": names(BLOCS, "*.bloc"),
+        "agent": names(agents.AGENTS, "*.agent"),
+    }
+
+
+def missing(text: str, have: dict | None = None) -> list:
+    """The skills, blocs and saved agents a bloc uses that don't exist yet: one entry per name,
+    with the line it is first used on, the values it is given and the closest names there are.
+    A bloc that uses them still checks fine; it fails when it gets there, so the editor says so first."""
+    try:
+        body = parse(text)["body"]
+    except BlocError:
+        return []
+    have = have if have is not None else known_parts()
+    out, seen = [], set()
+
+    def add(kind, name, line, given=()):
+        if (kind, name) in seen or name in have.get(kind, []):
+            return
+        seen.add((kind, name))
+        close = difflib.get_close_matches(name, have.get(kind, []), n=3, cutoff=0.6)
+        out.append({"line": line, "kind": kind, "name": name, "values": list(given), "close": close})
+
+    for st in iter_statements(body):
+        if st["kind"] == "run skill":
+            add("skill", st["skill"], st["line"], st["with"])
+        elif st["kind"] == "use bloc":
+            add("bloc", st["bloc"], st["line"], st["with"])
+        elif st["kind"] == "ask agent":
+            add("agent", st["agent"], st["line"])
+        elif st["kind"] == "agent":
+            for t in st.get("tools") or []:
+                m = re.fullmatch(r"(run skill|use bloc|ask agent) ([\w-]+)", t)
+                if m:
+                    add({"run skill": "skill", "use bloc": "bloc", "ask agent": "agent"}[m.group(1)], m.group(2), st["line"])
+    return out
+
+
+def missing_message(kind: str, name: str, close: list) -> str:
+    """What to say when a bloc reaches a skill, bloc or agent that isn't there."""
+    how = {
+        "skill": "Teach it once in “Teach a task” (you show it in Chrome, Walaa makes the skill)",
+        "bloc": "Make it in the Blocs editor",
+        "agent": "Make it in Agents",
+    }[kind]
+    maybe = f"Did you mean “{close[0]}”? Or: " if close else ""
+    return f"No {kind} called “{name}” yet. {maybe}{how}."
+
+
 # ====================================================================== values
 
 
@@ -1026,8 +1090,9 @@ class Tools:
 
         try:
             skill = server.load_skill(name)
-        except HTTPException as err:
-            raise BlocError(self.run.current_line, str(err.detail))
+        except HTTPException:
+            close = difflib.get_close_matches(name, known_parts()["skill"], n=1, cutoff=0.6)
+            raise BlocError(self.run.current_line, missing_message("skill", name, close)) from None
         unknown = [k for k in values if k not in skill["variables"]]
         if unknown:
             raise BlocError(
@@ -1590,7 +1655,8 @@ class Run:
             raise BlocError(s["line"], f"blocs can call each other at most {MAX_DEPTH} deep")
         text = self.tools.load_bloc(s["bloc"])
         if text is None:
-            raise BlocError(s["line"], f"there's no bloc called {s['bloc']}")
+            close = difflib.get_close_matches(s["bloc"], known_parts()["bloc"], n=1, cutoff=0.6)
+            raise BlocError(s["line"], missing_message("bloc", s["bloc"], close))
         inputs = {key: self.eval(v) for key, v in s["with"].items()}
         child = Run(
             text,

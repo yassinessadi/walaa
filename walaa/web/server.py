@@ -1829,7 +1829,10 @@ class BlocText(BaseModel):
 def check_bloc(body: BlocText):
     from walaa.blocs import lang as bloc
 
-    return bloc.check(body.text)
+    result = bloc.check(body.text)
+    if result["ok"]:
+        result["missing"] = bloc.missing(body.text)  # skills, blocs, agents it uses that aren't there yet
+    return result
 
 
 class BlocWish(BaseModel):

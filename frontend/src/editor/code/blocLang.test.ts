@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fieldsOf, inPlainText, namesBefore, namesIn, spotAt } from "./blocLang";
+import { fieldsOf, inPlainText, makeUrl, missingIn, namesBefore, namesIn, spotAt, teachTask } from "./blocLang";
 
 const BLOC = [
   'bloc "Price watch"', // 1
@@ -76,5 +76,22 @@ describe("spotAt", () => {
     expect(spotAt('tell me "hello wor', 0)).toBeNull();
     expect(inPlainText('tell me "a {b')).toBe(false);
     expect(inPlainText('tell me "a {b} c')).toBe(true);
+  });
+});
+
+describe("skills, blocs and agents by name", () => {
+  it("completes their names after run skill, use bloc and ask agent", () => {
+    expect(spotAt("run skill find-an", 0)).toMatchObject({ kind: "part", part: "skill", typed: "find-an", from: 10 });
+    expect(spotAt("  use bloc ", 0)).toMatchObject({ kind: "part", part: "bloc", typed: "" });
+    expect(spotAt("  can find, ask agent wr", 0)).toMatchObject({ kind: "part", part: "agent", typed: "wr" });
+    expect(spotAt('tell me "run skill x', 0)).toBeNull();
+  });
+
+  it("reads a missing skill from a run's error and links to Teach a task", () => {
+    expect(missingIn("line 6: No skill called “find-anime” yet. Teach it…")).toEqual({ kind: "skill", name: "find-anime" });
+    expect(missingIn("line 2: I don't know {x}")).toBeNull();
+    expect(teachTask("find-anime", ["search"])).toBe("find anime (it gets: search)");
+    expect(makeUrl("skill", "find-anime")).toBe("/app/teach?task=find%20anime");
+    expect(makeUrl("agent", "writer")).toBe("/app/agents");
   });
 });

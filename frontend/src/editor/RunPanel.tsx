@@ -3,6 +3,18 @@ import StopRounded from "@mui/icons-material/StopRounded";
 import { Alert, Box, Button, Chip, CircularProgress, Stack, Typography } from "@mui/material";
 import { Link } from "react-router";
 import type { RunState } from "../api";
+import { makeUrl, missingIn } from "./code/blocLang";
+
+/** A run stopped at a skill (or bloc, or agent) that isn't there: a button to make it, in a new tab. */
+function MissingAction({ error }: { error: string }) {
+  const m = missingIn(error);
+  if (!m) return null;
+  return (
+    <Button size="small" color="inherit" href={makeUrl(m.kind, m.name)} target="_blank" rel="noopener">
+      {m.kind === "skill" ? `Teach ${m.name}` : `Make ${m.name}`}
+    </Button>
+  );
+}
 
 interface Props {
   run: RunState | null;
@@ -83,7 +95,7 @@ export default function RunPanel({ run, onStop, onAnswer, onShowStep }: Props) {
         ))}
       </Box>
       {run.error && (
-        <Alert severity="error" sx={{ mt: 1 }}>
+        <Alert severity="error" sx={{ mt: 1 }} action={<MissingAction error={run.error} />}>
           <span dir="auto">{run.error}</span>
         </Alert>
       )}

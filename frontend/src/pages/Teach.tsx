@@ -17,7 +17,7 @@ import {
   Typography,
 } from "@mui/material";
 import { useCallback, useEffect, useState } from "react";
-import { useLocation, useNavigate } from "react-router";
+import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { api, type Health, type Recording, type TeachPlan } from "../api";
 import { messageOf, useNotify } from "../notify";
 import { when } from "../words";
@@ -344,7 +344,9 @@ export default function Teach() {
   const state = (useLocation().state ?? {}) as { task?: string; hosts?: string[]; recordings?: string[] };
   const [health, setHealth] = useState<Health | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
-  const [text, setText] = useState(state.task ?? "");
+  const [params] = useSearchParams();
+  // ?task=… comes from a bloc that needs a skill nobody has taught yet
+  const [text, setText] = useState(state.task ?? params.get("task")?.slice(0, 500) ?? "");
   const [busy, setBusy] = useState(false);
   const [plan, setPlan] = useState<TeachPlan | null>(state.task && state.hosts ? { task: state.task, sites: state.hosts } : null);
   const [showing, setShowing] = useState(false);

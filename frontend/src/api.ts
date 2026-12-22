@@ -113,6 +113,16 @@ export interface RunState {
 export interface CheckResult {
   ok: boolean;
   errors: { line: number; message: string }[];
+  /** Skills, blocs and saved agents the bloc uses that don't exist yet (it still checks fine). */
+  missing?: Missing[];
+}
+
+export interface Missing {
+  line: number;
+  kind: "skill" | "bloc" | "agent";
+  name: string;
+  values: string[];
+  close: string[];
 }
 
 export interface CodeResult {

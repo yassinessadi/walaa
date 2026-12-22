@@ -235,7 +235,12 @@ export type Spot =
   | { kind: "field"; from: number; typed: string; path: string }
   | { kind: "tool"; from: number; typed: string }
   | { kind: "tool value"; from: number; typed: string; tool: string }
+  | { kind: "part"; from: number; typed: string; part: PartKind }
   | null;
+
+/** What `run skill`, `use bloc` and `ask agent` name. */
+export type PartKind = "skill" | "bloc" | "agent";
+const PART_OF: Record<string, PartKind> = { "run skill": "skill", "use bloc": "bloc", "ask agent": "agent" };
 
 /** Inside "…" but outside {…}? Then only {…} completes. */
 export function inPlainText(before: string): boolean {
@@ -252,6 +257,9 @@ export function inPlainText(before: string): boolean {
 /** Work out what to complete from the text of the line before the cursor (`lineStart` = its offset). */
 export function spotAt(before: string, lineStart: number): Spot {
   let m: RegExpMatchArray | null;
+  // run skill …, use bloc …, ask agent … (also in an agent's "can" line)
+  if ((m = before.match(/(?:^|[\s,])(run skill|use bloc|ask agent)\s+([\w-]*)$/)) && !inPlainText(before))
+    return { kind: "part", from: lineStart + before.length - m[2].length, typed: m[2], part: PART_OF[m[1]] };
   if ((m = before.match(/^\s*use tool\s+([\w.]*)$/)))
     return { kind: "tool", from: lineStart + before.length - m[1].length, typed: m[1] };
   if ((m = before.match(/^\s*use tool\s+([a-z]\w*\.[a-z]\w*)\s+with\s+(?:.*,\s*)?([A-Za-z_]\w*)?$/)) && !inPlainText(before)) {
@@ -269,4 +277,22 @@ export function spotAt(before: string, lineStart: number): Spot {
     return { kind: "name", from: lineStart + before.length - typed.length, typed };
   }
   return null;
+}
+
+/** The missing skill or bloc named in a run's error, if that is why it failed. */
+export function missingIn(error: string): { kind: PartKind; name: string } | null {
+  const m = error.match(/No (skill|bloc|agent) called [“"]([\w-]+)[”"]/);
+  return m ? { kind: m[1] as PartKind, name: m[2] } : null;
+}
+
+/** What to tell "Teach a task" for a skill a bloc needs: its name in words, and the values it gets. */
+export function teachTask(name: string, values: string[] = []): string {
+  const words = name.replace(/[-_]+/g, " ").trim();
+  return values.length ? `${words} (it gets: ${values.join(", ")})` : words;
+}
+
+/** Where to make something a bloc needs: Teach a task for a skill (with the task filled in). */
+export function makeUrl(kind: PartKind, name: string, values: string[] = []): string {
+  if (kind === "skill") return `/app/teach?task=${encodeURIComponent(teachTask(name, values))}`;
+  return kind === "agent" ? "/app/agents" : "/app/editor";
 }

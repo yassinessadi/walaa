@@ -322,3 +322,35 @@ def test_a_run_keeps_its_value_shapes_for_the_editor(env):
     assert got["run"] == record["id"]
     assert got["values"]["who"]["kind"] == "text" and got["values"]["who"]["preview"] == "Sara"
     assert got["values"]["nums"]["kind"] == "list" and got["values"]["nums"]["count"] == 3
+
+
+# ------------------------------------------------------------------ what a bloc needs but isn't there
+
+
+def test_missing_lists_skills_blocs_and_agents_that_dont_exist_yet():
+    text = (
+        'bloc "x"\nrun skill find-anime with search = "naruto" -> st\nrun skill find-anime\n'
+        'use bloc helpr\nask agent writer "hi" -> a\nagent "r" -> b:\n  goal "g"\n  can find, run skill other-one\n'
+    )
+    have = {"skill": ["find-animes"], "bloc": ["helper"], "agent": ["writer"]}
+    got = bloc.missing(text, have)
+    assert [(m["kind"], m["name"], m["line"]) for m in got] == [
+        ("skill", "find-anime", 2),  # once, on the line it is first used
+        ("bloc", "helpr", 4),
+        ("skill", "other-one", 6),
+    ]
+    assert got[0]["values"] == ["search"] and got[0]["close"] == ["find-animes"] and got[1]["close"] == ["helper"]
+    assert bloc.missing("tell me {nope}", have) == []  # a bloc with a mistake: the mistake comes first
+
+
+def test_the_check_and_the_run_say_how_to_make_a_missing_skill(env):
+    c = env["client"]
+    r = c.post("/blocs/check", json={"text": 'bloc "x"\nrun skill new-ordr with customer = "Sara"'}).json()
+    assert r["ok"] and r["missing"] == [
+        {"line": 2, "kind": "skill", "name": "new-ordr", "values": ["customer"], "close": ["new-order"]}
+    ]
+    assert c.post("/blocs/check", json={"text": 'bloc "x"\nrun skill new-order'}).json()["missing"] == []
+    assert c.put("/blocs/needs", json={"text": 'bloc "Needs"\nrun skill find-anime'}).status_code == 200
+    record = bloc.execute("needs")
+    assert record["status"] == "failed"
+    assert "No skill called “find-anime” yet" in record["error"] and "Teach a task" in record["error"]

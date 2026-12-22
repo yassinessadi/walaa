@@ -26,8 +26,8 @@ import {
 import { tags as t } from "@lezer/highlight";
 import { useTheme } from "@mui/material";
 import { useEffect, useRef } from "react";
-import { api, type Tool } from "../../api";
-import { FUNCTIONS, STATEMENTS, fieldsOf, namesBefore, spotAt, type ValueShape } from "./blocLang";
+import { api, type Missing, type Tool } from "../../api";
+import { FUNCTIONS, STATEMENTS, fieldsOf, namesBefore, spotAt, type PartKind, type ValueShape } from "./blocLang";
 
 const STATEMENT_WORDS = new Set(
   STATEMENTS.flatMap((s) => s.label.split(" ")).concat([
@@ -122,6 +122,10 @@ function highlight(dark: boolean) {
 interface Sources {
   tools: Tool[];
   values: Record<string, ValueShape>;
+  /** The skills, blocs and saved agents there are, for run skill / use bloc / ask agent. */
+  parts: Record<PartKind, string[]>;
+  /** Open "Teach a task" (or the place to make a bloc or agent) for something missing. */
+  onMissing?: (m: Missing) => void;
 }
 
 function preview(shape: ValueShape | undefined): string | undefined {
@@ -143,6 +147,14 @@ function complete(sources: Sources) {
         from: spot.from,
         options: STATEMENTS.map((s) => snippetCompletion(s.template, { label: s.label, detail: s.about, type: "keyword" })),
         validFor: /^[a-z ]*$/,
+      };
+    }
+    if (spot.kind === "part") {
+      const names = sources.parts[spot.part];
+      return {
+        from: spot.from,
+        options: names.map((n) => ({ label: n, type: "class", detail: spot.part })),
+        validFor: /^[\w-]*$/,
       };
     }
     if (spot.kind === "tool") {
@@ -202,44 +214,76 @@ function complete(sources: Sources) {
   };
 }
 
-/** The server's check, shown on the line it is about. */
-const check = linter(
-  async (view) => {
-    const text = view.state.doc.toString();
-    if (!text.trim()) return [];
-    try {
-      const r = await api.checkBloc(text);
-      return r.errors.map((e): Diagnostic => {
-        const n = Math.min(Math.max(e.line, 1), view.state.doc.lines);
-        const l = view.state.doc.line(n);
-        return { from: l.from, to: Math.max(l.to, l.from), severity: "error", message: e.message };
-      });
-    } catch {
-      return [];
-    }
-  },
-  { delay: 500 },
-);
+const MISSING_HOW: Record<Missing["kind"], string> = {
+  skill: "Teach it",
+  bloc: "Make it",
+  agent: "Make it",
+};
+
+/** The server's check, shown on the line it is about; what the bloc uses but isn't there yet is a warning. */
+function check(sources: { current: Sources }) {
+  return linter(
+    async (view) => {
+      const text = view.state.doc.toString();
+      if (!text.trim()) return [];
+      try {
+        const r = await api.checkBloc(text);
+        const lineAt = (n: number) => view.state.doc.line(Math.min(Math.max(n, 1), view.state.doc.lines));
+        const out = r.errors.map((e): Diagnostic => {
+          const l = lineAt(e.line);
+          return { from: l.from, to: l.to, severity: "error", message: e.message };
+        });
+        for (const m of r.missing ?? []) {
+          const l = lineAt(m.line);
+          const at = l.text.search(new RegExp(`\\b${m.name.replace(/[-]/g, "\\-")}\\b`));
+          const from = at >= 0 ? l.from + at : l.from;
+          const to = at >= 0 ? from + m.name.length : l.to;
+          out.push({
+            from,
+            to,
+            severity: "warning",
+            message:
+              `No ${m.kind} called “${m.name}” yet: the bloc stops here when it runs.` +
+              (m.kind === "skill" ? " Teach it once in Chrome and Walaa makes the skill." : ""),
+            actions: [
+              ...m.close.slice(0, 2).map((c) => ({
+                name: `Use ${c}`,
+                apply: (v: EditorView, f: number, t: number) => v.dispatch({ changes: { from: f, to: t, insert: c } }),
+              })),
+              ...(sources.current.onMissing ? [{ name: MISSING_HOW[m.kind], apply: () => sources.current.onMissing?.(m) }] : []),
+            ],
+          });
+        }
+        return out;
+      } catch {
+        return [];
+      }
+    },
+    { delay: 500 },
+  );
+}
 
 interface Props {
   value: string;
   onChange: (text: string) => void;
   tools: Tool[];
   values: Record<string, ValueShape>;
+  parts: Record<PartKind, string[]>;
+  onMissing?: (m: Missing) => void;
   autoFocus?: boolean;
   minHeight?: number;
 }
 
 /** A code editor for one bloc. The text is yours until you press “Use this text”. */
-export default function BlocCode({ value, onChange, tools, values, autoFocus, minHeight = 220 }: Props) {
+export default function BlocCode({ value, onChange, tools, values, parts, onMissing, autoFocus, minHeight = 220 }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
-  const sources = useRef<Sources>({ tools, values });
+  const sources = useRef<Sources>({ tools, values, parts, onMissing });
   const changed = useRef(onChange);
   const theme = useRef(new Compartment());
   const muiTheme = useTheme();
   const dark = muiTheme.palette.mode === "dark";
-  sources.current = { tools, values };
+  sources.current = { tools, values, parts, onMissing };
   changed.current = onChange;
 
   useEffect(() => {
@@ -261,7 +305,7 @@ export default function BlocCode({ value, onChange, tools, values, autoFocus, mi
           blocLanguage,
           autocompletion({ override: [(ctx) => complete(sources.current)(ctx)], activateOnTyping: true, icons: true }),
           lintGutter(),
-          check,
+          check(sources),
           placeholder('bloc "My bloc"   (Ctrl+Space shows what you can write)'),
           keymap.of([...closeBracketsKeymap, ...completionKeymap, ...historyKeymap, indentWithTab, ...defaultKeymap]),
           EditorView.updateListener.of((u) => {
