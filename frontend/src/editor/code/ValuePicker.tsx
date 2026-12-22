@@ -2,7 +2,20 @@
 // run. Picking one puts it where the cursor was: {name.part} inside "text", a bare name elsewhere.
 import DataObjectRounded from "@mui/icons-material/DataObjectRounded";
 import ChevronRightRounded from "@mui/icons-material/ChevronRightRounded";
-import { Box, Button, Divider, ListItemText, ListSubheader, Menu, MenuItem, Tooltip, Typography } from "@mui/material";
+import {
+  Box,
+  Button,
+  Chip,
+  Divider,
+  ListItemText,
+  ListSubheader,
+  Menu,
+  MenuItem,
+  Stack,
+  Tooltip,
+  Typography,
+} from "@mui/material";
+import type { DragEvent } from "react";
 import { useState, type RefObject } from "react";
 import { fieldsOf, inPlainText, namesBefore, type ValueShape } from "./blocLang";
 
@@ -115,5 +128,77 @@ export default function ValuePicker({ code, line, values, target }: Props) {
         })}
       </Menu>
     </>
+  );
+}
+
+/** What a dragged value carries (the path, like offers.cheapest.price). */
+export const VALUE_TYPE = "application/x-walaa-value";
+
+export function startDrag(e: DragEvent, path: string) {
+  e.dataTransfer.setData(VALUE_TYPE, path);
+  e.dataTransfer.setData("text/plain", path);
+  e.dataTransfer.effectAllowed = "copy";
+}
+
+/** A value dropped on a field: put it where the bloc wants it ({…} in text, a bare name elsewhere). */
+export function dropValue(e: DragEvent): boolean {
+  const path = e.dataTransfer.getData(VALUE_TYPE);
+  const el = e.target as HTMLElement;
+  if (!path || !(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) || !el.dataset.value) return false;
+  e.preventDefault();
+  if (document.activeElement !== el) {
+    // Not typing in it yet: drop at the end, or inside the closing quote of a line like tell me "hi".
+    const end = el.value.length;
+    const at = el.value.endsWith('"') && (el.value.match(/"/g) || []).length % 2 === 0 ? end - 1 : end;
+    el.focus();
+    el.setSelectionRange(at, at);
+  }
+  insertValue(el, path);
+  return true;
+}
+
+/** The values set before this step, as chips to drag onto a field (click one for its parts). */
+export function DragValues({ code, line, values }: { code: string; line: number; values: Record<string, ValueShape> }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const names = namesBefore(code, line || Number.MAX_SAFE_INTEGER).filter((n) => n.line > 0);
+  if (!names.length) return null;
+  const parts = open ? fieldsOf(open, code, line || Number.MAX_SAFE_INTEGER, values) : [];
+  return (
+    <Box className="drag-values">
+      <Typography variant="caption" color="text.secondary">
+        Drag a value onto a field:
+      </Typography>
+      <Stack direction="row" spacing={0.5} sx={{ flexWrap: "wrap", rowGap: 0.5, mt: 0.5 }}>
+        {names.map((n) => (
+          <Chip
+            key={n.name}
+            size="small"
+            label={n.name}
+            className="mono"
+            variant={open === n.name ? "filled" : "outlined"}
+            color="primary"
+            draggable
+            onDragStart={(e) => startDrag(e, n.name)}
+            onClick={() => setOpen(open === n.name ? null : n.name)}
+            title={`${n.kind}, line ${n.line}${values[n.name] ? ` · last run: ${values[n.name].preview}` : ""}`}
+          />
+        ))}
+      </Stack>
+      {open && parts.length > 0 && (
+        <Stack direction="row" spacing={0.5} sx={{ flexWrap: "wrap", rowGap: 0.5, mt: 0.5 }}>
+          {parts.map((f) => (
+            <Chip
+              key={f}
+              size="small"
+              label={`${open}.${f}`}
+              className="mono"
+              variant="outlined"
+              draggable
+              onDragStart={(e) => startDrag(e, `${open}.${f}`)}
+            />
+          ))}
+        </Stack>
+      )}
+    </Box>
   );
 }

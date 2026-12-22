@@ -38,6 +38,9 @@ ENV_NAMES = {
     "tmdb_key": "TMDB_API_KEY",
     "youtube_key": "YOUTUBE_API_KEY",
     "discord_webhook": "DISCORD_WEBHOOK_URL",
+    "google_client_id": "GOOGLE_CLIENT_ID",
+    "google_client_secret": "GOOGLE_CLIENT_SECRET",
+    "google_refresh_token": "GOOGLE_REFRESH_TOKEN",
 }
 
 
@@ -50,7 +53,10 @@ def env_name(name: str) -> str | None:
     if name in ENV_NAMES:
         return ENV_NAMES[name]
     m = re.fullmatch(r"connector:([a-z][a-z0-9_]{1,29})", name or "")
-    return f"CONNECTOR_{m.group(1).upper()}_KEY" if m else None
+    if m:
+        return f"CONNECTOR_{m.group(1).upper()}_KEY"
+    m = re.fullmatch(r"webhook(_secret)?:([a-z][a-z0-9_]{0,29})", name or "")  # your web addresses
+    return f"WEBHOOK_{m.group(2).upper()}_{'SECRET' if m.group(1) else 'URL'}" if m else None
 
 
 def from_env(name: str) -> str | None:
@@ -233,7 +239,12 @@ def move_all(to: str) -> int:
 
 
 def connector_names(saved: dict) -> list[str]:
-    return [f"connector:{m.group(1).lower()}" for k in saved if (m := re.fullmatch(r"CONNECTOR_([A-Z][A-Z0-9_]{1,29})_KEY", k))]
+    """The vault names of connector keys and web addresses kept in a .env file."""
+    out = [f"connector:{m.group(1).lower()}" for k in saved if (m := re.fullmatch(r"CONNECTOR_([A-Z][A-Z0-9_]{1,29})_KEY", k))]
+    for k in saved:
+        if m := re.fullmatch(r"WEBHOOK_([A-Z][A-Z0-9_]{0,29})_(URL|SECRET)", k):
+            out.append(f"webhook{'_secret' if m.group(2) == 'SECRET' else ''}:{m.group(1).lower()}")
+    return out
 
 
 def delete_from_vault(name: str):

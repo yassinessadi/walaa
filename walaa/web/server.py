@@ -1786,6 +1786,44 @@ def delete_bloc_run(file: str):
     return {"deleted": file}
 
 
+@app.get("/blocs/runs/now")
+def runs_now():
+    """What is running now, and what ended in the last 15 minutes, with where their outputs went:
+    the bar at the top of every page follows this, so you never have to look for a result."""
+    from walaa.blocs import lang as bloc
+    from walaa.core import approvals
+
+    pending = {a.get("run"): a for a in approvals.list_all("pending") if a.get("run")}
+    running = []
+    for r in bloc.active():
+        ask = pending.get(r["id"])
+        running.append(
+            {
+                "id": r["id"],
+                "bloc": r["bloc"],
+                "source": r.get("source"),
+                "startedAt": r.get("startedAt"),
+                "line": r.get("line"),
+                "last": (r.get("lines") or [""])[-1][:200],
+                "outputs": r.get("outputs") or [],
+                "waiting": ask and {"id": ask["id"], "question": ask["description"]},
+            }
+        )
+    ended = []
+    cutoff = time.time() - 15 * 60
+    for r in bloc.runs(30):
+        try:
+            at = datetime.fromisoformat(r.get("endedAt") or "").timestamp()
+        except ValueError:
+            continue
+        if at >= cutoff and r.get("status") != "running":
+            keep = ("id", "bloc", "source", "status", "startedAt", "endedAt", "error")
+            ended.append(
+                {k: r.get(k) for k in keep} | {"result": (r.get("result") or "")[:300], "outputs": r.get("outputs") or []}
+            )
+    return {"running": running, "ended": ended}
+
+
 @app.get("/blocs/runs/{run_id}")
 def bloc_run(run_id: str):
     """One run: running or ended, the line it is on, the lines it went through, and the
@@ -1812,6 +1850,287 @@ def stop_bloc(run_id: str):
     if not bloc.stop_run(run_id):
         raise HTTPException(404, "That run isn't running")
     return {"stopping": run_id}
+
+
+def run_record(run_id: str) -> tuple[Path, dict]:
+    """An ended run's log file and what it says."""
+    from walaa.blocs import lang as bloc
+
+    for r in bloc.runs(300):
+        if r.get("id") == run_id:
+            path = bloc.BLOC_RUNS / f"{r['file']}.json"
+            return path, read_json(path)
+    raise HTTPException(404, "No such run (or it is still running: export when it has ended)")
+
+
+def run_value(record: dict, name: str):
+    data = record.get("data") or {}
+    if name not in data:
+        known = ", ".join(data) or "none"
+        raise HTTPException(404, f"The run kept no value called {name} (it kept: {known})")
+    return data[name]
+
+
+@app.get("/blocs/runs/{run_id}/export/{name}.{kind}")
+def download_run_value(run_id: str, name: str, kind: str):
+    """One value of a run as a file: .csv (opens in Excel) or .json."""
+    from fastapi.responses import Response
+
+    from walaa.blocs import outputs
+
+    _, record = run_record(run_id)
+    v = run_value(record, name)
+    stem = safe_id(f"{record.get('bloc') or 'run'}-{name}") or "export"
+    if kind == "csv":
+        body, media = outputs.to_csv(outputs.rows_of(v)), "text/csv; charset=utf-8"
+    elif kind == "json":
+        body, media = json.dumps(v, ensure_ascii=False, indent=2), "application/json; charset=utf-8"
+    else:
+        raise HTTPException(400, "Export as .csv or .json")
+    return Response(
+        body.encode("utf-8"), media_type=media, headers={"Content-Disposition": f'attachment; filename="{stem}.{kind}"'}
+    )
+
+
+class RunExport(BaseModel):
+    name: str = Field(min_length=1, max_length=80)  # the value to export
+    to: str = Field(pattern="^(sheet|note|list|telegram|webhook|gsheet)$")
+    target: str = Field("", max_length=300)  # the sheet, note, list, web address name or Google Sheet
+    mode: str = Field("add", pattern="^(add|replace)$")
+
+
+@app.post("/blocs/runs/{run_id}/export")
+def export_run_value(run_id: str, body: RunExport):
+    """Send one value of an ended run somewhere you chose (you pressed the button and said yes in the
+    app: that is the approval). Where it went is added to the run, so it shows with the others."""
+    from walaa.blocs import outputs
+    from walaa.tools import registry as toolkit
+
+    path, record = run_record(run_id)
+    v = run_value(record, body.name)
+    title = record.get("bloc") or "run"
+    target = body.target.strip()
+    try:
+        if body.to == "sheet":
+            from walaa.tools import sheets
+
+            rows = outputs.rows_of(v)
+            if body.mode == "add":
+                old = sheets.sheet_rows(sheets.sheet_path(target or title))
+                rows = old + rows
+            result = sheets.save_table(target or title, rows)
+            out = outputs.where("sheet", "save", {"sheet": target or title}, result)
+        elif body.to == "note":
+            values = {"note": target or title, "text": outputs.to_text(v), "mode": body.mode}
+            result = toolkit.call("notes", "write", values)
+            out = outputs.where("notes", "write", values, result)
+        elif body.to == "list":
+            values = {"list": target or title, "items": outputs.titles_of(v)}
+            result = toolkit.call("lists", "add", values)
+            out = outputs.where("lists", "add", values, result)
+        elif body.to == "telegram":
+            from walaa.channels import telegram
+
+            bot = telegram.BOT["bot"]
+            if not bot or bot.chat_id() is None:
+                raise HTTPException(400, "Connect Telegram in Setup first (and send /start to your bot)")
+            bot.send(f"📤 {title} · {body.name}\n{outputs.to_text(v)[:3800]}")
+            out = outputs.output("telegram", "Your Telegram chat", "", body.name)
+        elif body.to == "webhook":
+            values = {"hook": target, "data": v, "about": body.name, "bloc": title, "run": run_id}
+            result = toolkit.call("webhook", "send", values, approve=lambda question, **kw: True)
+            out = outputs.where("webhook", "send", values, result)
+        else:
+            values = {"spreadsheet": target, "rows": outputs.rows_of(v)}
+            result = toolkit.call("gsheets", "append", values, approve=lambda question, **kw: True)
+            out = outputs.where("gsheets", "append", values, result)
+    except toolkit.ToolError as err:
+        raise HTTPException(400, str(err)) from None
+    from walaa.core.store import write_json
+
+    out = {
+        **(out or outputs.output(body.to, body.to)),
+        "exported": body.name,
+        "at": datetime.now(UTC).isoformat(timespec="seconds"),
+    }
+    record["outputs"] = [*(record.get("outputs") or []), out][-200:]
+    write_json(path, record)
+    return out
+
+
+# ------------------------------------------------------------------ web addresses (webhooks)
+
+
+class WebhookIn(BaseModel):
+    url: str = Field(min_length=8, max_length=2000)
+    secret: str | None = Field(None, max_length=500)  # None keeps it, "" removes it
+
+
+@app.get("/webhooks")
+def list_webhooks():
+    """Your web addresses, by name: where each goes (the host only) and whether it has a secret."""
+    from walaa.tools import webhooks
+
+    return {"webhooks": webhooks.status()}
+
+
+@app.put("/webhooks/{name}")
+def save_webhook(name: str, body: WebhookIn):
+    from walaa.tools import webhooks
+    from walaa.tools.registry import ToolError
+
+    try:
+        webhooks.save(name, body.url, body.secret)
+    except ToolError as err:
+        raise HTTPException(400, str(err)) from None
+    return {"webhooks": webhooks.status()}
+
+
+@app.delete("/webhooks/{name}")
+def delete_webhook(name: str):
+    from walaa.tools import webhooks
+    from walaa.tools.registry import ToolError
+
+    try:
+        webhooks.forget(name)
+    except ToolError as err:
+        raise HTTPException(400, str(err)) from None
+    return {"webhooks": webhooks.status()}
+
+
+@app.post("/webhooks/{name}/test")
+def test_webhook(name: str):
+    """Send a small test message (you pressed Test: that is the yes)."""
+    from walaa.tools import webhooks
+    from walaa.tools.registry import ToolError
+
+    try:
+        return webhooks.send({"hook": name, "data": {"test": True}, "about": "a test from Walaa"})
+    except ToolError as err:
+        raise HTTPException(400, str(err)) from None
+
+
+# ------------------------------------------------------------------ Google Sheets (OAuth)
+
+
+def google_redirect(request: Request) -> str:
+    """The address Google sends you back to: WALAA_PUBLIC_URL when set (behind a proxy), else this one."""
+    import os
+
+    from walaa.core import settings
+    from walaa.tools import gsheets
+
+    settings.load_env()
+    base = (os.environ.get("WALAA_PUBLIC_URL") or "").strip().rstrip("/")
+    if not base:
+        scheme = "https" if secure(request) else request.url.scheme
+        base = f"{scheme}://{request.headers.get('host') or request.url.netloc}"
+    return base + gsheets.CALLBACK
+
+
+class GoogleClient(BaseModel):
+    clientId: str = Field(min_length=20, max_length=300)
+    clientSecret: str = Field(min_length=10, max_length=300)
+
+
+@app.get("/google")
+def google_status(request: Request):
+    from walaa.tools import gsheets
+
+    return gsheets.status(google_redirect(request))
+
+
+@app.put("/google/client")
+def google_save_client(body: GoogleClient, request: Request):
+    from walaa.tools import gsheets
+
+    try:
+        gsheets.save_client(body.clientId, body.clientSecret)
+    except gsheets.ToolError as err:
+        raise HTTPException(400, str(err)) from None
+    return gsheets.status(google_redirect(request))
+
+
+@app.delete("/google/client")
+def google_forget(request: Request):
+    """Disconnect (revoked at Google) and forget the OAuth client too."""
+    from walaa.core import vault
+    from walaa.tools import gsheets
+
+    gsheets.disconnect()
+    vault.delete(gsheets.CLIENT_ID)
+    vault.delete(gsheets.CLIENT_SECRET)
+    return gsheets.status(google_redirect(request))
+
+
+@app.post("/google/disconnect")
+def google_disconnect(request: Request):
+    from walaa.tools import gsheets
+
+    gsheets.disconnect()
+    return gsheets.status(google_redirect(request))
+
+
+@app.get("/oauth/google/start")
+def google_start(request: Request):
+    from fastapi.responses import RedirectResponse
+
+    from walaa.tools import gsheets
+
+    try:
+        return RedirectResponse(gsheets.start(google_redirect(request)), status_code=303)
+    except gsheets.ToolError as err:
+        raise HTTPException(400, str(err)) from None
+
+
+@app.get("/oauth/google/callback")
+def google_callback(state: str = "", code: str = "", error: str = ""):
+    """Google sent you back here after you said yes (or no) on its page."""
+    from urllib.parse import quote
+
+    from fastapi.responses import RedirectResponse
+
+    from walaa.tools import gsheets
+
+    back = "/app/tools?open=gsheets&google="
+    if error or not code:
+        return RedirectResponse(back + quote(f"Google said: {error or 'no code'}"), status_code=303)
+    try:
+        gsheets.finish(state, code)
+    except gsheets.ToolError as err:
+        return RedirectResponse(back + quote(str(err)), status_code=303)
+    return RedirectResponse(back + "connected", status_code=303)
+
+
+# ------------------------------------------------------------------ sheets
+
+
+@app.get("/sheets")
+def list_sheets():
+    from walaa.tools import sheets
+
+    out = []
+    for name in sheets.sheet_list({}):
+        p = sheets.sheet_path(name)
+        out.append({"name": name, "rows": len(sheets.sheet_rows(p)), "changed": int(p.stat().st_mtime)})
+    return out
+
+
+@app.get("/sheets/{name}/download")
+def download_sheet(name: str):
+    from fastapi.responses import Response
+
+    from walaa.tools import sheets
+
+    try:
+        p = sheets.sheet_path(name)
+    except Exception:
+        raise HTTPException(400, "That isn't a sheet's name") from None
+    if not p.is_file():
+        raise HTTPException(404, f"No sheet called {name}")
+    return Response(
+        p.read_bytes(), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="{p.name}"'}
+    )
 
 
 @app.get("/blocs/made")

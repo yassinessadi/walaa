@@ -44,6 +44,7 @@ import {
   useTheme,
 } from "@mui/material";
 import { Suspense, useEffect, useState, type ReactNode } from "react";
+import RunTray from "./components/RunTray";
 import { api, type Health } from "./api";
 import { NavLink, Outlet, useLocation, useOutletContext } from "react-router";
 import { usePending } from "./usePending";
@@ -355,6 +356,7 @@ export default function Shell() {
             </Typography>
           )}
           <Box sx={{ flex: 1 }} />
+          <RunTray />
           <AiChip />
           <Tooltip title="Questions waiting for you">
             <IconButton color="inherit" component={NavLink} to="/waiting" aria-label="Needs you">

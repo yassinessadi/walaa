@@ -117,7 +117,69 @@ export interface RunState {
   result?: string | null;
   error?: string;
   waiting: { id: string; question: string; line: number; stepUp?: boolean } | null;
+  bloc?: string;
+  /** Where what it made went: a sheet, a note, a list, a file, Telegram… (live while it runs). */
+  outputs?: RunOutput[];
+  /** When it has ended: the values it ended with, to look at and export. */
+  data?: Record<string, unknown>;
+  values?: Record<string, ValueShape>;
 }
+
+/** Google Sheets: your OAuth client is set, and you connected (only spreadsheets access). */
+export interface GoogleStatus {
+  configured: boolean;
+  connected: boolean;
+  clientHint: string;
+  fromEnv: boolean;
+  /** Paste this as an "Authorized redirect URI" in Google Cloud. */
+  redirect: string;
+}
+
+/** One of your web addresses (webhooks): only its host is ever shown, the path may hold a token. */
+export interface WebAddress {
+  name: string;
+  host: string;
+  secret: boolean;
+  env: string | null;
+  fromEnv: boolean;
+}
+
+export interface RunOutput {
+  kind: string;
+  label: string;
+  /** /app/… (a page here), /sheets/… or /made/… (a file), or a full address; empty: nothing to open. */
+  link: string;
+  detail?: string;
+  exported?: string;
+  at?: string;
+  line?: number;
+}
+
+export interface RunNow {
+  running: {
+    id: string;
+    bloc: string;
+    source?: string;
+    startedAt?: string;
+    line?: number;
+    last: string;
+    outputs: RunOutput[];
+    waiting: { id: string; question: string } | null;
+  }[];
+  ended: {
+    id: string;
+    bloc: string;
+    source?: string;
+    status: string;
+    startedAt?: string;
+    endedAt?: string;
+    error?: string | null;
+    result: string;
+    outputs: RunOutput[];
+  }[];
+}
+
+export type ExportTo = "sheet" | "note" | "list" | "telegram" | "webhook" | "gsheet";
 
 export interface CheckResult {
   ok: boolean;
@@ -892,6 +954,10 @@ export const api = {
   blocRuns: (limit = 100) => call<BlocRun[]>("GET", `/blocs/runs?limit=${limit}`),
   deleteBloc: (name: string) => call<unknown>("DELETE", `/blocs/${encodeURIComponent(name)}`),
   checkBloc: (text: string) => call<CheckResult>("POST", "/blocs/check", { text }),
+  runsNow: () => call<RunNow>("GET", "/blocs/runs/now"),
+  exportRun: (run: string, body: { name: string; to: ExportTo; target?: string; mode?: "add" | "replace" }) =>
+    call<RunOutput>("POST", `/blocs/runs/${encodeURIComponent(run)}/export`, body),
+  sheets: () => call<{ name: string; rows: number; changed: number }[]>("GET", "/sheets"),
   blocReference: () => call<{ reference: string }>("GET", "/blocs/reference"),
   /** What each name held in the bloc's last run (its kind, fields and a short preview). */
   blocValues: (name: string) =>
@@ -957,6 +1023,16 @@ export const api = {
   disconnectTelegram: () => call<unknown>("DELETE", "/settings/telegram"),
   addToDesktop: () => call<unknown>("POST", "/settings/claude-desktop"),
   removeFromDesktop: () => call<unknown>("DELETE", "/settings/claude-desktop"),
+  google: () => call<GoogleStatus>("GET", "/google"),
+  saveGoogleClient: (clientId: string, clientSecret: string) =>
+    call<GoogleStatus>("PUT", "/google/client", { clientId, clientSecret }),
+  forgetGoogle: () => call<GoogleStatus>("DELETE", "/google/client"),
+  disconnectGoogle: () => call<GoogleStatus>("POST", "/google/disconnect"),
+  webhooks: () => call<{ webhooks: WebAddress[] }>("GET", "/webhooks"),
+  saveWebhook: (name: string, url: string, secret?: string | null) =>
+    call<{ webhooks: WebAddress[] }>("PUT", `/webhooks/${encodeURIComponent(name)}`, { url, secret: secret ?? null }),
+  deleteWebhook: (name: string) => call<{ webhooks: WebAddress[] }>("DELETE", `/webhooks/${encodeURIComponent(name)}`),
+  testWebhook: (name: string) => call<{ status: number }>("POST", `/webhooks/${encodeURIComponent(name)}/test`),
   saveToolKey: (tool: string, value: string) => call<unknown>("PUT", `/tools/${encodeURIComponent(tool)}/key`, { value }),
   removeToolKey: (tool: string) => call<unknown>("DELETE", `/tools/${encodeURIComponent(tool)}/key`),
   tryTool: (tool: string, action: string, values: Record<string, string>) =>
@@ -988,3 +1064,7 @@ export function slug(text: string): string {
     .replace(/^-+|-+$/g, "")
     .slice(0, 50);
 }
+
+/** A file of one value of an ended run, to download (.csv opens in Excel). */
+export const runExportUrl = (run: string, name: string, kind: "csv" | "json") =>
+  `/blocs/runs/${encodeURIComponent(run)}/export/${encodeURIComponent(name)}.${kind}`;

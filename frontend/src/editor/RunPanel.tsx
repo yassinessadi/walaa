@@ -1,8 +1,10 @@
 import CenterFocusStrongOutlined from "@mui/icons-material/CenterFocusStrongOutlined";
 import StopRounded from "@mui/icons-material/StopRounded";
 import { Alert, Box, Button, Chip, CircularProgress, Stack, Typography } from "@mui/material";
+import { useEffect, useState } from "react";
 import { Link } from "react-router";
-import type { RunState } from "../api";
+import type { RunOutput, RunState } from "../api";
+import { Values, WhereItWent } from "./Outputs";
 import { makeUrl, missingIn } from "./code/blocLang";
 
 /** A run stopped at a skill (or bloc, or agent) that isn't there: a button to make it, in a new tab. */
@@ -33,6 +35,10 @@ const STATUS: Record<string, [string, "default" | "success" | "error" | "warning
 
 /** What a run says while it runs: its messages, the question it waits on, and how it ended. */
 export default function RunPanel({ run, onStop, onAnswer, onShowStep }: Props) {
+  // what you sent on from this panel, shown with the rest until the run's log has it
+  const [sent, setSent] = useState<RunOutput[]>([]);
+  const runId = run?.id;
+  useEffect(() => setSent([]), [runId]);
   if (!run)
     return (
       <Typography color="text.secondary" sx={{ p: 2 }}>
@@ -105,6 +111,10 @@ export default function RunPanel({ run, onStop, onAnswer, onShowStep }: Props) {
           <span dir="auto">{run.result}</span>
         </Alert>
       )}
+      <WhereItWent
+        outputs={[...(run.outputs ?? []), ...sent.filter((x) => !(run.outputs ?? []).some((o) => o.at && o.at === x.at))]}
+      />
+      {!running && <Values run={run} onOutput={(o) => setSent((all) => [...all, o])} />}
     </Box>
   );
 }

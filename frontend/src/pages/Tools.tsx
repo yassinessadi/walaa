@@ -41,6 +41,8 @@ import { messageOf, useNotify } from "../notify";
 import { KeyForm } from "./settings/AiCard";
 import Builder, { blankConnector } from "./tools/Builder";
 import { CopyLine, Empty, MethodChip, ToolIcon, TryAction } from "./tools/parts";
+import GoogleSheets from "./tools/GoogleSheets";
+import WebAddresses from "./tools/WebAddresses";
 
 type Show = "all" | "built-in" | "connector" | "setup";
 
@@ -219,6 +221,8 @@ function Details(props: { t: Tool; spec?: Connector; onClose: () => void; onChan
               </Typography>
             </Paper>
           )}
+          {t.name === "webhook" && <WebAddresses onChanged={props.onChanged} />}
+          {t.name === "gsheets" && <GoogleSheets onChanged={props.onChanged} />}
           {t.key && (
             <Box>
               <Typography variant="subtitle2" gutterBottom>

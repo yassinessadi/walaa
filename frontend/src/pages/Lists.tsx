@@ -2,6 +2,7 @@ import AddOutlined from "@mui/icons-material/AddOutlined";
 import ChecklistOutlined from "@mui/icons-material/ChecklistOutlined";
 import DeleteOutlineOutlined from "@mui/icons-material/DeleteOutlineOutlined";
 import NoteAltOutlined from "@mui/icons-material/NoteAltOutlined";
+import TableChartOutlined from "@mui/icons-material/TableChartOutlined";
 import OpenInNewOutlined from "@mui/icons-material/OpenInNewOutlined";
 import {
   Alert,
@@ -383,8 +384,8 @@ function Side({
   title: string;
   icon: ReactNode;
   children: ReactNode;
-  onAdd: () => void;
-  addLabel: string;
+  onAdd?: () => void;
+  addLabel?: string;
 }) {
   return (
     <Box>
@@ -393,11 +394,13 @@ function Side({
         <Typography variant="overline" sx={{ flex: 1, lineHeight: 1.5 }}>
           {title}
         </Typography>
-        <Tooltip title={addLabel}>
-          <IconButton size="small" aria-label={addLabel} onClick={onAdd}>
-            <AddOutlined fontSize="small" />
-          </IconButton>
-        </Tooltip>
+        {onAdd && (
+          <Tooltip title={addLabel}>
+            <IconButton size="small" aria-label={addLabel} onClick={onAdd}>
+              <AddOutlined fontSize="small" />
+            </IconButton>
+          </Tooltip>
+        )}
       </Stack>
       <Stack spacing={1}>{children}</Stack>
     </Box>
@@ -428,8 +431,13 @@ export default function Lists() {
   const [error, setError] = useState("");
   const [making, setMaking] = useState(false);
   const [noteDraft, setNoteDraft] = useState<string | null>(null);
+  const [sheets, setSheets] = useState<{ name: string; rows: number }[]>([]);
 
   const load = useCallback(() => {
+    api
+      .sheets()
+      .then(setSheets)
+      .catch(() => setSheets([]));
     api
       .lists()
       .then((d) => {
@@ -543,6 +551,20 @@ export default function Lists() {
               />
             ))}
           </Side>
+          {sheets.length > 0 && (
+            <Side title="Sheets" icon={<TableChartOutlined fontSize="small" color="primary" />}>
+              {sheets.map((x) => (
+                <Card key={x.name} variant="outlined">
+                  <CardActionArea component="a" href={`/sheets/${encodeURIComponent(x.name)}/download`} sx={{ px: 1.5, py: 1 }}>
+                    <Typography sx={{ fontWeight: 600, overflowWrap: "anywhere" }}>{x.name}</Typography>
+                    <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
+                      {plural(x.rows, "row")} · download (opens in Excel)
+                    </Typography>
+                  </CardActionArea>
+                </Card>
+              ))}
+            </Side>
+          )}
         </Stack>
 
         <Box sx={{ minWidth: 0 }}>

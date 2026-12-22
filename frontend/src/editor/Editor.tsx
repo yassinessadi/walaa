@@ -371,6 +371,23 @@ export default function Editor() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // ?run=… (from the bar at the top, or a link): follow that run, running or ended, in the Output panel.
+  const askedRun = params.get("run");
+  useEffect(() => {
+    if (!askedRun || !/^[\w-]{1,40}$/.test(askedRun)) return;
+    setRunId(askedRun);
+    setPanelTab("output");
+    setPanelOpen(true);
+    setParams(
+      (p) => {
+        const next = new URLSearchParams(p);
+        next.delete("run");
+        return next;
+      },
+      { replace: true },
+    );
+  }, [askedRun, setParams]);
+
   // Keep what is open (see SESSION), a moment after each change.
   useEffect(() => {
     if (!nodes.length) return;

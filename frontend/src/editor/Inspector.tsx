@@ -7,7 +7,7 @@ import type { AgentFields, BlocInfo, Pair, StartFields, Tool, ToolFields, Models
 import type { StepData, StepNodeType } from "./StepNode";
 import { CanChecklist, ModelPicker, canOptions, modelFromLine, modelToLine } from "./agentParts";
 import type { ValueShape } from "./code/blocLang";
-import ValuePicker from "./code/ValuePicker";
+import ValuePicker, { DragValues, VALUE_TYPE, dropValue } from "./code/ValuePicker";
 import { IconTile } from "./QuickAdd";
 import { STEPS, labelOf } from "./steps";
 
@@ -301,6 +301,15 @@ export default function Inspector(props: Props) {
           const el = e.target as HTMLInputElement | HTMLTextAreaElement;
           if (el.dataset?.value) target.current = el;
         }}
+        onDragOver={(e) => {
+          if (e.dataTransfer.types.includes(VALUE_TYPE) && (e.target as HTMLElement).dataset?.value) {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = "copy";
+          }
+        }}
+        onDrop={(e) => {
+          if (dropValue(e)) target.current = e.target as HTMLInputElement | HTMLTextAreaElement;
+        }}
       >
         {d.error && <p className="error">{d.error}</p>}
         {d.kind !== "start" && (
@@ -308,6 +317,7 @@ export default function Inspector(props: Props) {
             <ValuePicker code={props.code} line={props.line} values={values} target={target} />
           </div>
         )}
+        {d.kind !== "start" && <DragValues code={props.code} line={props.line} values={values} />}
         {d.kind === "start" && <StartForm f={d.fields as StartFields} onChange={(fields) => onChange({ fields })} />}
         {d.kind === "use tool" && d.fields && (
           <ToolForm f={d.fields as ToolFields} tools={tools} onChange={(fields) => onChange({ fields })} />

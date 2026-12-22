@@ -38,6 +38,7 @@ from pathlib import Path
 
 from walaa import DATA
 from walaa.blocs import expr as blocexpr
+from walaa.blocs import outputs
 from walaa.core.store import read_json, write_json
 
 BLOCS = DATA / "blocs"
@@ -1193,9 +1194,21 @@ class Tools:
 
 class Run:
     def __init__(
-        self, text, name="bloc", inputs=None, source="dashboard", tools=None, depth=0, stop_event=None, on_line=None, trace=None
+        self,
+        text,
+        name="bloc",
+        inputs=None,
+        source="dashboard",
+        tools=None,
+        depth=0,
+        stop_event=None,
+        on_line=None,
+        trace=None,
+        outputs=None,
     ):
         self.program = parse(text)
+        # where what it made went (a sheet, a note, Telegram…), shared with the blocs it uses
+        self.outputs = outputs if outputs is not None else []
         # what Inspect shows: steps, and each agent's thought, action and result (shared with blocs it uses)
         self.trace = trace if trace is not None else []
         self.started = time.monotonic()
@@ -1226,6 +1239,15 @@ class Run:
         if len(self.trace) < MAX_TRACE:
             self.trace.append(event)
         return event
+
+    def went(self, out: dict | None):
+        """Something the run made went somewhere: keep it, so you see where (with a link) as it runs."""
+        if not out:
+            return
+        if len(self.outputs) < 200:
+            self.outputs.append({**out, "line": self.current_line})
+        self.note(type="output", **out)
+        self.say(f"📤 {out['label']}" + (f" ({out['detail']})" if out.get("detail") else ""))
 
     def say(self, text):
         line = str(text)
@@ -1480,6 +1502,7 @@ class Run:
                 result = self.tools.use_tool(s["tool"], s["action"], values)
                 self.vars[s["into"]] = result
                 self.say(f"  → {len(result)} items" if isinstance(result, list) else f"  → {to_text(result)[:200]}")
+                self.went(outputs.where(s["tool"], s["action"], values, result))
             elif k == "teach":
                 task = self.tools.teach(self.text(s["value"]))
                 self.say(f"📝 Planned “{task}”: show it in Chrome with the Walaa icon.")
@@ -1589,6 +1612,7 @@ class Run:
                 made = self.tools.make(k.split()[1], desc, s.get("file"))
                 self.vars[s["into"]] = made
                 self.say(f"  → {made['where']}")
+                self.went(outputs.made(k.split()[1], made))
         except AIUnavailable as err:
             raise BlocError(n, f"the AI couldn't help: {err}")
         except (Stop, Return, BlocError, Break, Continue):
@@ -1668,6 +1692,7 @@ class Run:
             stop_event=self.stop_event,
             on_line=lambda line: self.say(f"  {line}"),
             trace=self.trace,
+            outputs=self.outputs,
         )
         self.say(f"↳ Using bloc {s['bloc']}")
         status, result = child.start()
@@ -1967,6 +1992,7 @@ class Run:
                     if act.required and act.required[0] not in given and arg:
                         given[act.required[0]] = arg
                     found = self.tools.use_tool(t_name, a_name, given)
+                    self.went(outputs.where(t_name, a_name, given, found))
                     result = json.dumps(found, ensure_ascii=False)[:6000] if isinstance(found, (list, dict)) else found
                 else:
                     result = "unknown"
@@ -2372,6 +2398,8 @@ def execute(name: str, inputs: dict | None = None, source: str = "dashboard", te
     if ran is not None:
         record.update(line=ran.current_line, visited=sorted(ran.visited), trace=ran.trace[-MAX_TRACE:])
         record["values"] = shapes_of(ran.vars)  # what each name held at the end, for the editor's picker
+        record["data"] = outputs.data_of(ran.vars)  # the values themselves, to export later
+        record["outputs"] = ran.outputs
     write_json(BLOC_RUNS / f"{name}-{int(time.time() * 1000)}.json", record)
     with ACTIVE_LOCK:  # only now: someone following the run always finds it, running or in the log
         ACTIVE.pop(run_id, None)
@@ -2391,7 +2419,12 @@ def live(r: dict) -> dict:
     out = {k: v for k, v in r.items() if k not in ("stop", "run")} | {"lines": list(r["lines"])[-200:]}
     ran = r.get("run")
     if ran is not None:
-        out |= {"line": ran.current_line, "visited": sorted(ran.visited), "trace": list(ran.trace)[-300:]}
+        out |= {
+            "line": ran.current_line,
+            "visited": sorted(ran.visited),
+            "trace": list(ran.trace)[-300:],
+            "outputs": list(ran.outputs),
+        }
     return out
 
 

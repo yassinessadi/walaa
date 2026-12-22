@@ -466,6 +466,9 @@ OWNER_ONLY = (  # (method or "*", path regex): what only an owner may do
     ("*", r"/auth/settings"),
     ("PUT|POST|DELETE|PATCH", r"/settings(/.*)?"),
     ("PUT|DELETE", r"/tools/[^/]+/key"),
+    ("PUT|POST|DELETE", r"/webhooks/[^/]+(/test)?"),
+    ("PUT|POST|DELETE", r"/google(/.*)?"),  # your Google OAuth client and connection
+    ("*", r"/oauth/google/(start|callback)"),  # your web addresses: where data may be sent
     ("POST|PUT|PATCH|DELETE", r"/connectors/(?!check$)[^/]+(/[^/]+)?"),  # they hold keys
     ("POST", r"/trash/empty"),
     ("DELETE", r"/trash/[^/]+"),  # for good; putting back is for members too

@@ -755,3 +755,8 @@
   justify-content: flex-end;
   margin-bottom: 4px;
 }
+
+/* values to drag onto a step's fields */
+.drag-values {
+  margin-bottom: 10px;
+}
