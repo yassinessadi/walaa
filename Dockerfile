@@ -4,6 +4,9 @@
 #
 #   docker-setup.bat  or  ./docker-setup.sh   (one step), or: docker compose up -d --build
 
+# The Playwright of the image Walaa runs on (Microsoft's, with its browsers): change both together.
+ARG PLAYWRIGHT_VERSION=1.66.1
+
 # 1. The app (React + MUI, with the visual editor), built once; only its files go into the image.
 FROM node:22-slim AS app
 WORKDIR /frontend
@@ -12,13 +15,16 @@ RUN npm ci --no-audit --no-fund
 COPY frontend/ ./
 RUN npx tsc --noEmit && npx vite build --outDir /app-build
 
-# 2. Walaa.
-# Debian 12: the system Playwright installs its browser libraries for (a floating tag moves under us).
-FROM python:3.11-slim-bookworm
+# 2. Walaa, on Microsoft's Playwright image: Chromium and every library it needs are already in
+# it, for amd64 and arm64, so the build runs no browser install (that step kept failing under the
+# arm64 emulation of the release build). PLAYWRIGHT_VERSION (at the top) picks the image.
+FROM mcr.microsoft.com/playwright/python:v${PLAYWRIGHT_VERSION}-noble
 
+ARG PLAYWRIGHT_VERSION
 ENV PYTHONUNBUFFERED=1 \
     PYTHONIOENCODING=utf-8 \
     PIP_NO_CACHE_DIR=1 \
+    PIP_BREAK_SYSTEM_PACKAGES=1 \
     PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
     WALAA_DATA=/data \
     WALAA_ENV_FILE=/data/.env \
@@ -29,19 +35,15 @@ WORKDIR /app
 
 # Dependencies first, so code changes don't reinstall them.
 COPY requirements.txt .
-# Three steps, so a failed build says which one broke (and a retry reuses the ones that worked).
-# Playwright's own Node needs libatomic1, which the slim image doesn't have; openssh-client is
-# for Servers (SSH), off until the owner turns it on.
+# openssh-client is for Servers (SSH), off until the owner turns it on.
 RUN echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries \
-    && apt-get update && apt-get install -y --no-install-recommends libatomic1 openssh-client \
+    && apt-get update && apt-get install -y --no-install-recommends openssh-client \
     && rm -rf /var/lib/apt/lists/*
-RUN pip install --retries 5 --timeout 60 -r requirements.txt
-# The browser and the system libraries it needs; its download is retried, since a slow mirror
-# is the usual reason this step fails.
-RUN ok=""; for i in 1 2 3; do \
-        if python -m playwright install --with-deps chromium; then ok=1; break; fi; \
-        echo "playwright install failed, trying again ($i of 3)"; sleep 15; \
-    done; test -n "$ok" && rm -rf /var/lib/apt/lists/*
+# The same Playwright as the browsers in the image (a newer one would look for other browsers).
+RUN echo "playwright==${PLAYWRIGHT_VERSION}" > /tmp/constraints.txt \
+    && python3 -m pip install --retries 5 --timeout 60 -c /tmp/constraints.txt -r requirements.txt \
+    && rm /tmp/constraints.txt \
+    && ls -d /ms-playwright/chromium-* >/dev/null
 
 COPY walaa ./walaa
 COPY examples ./examples
@@ -56,7 +58,7 @@ VOLUME ["/data"]
 
 EXPOSE 4317
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-    CMD python -c "import urllib.request as u; u.urlopen(u.Request('http://127.0.0.1:4317/health', headers={'Host': 'localhost:4317'}), timeout=4)"
+    CMD python3 -c "import urllib.request as u; u.urlopen(u.Request('http://127.0.0.1:4317/health', headers={'Host': 'localhost:4317'}), timeout=4)"
 
 # uvicorn serves the app directly. One process only (no --workers): runs, the scheduler and
 # Telegram live in it, and a second one on the same /data refuses to start (walaa/core/lock.py).
