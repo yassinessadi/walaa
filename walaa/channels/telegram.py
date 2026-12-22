@@ -95,6 +95,7 @@ COMMANDS = [
     ("bloc", "Run a lang-bloc script"),
     ("make", "Write a new bloc from a description"),
     ("open", "Open a site on the computer"),
+    ("openwith", "Which app opens each kind of file"),
     ("stop", "Stop what is running"),
     ("approvals", "Steps waiting for you"),
     ("searches", "Your last searches"),
@@ -445,6 +446,7 @@ class Bot:
             "/bloc": self.cmd_bloc,
             "/make": self.cmd_make,
             "/open": self.cmd_open,
+            "/openwith": self.cmd_openwith,
             "/stop": self.cmd_stop,
             "/approvals": self.cmd_approvals,
             "/searches": self.cmd_searches,
@@ -794,6 +796,25 @@ class Bot:
         except ValueError as err:
             return self.send(f"I can't open that: {err}")
         self.send(f"🌐 Opened on your computer:\n{url}")
+
+    def cmd_openwith(self, rest):
+        """/openwith: the choices; /openwith docx word: Word opens .docx files; /openwith docx default."""
+        from walaa.tools import openwith
+
+        parts = rest.split()
+        if len(parts) >= 2:
+            try:
+                openwith.set_choice(parts[0], " ".join(parts[1:]))
+            except openwith.ToolError as err:
+                return self.send(f"I can't: {err}")
+        state = openwith.status()
+        chosen = "\n".join(f"  {ext} → {openwith.APPS[app][0]}" for ext, app in state["choices"].items())
+        found = ", ".join(a["name"] for a in state["apps"] if a["found"])
+        self.send(
+            ("📂 Files open with:\n" + chosen if chosen else "📂 Every file opens in Windows' default app.")
+            + f"\n\nApps on your computer: {found}"
+            + "\n\nChange one: /openwith docx word, /openwith txt vscode, /openwith txt default"
+        )
 
     def cmd_stop(self, _rest=""):
         from walaa.blocs import lang as bloc

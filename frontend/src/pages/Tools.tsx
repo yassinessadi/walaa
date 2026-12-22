@@ -43,6 +43,7 @@ import Builder, { blankConnector } from "./tools/Builder";
 import { CopyLine, Empty, MethodChip, ToolIcon, TryAction } from "./tools/parts";
 import DesktopAppsPanel from "./tools/DesktopApps";
 import Folders from "./tools/Folders";
+import OpenWithPanel from "./tools/OpenWith";
 import GoogleSheets from "./tools/GoogleSheets";
 import WebAddresses from "./tools/WebAddresses";
 
@@ -226,6 +227,7 @@ function Details(props: { t: Tool; spec?: Connector; onClose: () => void; onChan
           {t.name === "webhook" && <WebAddresses onChanged={props.onChanged} />}
           {t.name === "gsheets" && <GoogleSheets onChanged={props.onChanged} />}
           {t.name === "files" && <Folders onChanged={props.onChanged} />}
+          {t.name === "files" && <OpenWithPanel />}
           {t.name === "desktop" && <DesktopAppsPanel onChanged={props.onChanged} />}
           {t.key && (
             <Box>

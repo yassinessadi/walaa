@@ -81,7 +81,8 @@ DEFAULTS = {
     "setup": {"done": False, "keys": "vault"},
     # Folders blocs and agents may use (walaa/tools/files.py): [{"name": "pictures", "path": "C:/…"}].
     # Nothing outside them, and nothing at all until you add one.
-    "files": {"folders": []},
+    # openWith: the app that opens each kind of file (".docx": "word"); see walaa/tools/openwith.py
+    "files": {"folders": [], "openWith": {}},
     # Desktop apps blocs and agents may use (walaa/tools/desktop.py): "notepad", "word"… or "app.exe".
     "desktop": {"apps": []},
     # What Google allowed when you connected (walaa/tools/gsheets.py): Sheets, Gmail sending.

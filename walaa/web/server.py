@@ -2035,6 +2035,30 @@ def add_folder(name: str, body: FolderIn):
         raise HTTPException(400, str(err)) from None
 
 
+class OpenWithIn(BaseModel):
+    app: str = Field(min_length=2, max_length=30)
+
+
+@app.get("/files/open-with")
+def open_with_choices():
+    """Which app opens each kind of file, and the apps found on this computer."""
+    from walaa.tools import openwith
+
+    return openwith.status()
+
+
+@app.put("/files/open-with/{ext}")
+def set_open_with(ext: str, body: OpenWithIn):
+    """Choose the app for a kind of file; "default" goes back to Windows' choice."""
+    from walaa.tools import openwith
+
+    try:
+        openwith.set_choice(ext, body.app)
+    except openwith.ToolError as err:
+        raise HTTPException(400, str(err)) from None
+    return openwith.status()
+
+
 @app.delete("/files/folders/{name}")
 def remove_folder(name: str):
     """Stop using a folder (its files stay where they are)."""

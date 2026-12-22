@@ -132,6 +132,12 @@ export interface DesktopApps {
   works: boolean;
 }
 
+/** Which app opens each kind of file (".docx": "word"), and the apps found on this computer. */
+export interface OpenWith {
+  choices: Record<string, string>;
+  apps: { name: string; label: string; found: boolean }[];
+}
+
 /** A folder blocs and agents may use, by its short name. */
 export interface AllowedFolder {
   name: string;
@@ -1043,6 +1049,8 @@ export const api = {
   removeFromDesktop: () => call<unknown>("DELETE", "/settings/claude-desktop"),
   desktopApps: () => call<DesktopApps>("GET", "/desktop/apps"),
   setDesktopApps: (apps: string[]) => call<DesktopApps>("PUT", "/desktop/apps", { apps }),
+  openWith: () => call<OpenWith>("GET", "/files/open-with"),
+  setOpenWith: (ext: string, app: string) => call<OpenWith>("PUT", `/files/open-with/${encodeURIComponent(ext)}`, { app }),
   folders: () => call<{ folders: AllowedFolder[] }>("GET", "/files/folders"),
   addFolder: (name: string, path: string) =>
     call<{ folders: AllowedFolder[] }>("PUT", `/files/folders/${encodeURIComponent(name)}`, { path }),

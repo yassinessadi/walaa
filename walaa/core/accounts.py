@@ -470,7 +470,7 @@ OWNER_ONLY = (  # (method or "*", path regex): what only an owner may do
     ("PUT|POST|DELETE", r"/webhooks/[^/]+(/test)?"),
     ("PUT|POST|DELETE", r"/google(/.*)?"),
     ("*", r"/oauth/google/(start|callback)"),
-    ("PUT|POST|DELETE", r"/files/folders(/.*)?"),
+    ("PUT|POST|DELETE", r"/files/(folders|open-with)(/.*)?"),
     ("PUT|POST|DELETE", r"/desktop/apps"),
     ("POST|PUT|PATCH|DELETE", r"/connectors/(?!check$)[^/]+(/[^/]+)?"),  # they hold keys
     ("POST", r"/trash/empty"),

@@ -237,7 +237,11 @@ register(
     )
     .add(
         Action(
-            "open", "open a document in Word or Excel on this computer", {"path": "the document"}, open_doc, required=("path",)
+            "open",
+            "open a document on this computer (in the app you chose for it, or Word / Excel)",
+            {"path": "the document", "app": "word, excel, vscode… (optional)"},
+            open_doc,
+            required=("path",),
         )
     )
 )

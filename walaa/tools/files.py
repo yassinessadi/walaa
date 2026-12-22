@@ -12,7 +12,6 @@ import fnmatch
 import os
 import re
 import shutil
-import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import unquote, urlparse
@@ -358,10 +357,10 @@ def open_file(values: dict) -> dict:
     p = resolve(values.get("path"))
     if p.suffix.lower() in PROGRAMS:
         raise ToolError("Walaa doesn't open programs or scripts, only documents, pictures and folders")
-    if sys.platform != "win32":
-        raise ToolError("opening files works when Walaa runs on your Windows computer")
-    os.startfile(str(p))  # noqa: S606 - the person's own document, in its own app
-    return {"opened": shown(p)}
+    from walaa.tools import openwith
+
+    app = openwith.open_with(p, values.get("app") or None)
+    return {"opened": shown(p), "app": app}
 
 
 PATH = "a folder's name and the rest, like pictures/2026/cat.png"
@@ -443,8 +442,8 @@ register(
     .add(
         Action(
             "open",
-            "open a file or folder in its own app on this computer (never a program)",
-            {"path": PATH},
+            "open a file or folder on this computer, in the app you chose for it (never a program)",
+            {"path": PATH, "app": "word, excel, notepad, vscode, paint… (optional: your choice for its kind, or Windows')"},
             open_file,
             required=("path",),
         )

@@ -3,7 +3,7 @@
 import httpx
 import pytest
 
-from tests.test_remote import env  # noqa: F401 (fixture)
+from tests.test_remote import bot, env  # noqa: F401 (fixtures)
 from walaa.tools import files
 from walaa.tools import registry as toolkit
 
@@ -121,3 +121,57 @@ def test_folders_from_the_app(env, tmp_path):
     got = c.put("/files/folders/docs", json={"path": str(tmp_path / "Docs")}).json()["folders"]
     assert got == [{"name": "docs", "path": str((tmp_path / "Docs").resolve()), "exists": True, "fromEnv": False}]
     assert c.delete("/files/folders/docs").json() == {"folders": []}
+
+
+# ------------------------------------------------------------------ which app opens a file
+
+
+@pytest.fixture
+def started(monkeypatch):
+    import os
+    import subprocess
+    import sys
+
+    from walaa.tools import openwith
+
+    got = []
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(subprocess, "Popen", lambda args, **kw: got.append(("app", args)))
+    monkeypatch.setattr(os, "startfile", lambda p, *a, **kw: got.append(("default", p)), raising=False)
+    monkeypatch.setattr(openwith, "program", lambda app: None if app == "word" else f"C:/Apps/{app}.exe")
+    return got
+
+
+def test_open_with_your_choice_per_kind_of_file(pics, started):
+    from walaa.tools import openwith
+
+    assert toolkit.call("files", "open", {"path": "pictures/notes.txt"})["app"] == "default"
+    assert started[-1] == ("default", str(pics / "notes.txt"))
+    assert openwith.set_choice("txt", "VS Code") == {".txt": "vscode"}
+    assert toolkit.call("files", "open", {"path": "pictures/notes.txt"})["app"] == "vscode"
+    assert started[-1] == ("app", ["C:/Apps/vscode.exe", str(pics / "notes.txt")])
+    toolkit.call("files", "open", {"path": "pictures/notes.txt", "app": "notepad"})  # one step's own choice
+    assert started[-1][1][0] == "C:/Apps/notepad.exe"
+    with pytest.raises(toolkit.ToolError, match="Word isn't installed"):
+        toolkit.call("files", "open", {"path": "pictures/notes.txt", "app": "word"})
+    with pytest.raises(toolkit.ToolError, match="I can open files with"):
+        toolkit.call("files", "open", {"path": "pictures/notes.txt", "app": "cmd"})
+    assert openwith.set_choice(".txt", "default") == {}
+    with pytest.raises(toolkit.ToolError, match="ending"):
+        openwith.set_choice("not a kind!", "word")
+
+
+def test_open_with_from_the_app_and_telegram(env, bot, started):
+    from tests.test_remote import msg, pair
+
+    c = env["client"]
+    assert c.put("/files/open-with/docx", json={"app": "cmd"}).status_code == 400
+    got = c.put("/files/open-with/docx", json={"app": "word"}).json()
+    assert got["choices"] == {".docx": "word"} and {"name": "vscode", "label": "VS Code", "found": True} in got["apps"]
+    pair(bot)
+    bot.handle(msg("/openwith", mid=2))
+    assert ".docx → Word" in bot.api.last() and "vscode" in bot.api.last()
+    bot.handle(msg("/openwith txt vs code", mid=3))
+    assert ".txt → VS Code" in bot.api.last()
+    bot.handle(msg("/openwith txt photoshop", mid=4))
+    assert "I can't" in bot.api.last()
