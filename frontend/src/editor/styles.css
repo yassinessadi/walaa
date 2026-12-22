@@ -578,28 +578,51 @@
   margin-top: 10px;
 }
 
-/* saved agents */
+/* saved agents: a title bar, the list and the form side by side (each scrolls), the buttons always in view */
 .dialog.agents {
   width: min(1000px, 95vw);
-  max-height: 90vh;
-  display: grid;
-  grid-template-columns: 230px 1fr;
-  gap: 18px;
+  height: min(760px, 92vh);
+  display: flex;
+  flex-direction: column;
+  padding: 0;
   overflow: hidden;
+}
+.agents-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 18px 10px;
+  border-bottom: 1px solid var(--line);
+}
+.agents-head h2 {
+  margin: 0 0 2px;
+  font-size: 18px;
+}
+.agents-head .about {
+  margin: 0;
+}
+.agents-head > div {
+  flex: 1;
+}
+.agents-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 220px 1fr;
 }
 .agents-list {
   overflow-y: auto;
   border-right: 1px solid var(--line);
-  padding-right: 12px;
-}
-.agents-list h2 {
-  margin: 0 0 4px;
+  padding: 10px 12px;
 }
 .agents-list .item {
   display: block;
   width: 100%;
   text-align: left;
-  margin: 4px 0;
+  margin: 0 0 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .agents-list .item.on {
   border-color: var(--accent);
@@ -610,23 +633,100 @@
 }
 .agents-form {
   overflow-y: auto;
-  padding-right: 4px;
+  padding: 12px 18px;
+  min-width: 0;
 }
 .agents-form .two {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 10px;
 }
-.agents-form .row {
+.agents-foot {
   display: flex;
   gap: 8px;
   align-items: center;
   justify-content: flex-end;
-  margin-top: 10px;
+  flex-wrap: wrap;
+  padding: 10px 18px;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
 }
-.agents-form .row .status {
+.agents-foot .status {
   flex: 1;
+  min-width: 120px;
   color: var(--muted);
+  font-size: 13px;
+}
+.agent-file summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 13px;
+  margin-top: 8px;
+}
+.agent-file .agent-preview {
+  max-height: 180px;
+  overflow: auto;
+}
+/* a narrow window: the list goes above the form */
+@media (max-width: 760px) {
+  .agents-body {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .agents-list {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+  .agents-list .item {
+    width: auto;
+    flex: none;
+    margin: 0;
+  }
+  .agents-form .two {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* what an agent may use */
+.can-top {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 6px;
+}
+.can-top .can-filter {
+  flex: 1;
+}
+.can-count {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.check-group + .check-group {
+  margin-top: 6px;
+}
+.check-head {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  padding: 4px 0 2px;
+}
+.check-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  column-gap: 12px;
+}
+.check-grid .check span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .agent-preview {
   background: var(--bg);

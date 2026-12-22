@@ -1,5 +1,6 @@
 // Pieces the agent forms share: choosing the model, and what the agent may use.
 
+import { useState } from "react";
 import type { BlocInfo, Models, SavedAgent, Tool } from "../api";
 
 /** The word an agent file uses for each AI. */
@@ -71,18 +72,57 @@ export function canOptions(tools: Tool[], skills: string[], blocs: BlocInfo[], a
   ];
 }
 
+const GROUPS: [string, (t: string) => boolean][] = [
+  ["Tools", (t) => t.startsWith("use tool ")],
+  ["Skills", (t) => t.startsWith("run skill ")],
+  ["Blocs", (t) => t.startsWith("use bloc ")],
+  ["Agents", (t) => t.startsWith("ask agent ")],
+];
+
+/** What an agent may use, in groups; a filter box once the list is long. */
 export function CanChecklist(props: { options: string[]; value: string[]; onChange: (v: string[]) => void }) {
+  const [filter, setFilter] = useState("");
   const all = [...new Set([...props.options, ...props.value])];
   const toggle = (t: string) =>
     props.onChange(props.value.includes(t) ? props.value.filter((x) => x !== t) : [...props.value, t]);
+  const shown = all.filter((t) => t.toLowerCase().includes(filter.trim().toLowerCase()));
+  const groups: [string, string[]][] = [
+    ["Basics", shown.filter((t) => !GROUPS.some(([, is]) => is(t)))],
+    ...GROUPS.map(([label, is]): [string, string[]] => [label, shown.filter(is)]),
+  ];
+  const short = (t: string) => t.replace(/^(use tool|run skill|use bloc|ask agent) /, "");
   return (
-    <div className="checks">
-      {all.map((t) => (
-        <label key={t} className={`check${t.startsWith("ask agent ") ? " agent-check" : ""}`}>
-          <input type="checkbox" checked={props.value.includes(t)} onChange={() => toggle(t)} />
-          <span>{t}</span>
-        </label>
-      ))}
+    <div className="can-list">
+      <div className="can-top">
+        {all.length > 12 && (
+          <input
+            className="can-filter"
+            value={filter}
+            placeholder="Filter…"
+            aria-label="Filter what it can use"
+            onChange={(e) => setFilter(e.target.value)}
+          />
+        )}
+        <span className="can-count">{props.value.length} chosen</span>
+      </div>
+      <div className="checks">
+        {groups
+          .filter(([, items]) => items.length)
+          .map(([label, items]) => (
+            <div key={label} className="check-group">
+              <div className="check-head">{label}</div>
+              <div className="check-grid">
+                {items.map((t) => (
+                  <label key={t} className={`check${t.startsWith("ask agent ") ? " agent-check" : ""}`} title={t}>
+                    <input type="checkbox" checked={props.value.includes(t)} onChange={() => toggle(t)} />
+                    <span>{short(t)}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+          ))}
+        {!shown.length && <p className="about">Nothing matches “{filter}”.</p>}
+      </div>
     </div>
   );
 }

@@ -1,3 +1,5 @@
+import CloseRounded from "@mui/icons-material/CloseRounded";
+import { IconButton, Tooltip } from "@mui/material";
 import { useEffect, useState } from "react";
 import { CanChecklist, ModelPicker, canOptions } from "./agentParts";
 import { NAME_RE, api, slug, type AgentForm, type BlocInfo, type Models, type SavedAgent, type Tool } from "../api";
@@ -127,151 +129,172 @@ export default function AgentsDialog(props: Props) {
   };
 
   const check = asText !== null ? null : preview?.check;
+  // Esc closes it, like the other panels
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && props.onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [props]);
   return (
     <div className="modal" onClick={props.onClose}>
-      <div className="dialog agents" onClick={(e) => e.stopPropagation()}>
-        <div className="agents-list">
-          <h2>Agents</h2>
-          <p className="about">
-            Helpers with a job, their own model and the tools they may use. A bloc asks one; agents can ask each other.
-          </p>
-          <button className={`item${name === null ? " on" : ""}`} onClick={() => pick(null)}>
-            + New agent
-          </button>
-          {props.agents.map((a) => (
-            <button key={a.name} className={`item${name === a.name ? " on" : ""}`} onClick={() => pick(a.name)} title={a.about}>
-              {a.title || a.name}
-              {a.ok ? "" : " ⚠"}
-              <small>{a.model ? ` · ${a.model[0]}${a.model[1] ? ` ${a.model[1]}` : ""}` : " · Settings' AI"}</small>
+      <div className="dialog agents" role="dialog" aria-label="Agents" onClick={(e) => e.stopPropagation()}>
+        <header className="agents-head">
+          <div>
+            <h2>Agents</h2>
+            <p className="about">
+              Helpers with a job, their own model and the tools they may use. A bloc asks one; agents can ask each other.
+            </p>
+          </div>
+          <Tooltip title="Close (Esc)">
+            <IconButton size="small" onClick={props.onClose} aria-label="Close">
+              <CloseRounded fontSize="small" />
+            </IconButton>
+          </Tooltip>
+        </header>
+        <div className="agents-body">
+          <nav className="agents-list">
+            <button className={`item${name === null ? " on" : ""}`} onClick={() => pick(null)}>
+              + New agent
             </button>
-          ))}
-        </div>
+            {props.agents.map((a) => (
+              <button key={a.name} className={`item${name === a.name ? " on" : ""}`} onClick={() => pick(a.name)} title={a.about}>
+                {a.title || a.name}
+                {a.ok ? "" : " ⚠"}
+                <small>{a.model ? ` · ${a.model[0]}${a.model[1] ? ` ${a.model[1]}` : ""}` : " · Settings' AI"}</small>
+              </button>
+            ))}
+          </nav>
 
-        <div className="agents-form">
-          {asText !== null ? (
-            <label className="field">
-              <span className="field-label">The agent's file</span>
-              <textarea
-                dir="auto"
-                className="mono"
-                rows={14}
-                value={asText}
-                onChange={(e) => {
-                  setAsText(e.target.value);
-                  setDirty(true);
-                }}
-              />
-              <span className="field-hint">
-                Lines: agent "Name", about "…", model local qwen2.5:7b, role "…", can find, read page, max steps 6
-              </span>
-            </label>
-          ) : (
-            <>
-              <div className="two">
-                <label className="field">
-                  <span className="field-label">Name</span>
-                  <input
-                    dir="auto"
-                    value={form.title}
-                    placeholder="Researcher"
-                    onChange={(e) => set({ title: e.target.value })}
-                  />
-                </label>
-                {!name && (
-                  <label className="field">
-                    <span className="field-label">File name</span>
-                    <input
-                      value={fileName}
-                      placeholder={slug(form.title) || "researcher"}
-                      onChange={(e) => setFileName(slug(e.target.value))}
-                    />
-                  </label>
-                )}
-              </div>
+          <div className="agents-form">
+            {asText !== null ? (
               <label className="field">
-                <span className="field-label">What it does</span>
-                <input
-                  dir="auto"
-                  value={form.about}
-                  placeholder="Finds reviews and says what people think"
-                  onChange={(e) => set({ about: e.target.value })}
-                />
-                <span className="field-hint">Other agents read this to know when to ask it.</span>
-              </label>
-              <label className="field">
-                <span className="field-label">How it works</span>
+                <span className="field-label">The agent's file</span>
                 <textarea
                   dir="auto"
-                  rows={3}
-                  value={form.role}
-                  placeholder="Use reviews from at least two sites. Say which site said what."
-                  onChange={(e) => set({ role: e.target.value })}
+                  className="mono"
+                  rows={14}
+                  value={asText}
+                  onChange={(e) => {
+                    setAsText(e.target.value);
+                    setDirty(true);
+                  }}
                 />
                 <span className="field-hint">
-                  Its standing instructions, every time. The task itself comes from the bloc that asks it.
+                  Lines: agent "Name", about "…", model local qwen2.5:7b, role "…", can find, read page, max steps 6
                 </span>
               </label>
-              <div className="field">
-                <span className="field-label">Model</span>
-                <ModelPicker value={form.model} models={props.models} onChange={(model) => set({ model })} />
-                <span className="field-hint">
-                  A small local model for easy, private jobs; a bigger one where it needs to think.
-                </span>
-              </div>
-              <div className="field">
-                <span className="field-label">It can use</span>
-                <CanChecklist
-                  options={canOptions(props.tools, props.skills, props.blocs, props.agents, name ?? undefined)}
-                  value={form.tools}
-                  onChange={(tools) => set({ tools })}
-                />
-              </div>
-              <label className="field">
-                <span className="field-label">Most steps</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={10}
-                  value={form.max ?? ""}
-                  placeholder="6"
-                  onChange={(e) => set({ max: e.target.value ? Number(e.target.value) : null })}
-                />
-              </label>
-            </>
-          )}
-          {check && !check.ok && <p className="error">{check.errors[0]?.message}</p>}
-          {asText === null && preview && <pre className="agent-preview mono">{preview.text}</pre>}
-          <div className="row">
-            <span className="status" dir="auto">
-              {status}
-            </span>
-            {name && (
-              <button className="danger" onClick={remove}>
-                Delete
-              </button>
-            )}
-            {asText === null ? (
-              <button onClick={() => setAsText(preview?.text ?? "")} disabled={!preview}>
-                Edit as text
-              </button>
             ) : (
-              name && (
-                <button onClick={() => pick(name)} disabled={dirty}>
-                  Back to the form
-                </button>
-              )
+              <>
+                <div className="two">
+                  <label className="field">
+                    <span className="field-label">Name</span>
+                    <input
+                      dir="auto"
+                      value={form.title}
+                      placeholder="Researcher"
+                      onChange={(e) => set({ title: e.target.value })}
+                    />
+                  </label>
+                  {!name && (
+                    <label className="field">
+                      <span className="field-label">File name</span>
+                      <input
+                        value={fileName}
+                        placeholder={slug(form.title) || "researcher"}
+                        onChange={(e) => setFileName(slug(e.target.value))}
+                      />
+                    </label>
+                  )}
+                </div>
+                <label className="field">
+                  <span className="field-label">What it does</span>
+                  <input
+                    dir="auto"
+                    value={form.about}
+                    placeholder="Finds reviews and says what people think"
+                    onChange={(e) => set({ about: e.target.value })}
+                  />
+                  <span className="field-hint">Other agents read this to know when to ask it.</span>
+                </label>
+                <label className="field">
+                  <span className="field-label">How it works</span>
+                  <textarea
+                    dir="auto"
+                    rows={3}
+                    value={form.role}
+                    placeholder="Use reviews from at least two sites. Say which site said what."
+                    onChange={(e) => set({ role: e.target.value })}
+                  />
+                  <span className="field-hint">
+                    Its standing instructions, every time. The task itself comes from the bloc that asks it.
+                  </span>
+                </label>
+                <div className="field">
+                  <span className="field-label">Model</span>
+                  <ModelPicker value={form.model} models={props.models} onChange={(model) => set({ model })} />
+                  <span className="field-hint">
+                    A small local model for easy, private jobs; a bigger one where it needs to think.
+                  </span>
+                </div>
+                <div className="field">
+                  <span className="field-label">It can use</span>
+                  <CanChecklist
+                    options={canOptions(props.tools, props.skills, props.blocs, props.agents, name ?? undefined)}
+                    value={form.tools}
+                    onChange={(tools) => set({ tools })}
+                  />
+                </div>
+                <label className="field">
+                  <span className="field-label">Most steps</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={10}
+                    value={form.max ?? ""}
+                    placeholder="6"
+                    onChange={(e) => set({ max: e.target.value ? Number(e.target.value) : null })}
+                  />
+                </label>
+              </>
             )}
-            {name && !dirty && (
-              <button onClick={() => props.onUse(name)} title="Add “ask agent” to the bloc">
-                Use in the bloc
-              </button>
+            {check && !check.ok && <p className="error">{check.errors[0]?.message}</p>}
+            {asText === null && preview && (
+              <details className="agent-file">
+                <summary>The agent's file</summary>
+                <pre className="agent-preview mono">{preview.text}</pre>
+              </details>
             )}
-            <button onClick={props.onClose}>Close</button>
-            <button className="primary" onClick={save} disabled={asText === null && (!preview || !preview.check.ok)}>
-              Save
-            </button>
           </div>
         </div>
+        <footer className="agents-foot">
+          <span className="status" dir="auto">
+            {status}
+          </span>
+          {name && (
+            <button className="danger" onClick={remove}>
+              Delete
+            </button>
+          )}
+          {asText === null ? (
+            <button onClick={() => setAsText(preview?.text ?? "")} disabled={!preview}>
+              Edit as text
+            </button>
+          ) : (
+            name && (
+              <button onClick={() => pick(name)} disabled={dirty}>
+                Back to the form
+              </button>
+            )
+          )}
+          {name && !dirty && (
+            <button onClick={() => props.onUse(name)} title="Add “ask agent” to the bloc">
+              Use in the bloc
+            </button>
+          )}
+          <button className="primary" onClick={save} disabled={asText === null && (!preview || !preview.check.ok)}>
+            Save
+          </button>
+        </footer>
       </div>
     </div>
   );
