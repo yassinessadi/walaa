@@ -1,6 +1,8 @@
+import AddRounded from "@mui/icons-material/AddRounded";
+import CloseRounded from "@mui/icons-material/CloseRounded";
 import SmartToyOutlined from "@mui/icons-material/SmartToyOutlined";
-import { Alert, Autocomplete, Box, MenuItem, Paper, Stack, TextField, Typography } from "@mui/material";
-import type { ReactNode } from "react";
+import { Alert, Autocomplete, Box, Button, Chip, IconButton, MenuItem, Paper, Stack, TextField, Typography } from "@mui/material";
+import { useState, type ReactNode } from "react";
 import type { Models } from "../../api";
 import { hueOf } from "../tools/parts";
 
@@ -129,3 +131,72 @@ export const RULE_IDEAS = [
   "Check with another agent before you answer",
   "Ask me before anything that costs money",
 ];
+
+/** A short list of lines you add, change and remove (what an agent only does, its sources…). */
+export function LineList(props: {
+  label: string;
+  items: string[];
+  max: number;
+  placeholder: string;
+  onChange: (items: string[]) => void;
+  ideas?: string[];
+  mono?: boolean;
+  maxLength?: number;
+}) {
+  const [line, setLine] = useState("");
+  const add = (v: string) => {
+    const x = v.trim();
+    if (!x || props.items.includes(x) || props.items.length >= props.max) return;
+    props.onChange([...props.items, x]);
+    setLine("");
+  };
+  const font = props.mono ? { fontFamily: "'JetBrains Mono', monospace", fontSize: 13 } : undefined;
+  return (
+    <Box>
+      <Typography variant="subtitle2" gutterBottom>
+        {props.label} ({props.items.length}/{props.max})
+      </Typography>
+      <Stack spacing={1}>
+        {props.items.map((item, i) => (
+          <Stack key={i} direction="row" spacing={1} sx={{ alignItems: "center" }}>
+            <TextField
+              size="small"
+              fullWidth
+              value={item}
+              onChange={(e) => props.onChange(props.items.map((x, j) => (j === i ? e.target.value : x)))}
+              slotProps={{ htmlInput: { dir: "auto", maxLength: props.maxLength ?? 300, style: font } }}
+            />
+            <IconButton size="small" aria-label="Remove" onClick={() => props.onChange(props.items.filter((_, j) => j !== i))}>
+              <CloseRounded fontSize="small" />
+            </IconButton>
+          </Stack>
+        ))}
+        {props.items.length < props.max && (
+          <Stack direction="row" spacing={1}>
+            <TextField
+              size="small"
+              fullWidth
+              placeholder={props.placeholder}
+              value={line}
+              onChange={(e) => setLine(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && add(line)}
+              slotProps={{ htmlInput: { dir: "auto", maxLength: props.maxLength ?? 300, style: font } }}
+            />
+            <Button startIcon={<AddRounded />} onClick={() => add(line)} disabled={!line.trim()}>
+              Add
+            </Button>
+          </Stack>
+        )}
+        {!!props.ideas?.length && (
+          <Stack direction="row" spacing={0.75} sx={{ flexWrap: "wrap", rowGap: 0.75 }}>
+            {props.ideas
+              .filter((x) => !props.items.includes(x))
+              .map((x) => (
+                <Chip key={x} size="small" variant="outlined" icon={<AddRounded />} label={x} onClick={() => add(x)} />
+              ))}
+          </Stack>
+        )}
+      </Stack>
+    </Box>
+  );
+}

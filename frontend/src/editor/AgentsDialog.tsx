@@ -16,7 +16,22 @@ interface Props {
   start?: string | null; // open this agent first (null: a new one)
 }
 
-const EMPTY: AgentForm = { title: "", about: "", role: "", rules: [], model: null, tools: ["find", "read page"], max: null };
+const EMPTY: AgentForm = {
+  title: "",
+  about: "",
+  identity: "",
+  only: [],
+  role: "",
+  rules: [],
+  sources: [],
+  model: null,
+  tools: ["find", "read page"],
+  max: null,
+};
+
+/** One item per line, for the short lists (only, rules, sources). */
+const linesOf = (text: string) => text.split("\n");
+const clean = (items: string[]) => items.map((x) => x.trim()).filter(Boolean);
 
 /** Saved agents: each has a job, its own model and the tools it may use. Blocs ask them; they ask each other. */
 export default function AgentsDialog(props: Props) {
@@ -47,8 +62,11 @@ export default function AgentsDialog(props: Props) {
         setForm({
           title: a.check.title ?? agent,
           about: a.check.about ?? "",
+          identity: a.check.identity ?? "",
+          only: a.check.only ?? [],
           role: a.check.role ?? "",
           rules: a.check.rules ?? [],
+          sources: a.check.sources ?? [],
           model: a.check.model ?? null,
           tools: a.check.tools ?? [],
           max: a.check.max ?? null,
@@ -79,7 +97,15 @@ export default function AgentsDialog(props: Props) {
     const timer = setTimeout(async () => {
       if (!form.title.trim()) return setPreview(null);
       try {
-        setPreview(await api.writeAgent({ ...form, max: form.max || null }));
+        setPreview(
+          await api.writeAgent({
+            ...form,
+            only: clean(form.only),
+            rules: clean(form.rules),
+            sources: clean(form.sources),
+            max: form.max || null,
+          }),
+        );
       } catch (err) {
         setStatus((err as Error).message);
       }
@@ -217,6 +243,28 @@ export default function AgentsDialog(props: Props) {
                   <span className="field-hint">Other agents read this to know when to ask it.</span>
                 </label>
                 <label className="field">
+                  <span className="field-label">Who it is</span>
+                  <textarea
+                    dir="auto"
+                    rows={2}
+                    value={form.identity}
+                    placeholder="Sara, the shop's calm helper. She writes short, kind answers."
+                    onChange={(e) => set({ identity: e.target.value })}
+                  />
+                  <span className="field-hint">Its identity: a name, a voice, a background. It answers as this every time.</span>
+                </label>
+                <label className="field">
+                  <span className="field-label">Only does (one per line)</span>
+                  <textarea
+                    dir="auto"
+                    rows={2}
+                    value={form.only.join("\n")}
+                    placeholder={"Questions about orders and delivery\nReturns"}
+                    onChange={(e) => set({ only: linesOf(e.target.value) })}
+                  />
+                  <span className="field-hint">Anything else gets “not my job”. Empty: any task its tools can do.</span>
+                </label>
+                <label className="field">
                   <span className="field-label">How it works</span>
                   <textarea
                     dir="auto"
@@ -227,6 +275,29 @@ export default function AgentsDialog(props: Props) {
                   />
                   <span className="field-hint">
                     Its standing instructions, every time. The task itself comes from the bloc that asks it.
+                  </span>
+                </label>
+                <label className="field">
+                  <span className="field-label">Rules it always keeps (one per line)</span>
+                  <textarea
+                    dir="auto"
+                    rows={2}
+                    value={form.rules.join("\n")}
+                    placeholder={"Answer in the language of the task\nNever guess: say when you don't know"}
+                    onChange={(e) => set({ rules: linesOf(e.target.value) })}
+                  />
+                </label>
+                <label className="field">
+                  <span className="field-label">Sources (one per line)</span>
+                  <textarea
+                    rows={2}
+                    className="mono"
+                    value={form.sources.join("\n")}
+                    placeholder={"https://your-shop.example.com/faq\ntool shopify.products with limit = 20"}
+                    onChange={(e) => set({ sources: linesOf(e.target.value) })}
+                  />
+                  <span className="field-hint">
+                    A page is read into its notes once a day; a tool that only reads is asked each task. Data, never orders.
                   </span>
                 </label>
                 <div className="field">

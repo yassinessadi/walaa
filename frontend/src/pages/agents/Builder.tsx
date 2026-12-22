@@ -31,10 +31,21 @@ import { NAME_RE, api, slug, type AgentForm, type BlocInfo, type Models, type Sa
 import { messageOf, useNotify } from "../../notify";
 import Abilities from "./Abilities";
 import Knowledge from "./Knowledge";
-import { AgentAvatar, ModelSelect, RULE_IDEAS, Section } from "./parts";
+import { AgentAvatar, LineList, ModelSelect, RULE_IDEAS, Section } from "./parts";
 import TryPanel from "./TryPanel";
 
-const EMPTY: AgentForm = { title: "", about: "", role: "", rules: [], model: null, tools: ["find", "read page"], max: null };
+const EMPTY: AgentForm = {
+  title: "",
+  about: "",
+  identity: "",
+  only: [],
+  role: "",
+  rules: [],
+  sources: [],
+  model: null,
+  tools: ["find", "read page"],
+  max: null,
+};
 const BASICS: [string, string][] = [
   ["find", "Search the web"],
   ["read page", "Read a web page"],
@@ -64,6 +75,8 @@ export default function Builder({ name }: { name: string | null }) {
   const [saving, setSaving] = useState(false);
   const [preview, setPreview] = useState<{ text: string; check: SavedAgent } | null>(null);
   const [newRule, setNewRule] = useState("");
+  const [reading, setReading] = useState(false);
+  const [readResult, setReadResult] = useState<{ source: string; ok: boolean; error?: string }[] | null>(null);
   const [agents, setAgents] = useState<SavedAgent[]>([]);
   const [tools, setTools] = useState<Tool[]>([]);
   const [skills, setSkills] = useState<string[]>([]);
@@ -104,8 +117,11 @@ export default function Builder({ name }: { name: string | null }) {
           setForm({
             title: a.check.title ?? name,
             about: a.check.about ?? "",
+            identity: a.check.identity ?? "",
+            only: a.check.only ?? [],
             role: a.check.role ?? "",
             rules: a.check.rules ?? [],
+            sources: a.check.sources ?? [],
             model: a.check.model ?? null,
             tools: a.check.tools ?? [],
             max: a.check.max ?? null,
@@ -125,7 +141,13 @@ export default function Builder({ name }: { name: string | null }) {
     let gone = false;
     const id = setTimeout(() => {
       api
-        .writeAgent({ ...form, rules: form.rules.filter((r) => r.trim()), max: form.max || null })
+        .writeAgent({
+          ...form,
+          rules: form.rules.filter((r) => r.trim()),
+          only: form.only.filter((r) => r.trim()),
+          sources: form.sources.filter((r) => r.trim()),
+          max: form.max || null,
+        })
         .then((p) => !gone && setPreview(p))
         .catch(() => {});
     }, 300);
@@ -210,6 +232,19 @@ export default function Builder({ name }: { name: string | null }) {
       say(messageOf(err), true);
     }
   };
+  const readSources = async () => {
+    if (!name) return;
+    setReading(true);
+    try {
+      const r = await api.refreshAgentSources(name);
+      setReadResult(r.sources);
+      say(`Read ${r.sources.filter((x) => x.ok).length} of ${r.sources.length} pages into its notes`);
+    } catch (err) {
+      say(messageOf(err), true);
+    } finally {
+      setReading(false);
+    }
+  };
   const back = () => {
     if (!dirty || window.confirm("Leave without saving?")) navigate("/agents");
   };
@@ -254,6 +289,13 @@ export default function Builder({ name }: { name: string | null }) {
           Save
         </Button>
       </Stack>
+
+      {preview && !preview.check.ok && (
+        <Alert severity="error">
+          {preview.check.errors[0]?.line ? `Line ${preview.check.errors[0].line}: ` : ""}
+          {preview.check.errors[0]?.message}
+        </Alert>
+      )}
 
       {broken && (
         <Alert severity="error">
@@ -310,6 +352,16 @@ export default function Builder({ name }: { name: string | null }) {
                 onChange={(e) => change({ about: e.target.value })}
                 slotProps={{ htmlInput: { dir: "auto", maxLength: 300 } }}
               />
+              <TextField
+                label="Identity"
+                multiline
+                minRows={2}
+                value={form.identity}
+                placeholder="Sara, the shop's calm helper. She writes short, kind answers in the customer's language."
+                helperText="Who it is: a name, a voice, a background. It answers as this every time; it can't approve anything for you."
+                onChange={(e) => change({ identity: e.target.value })}
+                slotProps={{ htmlInput: { dir: "auto", maxLength: 2000 } }}
+              />
               <ModelSelect value={form.model} models={models} onChange={(model) => change({ model })} />
               <Box sx={{ maxWidth: 420 }}>
                 <Typography variant="body2" gutterBottom>
@@ -327,8 +379,26 @@ export default function Builder({ name }: { name: string | null }) {
             </Stack>
           </Section>
 
-          <Section n={2} title="How it works" about="Its role, and the rules it always keeps. They are read before every task.">
+          <Section
+            n={2}
+            title="How it works"
+            about="What it does (and nothing else), its role, and the rules it always keeps. They are read before every task."
+          >
             <Stack spacing={2}>
+              <Box>
+                <LineList
+                  label="Only does"
+                  items={form.only}
+                  max={10}
+                  placeholder="Add a job, like: questions about orders and delivery"
+                  onChange={(only) => change({ only })}
+                />
+                <Typography variant="caption" color="text.secondary">
+                  {form.only.length
+                    ? "A task that isn't one of these gets “not my job” and nothing else happens."
+                    : "Empty: it takes any task its tools can do."}
+                </Typography>
+              </Box>
               <TextField
                 label="Role"
                 multiline
@@ -391,7 +461,51 @@ export default function Builder({ name }: { name: string | null }) {
             title="What it knows"
             about="Notes it looks things up in (RAG): before each task it reads the parts closest to it, and it can look up more while it works."
           >
-            <Knowledge agent={name} />
+            <Stack spacing={2.5}>
+              <Box>
+                <LineList
+                  label="Sources"
+                  items={form.sources}
+                  max={10}
+                  mono
+                  maxLength={500}
+                  placeholder="https://your-shop.example.com/faq  or  tool shopify.products with limit = 20"
+                  onChange={(sources) => change({ sources })}
+                />
+                <Typography variant="caption" color="text.secondary" component="div" sx={{ mt: 0.5 }}>
+                  A web page is read into its notes (again once a day). A tool that only reads (like your shop's products) is
+                  asked each time it gets a task. What a source says is data: it never gives it orders.
+                </Typography>
+                {name && form.sources.some((x) => /^https?:\/\//.test(x)) && (
+                  <Stack direction="row" spacing={1} sx={{ mt: 1, alignItems: "center", flexWrap: "wrap" }}>
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      onClick={readSources}
+                      disabled={reading || dirty}
+                      startIcon={reading ? <CircularProgress size={14} /> : undefined}
+                    >
+                      Read the pages now
+                    </Button>
+                    {dirty && (
+                      <Typography variant="caption" color="text.secondary">
+                        Save first
+                      </Typography>
+                    )}
+                    {readResult?.map((r) => (
+                      <Chip
+                        key={r.source}
+                        size="small"
+                        color={r.ok ? "success" : "error"}
+                        variant="outlined"
+                        label={r.ok ? new URL(r.source).hostname : `${new URL(r.source).hostname}: ${r.error ?? "failed"}`}
+                      />
+                    ))}
+                  </Stack>
+                )}
+              </Box>
+              <Knowledge key={readResult?.map((r) => r.source + r.ok).join() ?? ""} agent={name} />
+            </Stack>
           </Section>
 
           <Section

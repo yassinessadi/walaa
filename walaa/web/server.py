@@ -2353,8 +2353,11 @@ class AgentText(BaseModel):
 class AgentForm(BaseModel):
     title: str = Field(min_length=1, max_length=80)
     about: str = Field("", max_length=300)
+    identity: str = Field("", max_length=2000)
+    only: list[Annotated[str, Field(max_length=300)]] = Field([], max_length=10)
     role: str = Field("", max_length=4000)
     rules: list[Annotated[str, Field(max_length=300)]] = Field([], max_length=20)
+    sources: list[Annotated[str, Field(max_length=500)]] = Field([], max_length=10)
     model: list[str] | None = Field(None, max_length=2)
     tools: list[str] = Field(max_length=60)
     max: int | None = Field(None, ge=1, le=10)
@@ -2469,6 +2472,22 @@ def delete_agent_note(name: str, file: str):
     if not notes_call(knowledge.delete_note, name, file):
         raise HTTPException(404, f"No note called {file}")
     return {"deleted": file}
+
+
+@app.post("/agents/{name}/sources/refresh")
+def refresh_agent_sources(name: str):
+    """Read the agent's page sources into its notes now (they are also read once a day when it works)."""
+    from walaa.ai import agents
+    from walaa.blocs.lang import BlocError
+    from walaa.find import websearch
+
+    try:
+        a = agents.load(name)
+    except BlocError as err:
+        raise agent_error(err) from None
+    if a is None:
+        raise HTTPException(404, f'No agent called "{name}"')
+    return {"sources": agents.refresh_sources(name, a["sources"], websearch.read_page, force=True)}
 
 
 @app.post("/agents/{name}/run")

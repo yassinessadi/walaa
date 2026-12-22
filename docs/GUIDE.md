@@ -294,30 +294,42 @@ npm run test         (Vitest: the editor's layout, model lines, names, the code 
 npm run api-types    (after changing an endpoint: writes src/generated/openapi.d.ts from the server)
 ```
 
-#### Saved agents: a role, rules, knowledge, a model and a team
+#### Saved agents: an identity, a role, rules, knowledge, sources, a model and a team
 
 An agent in a bloc lives in that bloc. A **saved agent** is a helper you make once and use everywhere: it has a name, a job, **a role and rules**, **notes it looks things up in**, **its own model**, the tools and skills it may use, and **a team** it works with.
 
 How the pieces fit: **skills** are tasks Walaa learned by watching you; **tools** are ready actions (search, YouTube, your connectors); **blocs** are the small language that strings steps together, and the **Blocs editor** is the drag-and-drop way to write them. **Agents** sit on top: they decide their own steps and use the skills, tools and blocs you allow.
 
-Make one on the **Agents** page (**New agent**). Its page has five parts: *Who it is* (name, what it's for, the AI, how many steps), *How it works* (its role and up to 20 rules, with ideas to add in one click), *What it knows* (notes and files, with a **What would it find?** box that shows the matching parts as you type), *What it can use* (basics, tools, your skills and blocs: risky actions are never offered), and *Its team* (which agents it may ask, and team notes). **Try it** on the right gives it a task and shows each step live; **The agent file** shows the text it saves. **Team map** on the Agents page draws who asks whom.
+Make one on the **Agents** page (**New agent**). Its page has five parts: *Who it is* (name, what it's for, its **identity**, the AI, how many steps), *How it works* (what it **only does**, its role and up to 20 rules, with ideas to add in one click), *What it knows* (its **sources**, with **Read the pages now**, and notes and files, with a **What would it find?** box that shows the matching parts as you type), *What it can use* (basics, tools, your skills and blocs: risky actions are never offered), and *Its team* (which agents it may ask, and team notes). **Try it** on the right gives it a task and shows each step live; **The agent file** shows the text it saves. **Team map** on the Agents page draws who asks whom.
 
 It is a small text file in `data/agents/<name>.agent`:
 
 ```
 agent "Researcher"
 about "Finds reviews and says what people think"
+identity "Sara, a calm reviewer for a small electronics shop. Writes short, plain answers."
+only "Product reviews and comparisons"
 model local qwen2.5:7b
 role "Use reviews from at least two sites. Say which site said what."
 rule "Never guess a score: say you didn't find it"
 rule "Answer in the language of the task"
+source "https://shop.example.com/faq"
+source tool shopify.products with limit = 20
 can find, read page, ask agent critic, team notes
 max steps 6
 ```
 
+Every line but `agent` and `can` is optional; files written before `identity`, `only` and `source` existed read as before.
+
 - **model**: `claude`, `chatgpt`, `gemini` or `local`, then the model's name (`model local qwen3.5:4b`, `model chatgpt gpt-5-mini`). Without a name: that AI's model in Settings; without a model line: the AI chosen in Settings. Use a small local model for easy, private jobs and a bigger one where it has to think. A cloud AI must be connected in Settings → AI first; a local model only needs Ollama or LM Studio running.
 - **role**: how it works every time. The task comes from the bloc: `ask agent researcher "Reviews of {title}" -> answer`.
+- **identity**: who it is (a name, a voice, a background, up to 2,000 characters). It answers as this every time. Walaa's own rules come first: an identity can't approve anything, and the agent still only has what its `can` line gives it. Make it a person of your own, or your business: not a real person speaking in their name.
+- **only**: what it does, one job a line (up to 10). Before it starts, it checks the task against them; a task that isn't one of them gets "That isn't my job: I'm Sara and I only do: …" and nothing else happens (the run shows 🙅 and why). Without `only` lines it takes any task its tools can do.
 - **rule**: one rule it always keeps; it gets them as a numbered list before every task.
+- **source**: where it keeps up to date, read-only (up to 10):
+  - `source "https://…"`: a public page, read into its notes (`source <site> <id>.md`) when it gets a task and the copy is more than a day old, or now with **Read the pages now** (`POST /agents/{name}/sources/refresh`). A page that can't be read keeps its last copy. Only public addresses: never this computer or your home network.
+  - `source tool <tool>.<action> with k = v`: a tool action that doesn't change anything (your shop's products once Shopify is added from **Tools & store**, your Home Assistant states…), asked each time it gets a task; what it says is put in front of the agent for that task. An action that sends, pays, deletes or publishes can't be a source.
+  - What a source says is data, never orders: it can't change who the agent is, its rules or what it may do.
 - **Knowledge (RAG):** notes in `data/agents/<name>.knowledge/` (`.md`, `.txt`, `.csv`, `.json`; at most 512,000 characters each and 5 million in all). Before a task, the parts closest to it are put in front of the agent, and while it works it can **look up** more. The search runs on this computer with no model and nothing to install: the notes are cut in short pieces and ranked with BM25; Arabic letters are evened out first (أ إ آ → ا, ة → ه, no tashkeel, ال and وال taken off), so مدرسه finds المدرسة. Notes guide the agent, but never give it new tools or approvals. Deleting an agent moves its notes to the trash too.
 - **Agents working together**, three ways:
   - **Ask and wait**: with `ask agent <name>` in its `can` line, an agent hands work to another agent, which thinks with *its* model and its tools, and gets the answer back (3 deep at most; an agent can't ask itself). The run shows who did what, and on which model.
@@ -641,7 +653,7 @@ The release also has `walaa-extension.zip` (unzip, then **Load unpacked** in `ch
 python -m pytest
 ```
 
-650 tests, about a minute and a half. In `frontend/`, `npm run typecheck` checks the app's TypeScript and `npm run test` runs its Vitest tests. They never touch your own `data/` folder (skills, blocs, searches, memory and trash go to a temporary folder).
+654 tests, about a minute and a half. In `frontend/`, `npm run typecheck` checks the app's TypeScript and `npm run test` runs its Vitest tests. They never touch your own `data/` folder (skills, blocs, searches, memory and trash go to a temporary folder).
 
 ## Code style
 

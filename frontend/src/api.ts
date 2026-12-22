@@ -34,8 +34,11 @@ export interface SavedAgent {
   errors: { line: number; message: string }[];
   title?: string;
   about?: string;
+  identity?: string;
+  only?: string[];
   role?: string;
   rules?: string[];
+  sources?: string[];
   model?: [string, string] | null;
   tools?: string[];
   max?: number;
@@ -60,8 +63,14 @@ export interface NoteHit {
 export interface AgentForm {
   title: string;
   about: string;
+  /** Who it is: a name, a voice, a background. */
+  identity: string;
+  /** What it does, and nothing else: a task outside these gets "not my job". */
+  only: string[];
   role: string;
   rules: string[];
+  /** Where it keeps up to date: a web address, or "tool x.y with …" (read-only). */
+  sources: string[];
   model: [string, string] | null;
   tools: string[];
   max: number | null;
@@ -781,6 +790,11 @@ export const api = {
   stop: (id: string) => call<unknown>("POST", `/blocs/runs/${encodeURIComponent(id)}/stop`),
   agents: () => call<SavedAgent[]>("GET", "/agents"),
   agent: (name: string) => call<{ name: string; text: string; check: SavedAgent }>("GET", `/agents/${encodeURIComponent(name)}`),
+  refreshAgentSources: (name: string) =>
+    call<{ sources: { source: string; file: string; ok: boolean; read?: boolean; error?: string }[] }>(
+      "POST",
+      `/agents/${encodeURIComponent(name)}/sources/refresh`,
+    ),
   writeAgent: (form: AgentForm) => call<{ text: string; check: SavedAgent }>("POST", "/agents/write", form),
   saveAgent: (name: string, text: string) =>
     call<{ name: string; check: SavedAgent }>("PUT", `/agents/${encodeURIComponent(name)}`, { text }),

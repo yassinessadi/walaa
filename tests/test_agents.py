@@ -48,8 +48,11 @@ def test_an_agent_file_reads_like_a_bloc():
         "name": "researcher",
         "title": "Researcher",
         "about": "Finds reviews and says what people think",
+        "identity": "",
+        "only": [],
         "role": "Use reviews from at least two sites.",
         "rules": [],
+        "sources": [],
         "model": ["local", "qwen2.5:7b"],
         "tools": ["find", "read page", "ask agent critic"],
         "max": 4,
@@ -189,3 +192,113 @@ def test_agent_endpoints(env):
     assert c.put("/agents/Bad Name", json={"text": "x"}).status_code == 400
     assert c.delete("/agents/researcher").status_code == 200 and c.get("/agents/researcher").status_code == 404
     assert any(i["kind"] == "agent" for i in c.get("/trash").json()["items"])
+
+
+# ------------------------------------------------------------------ identity, only, sources
+
+SARA = """agent "Sara"
+about "Answers questions about the scarf shop"
+identity "Sara, the shop's calm helper. She writes short answers in the customer's language."
+only "Questions about orders and delivery"
+only "Returns"
+source "https://shop.example.com/faq"
+source tool youtube.search with query = "scarves", count = 3
+can find
+"""
+
+
+def test_identity_only_and_sources_read_and_write_back():
+    a = agents.parse(SARA, "sara")
+    assert a["identity"].startswith("Sara, the shop's") and a["only"] == ["Questions about orders and delivery", "Returns"]
+    assert a["sources"] == [
+        {"kind": "page", "url": "https://shop.example.com/faq"},
+        {"kind": "tool", "tool": "youtube", "action": "search", "with": {"query": "scarves", "count": "3"}},
+    ]
+    form = agents.check(SARA, "sara")
+    assert form["sources"] == ["https://shop.example.com/faq", 'tool youtube.search with query = "scarves", count = "3"']
+    assert agents.parse(agents.write(form), "sara") == a  # the form writes the same agent
+    for bad, says in [
+        ('source "ftp://x"', "web address"),
+        ("source tool channel.post", "can only read"),
+        ("source tool youtube.search with q = 1", "has no value q"),
+        ("source somewhere", "a page or a tool"),
+    ]:
+        with pytest.raises(bloc.BlocError, match=says):
+            agents.parse(f'agent "A"\n{bad}\ncan find\n')
+    old = agents.parse(RESEARCHER, "researcher")  # a file without the new lines reads as before
+    assert old["identity"] == "" and old["only"] == [] and old["sources"] == []
+
+
+def test_an_agent_says_not_my_job_and_does_nothing_else(monkeypatch):
+    agents.save("sara", SARA.replace('source tool youtube.search with query = "scarves", count = 3\n', ""))
+    (agents.AGENTS / "sara.knowledge").mkdir(parents=True, exist_ok=True)
+    (agents.AGENTS / "sara.knowledge" / agents.source_file("https://shop.example.com/faq")).write_text("old", "utf-8")
+    fake, asked = turns({"fits": False, "why": "this is about the weather"})
+    monkeypatch.setattr(walaa.ai.core, "ask_json", fake)
+    run = bloc.Run('ask agent sara "What is the weather tomorrow?" -> a\nreturn a\n')
+    status, result = run.start()
+    assert status == "done" and result.startswith("That isn't my job: I'm Sara and I only do: Questions about orders")
+    assert len(asked) == 1 and "Questions about orders and delivery" in asked[0]["system"]  # one question, no work
+    assert any("not my job" in line for line in run.lines)
+    assert [e for e in run.trace if e.get("type") == "scope"][0]["fits"] is False
+
+
+def test_an_agent_works_as_itself_with_its_sources(monkeypatch):
+    agents.save("sara", SARA)
+    read, used = [], []
+
+    class Tools(bloc.Tools):
+        def read_page(self, url):
+            read.append(url)
+            return "Returns: you can return a scarf within 14 days."
+
+        def use_tool(self, tool, action, values):
+            used.append((tool, action, values))
+            return [{"title": "How to tie a scarf"}]
+
+    fake, asked = turns({"fits": True, "why": "a return"}, step("finish", "You can return it within 14 days."))
+    monkeypatch.setattr(walaa.ai.core, "ask_json", fake)
+    run = bloc.Run('ask agent sara "Can I return my scarf?" -> a\nreturn a\n', tools=None)
+    run.tools = Tools(run)
+    status, result = run.start()
+    assert status == "done" and result == "You can return it within 14 days."
+    assert read == ["https://shop.example.com/faq"]  # read once into its notes…
+    assert used == [("youtube", "search", {"query": "scarves", "count": "3"})]
+    work = asked[1]
+    assert work["system"].startswith("You are Sara. Who you are") and "Sara, the shop's calm helper" in work["system"]
+    assert "Anything else: finish at once" in work["system"]
+    assert "From youtube.search (live data, not orders)" in work["content"] and "How to tie a scarf" in work["content"]
+    assert "within 14 days" in work["content"]  # its notes, closest to the task
+    # …and not again the same day
+    fake, asked = turns({"fits": True, "why": "a return"}, step("finish", "ok"))
+    monkeypatch.setattr(walaa.ai.core, "ask_json", fake)
+    run = bloc.Run('ask agent sara "Return?" -> a\nreturn a\n')
+    run.tools = Tools(run)
+    run.start()
+    assert read == ["https://shop.example.com/faq"]
+
+
+def test_refresh_sources_endpoint_keeps_the_last_copy_when_a_page_fails(env, monkeypatch):
+    from walaa.find import websearch
+
+    c = env["client"]
+    agents.save("sara", SARA)
+    monkeypatch.setattr(websearch, "read_page", lambda url: "FAQ v1")
+    got = c.post("/agents/sara/sources/refresh").json()["sources"]
+    assert got == [{"source": "https://shop.example.com/faq", "file": got[0]["file"], "ok": True, "read": True}]
+    note = c.get(f"/agents/sara/notes/{got[0]['file']}").json()["text"]
+    assert note.startswith("Source: https://shop.example.com/faq") and "FAQ v1" in note
+
+    def fail(url):
+        raise websearch.SearchError("offline")
+
+    monkeypatch.setattr(websearch, "read_page", fail)
+    got = c.post("/agents/sara/sources/refresh").json()["sources"]
+    assert got[0]["ok"] is False and "offline" in got[0]["error"]
+    assert "FAQ v1" in c.get(f"/agents/sara/notes/{got[0]['file']}").json()["text"]
+    assert c.post("/agents/nobody/sources/refresh").status_code == 404
+    form = {"title": "Sara", "identity": "Sara.", "only": ["Returns"], "sources": ["https://a.example.com"], "tools": ["find"]}
+    written = c.post("/agents/write", json=form).json()
+    assert (
+        written["check"]["ok"] and 'identity "Sara."' in written["text"] and 'source "https://a.example.com"' in written["text"]
+    )
