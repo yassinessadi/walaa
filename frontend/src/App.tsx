@@ -9,6 +9,7 @@ import Shell from "./Shell";
 // Each page loads when you first open it, so the app starts fast (the editor's React Flow is the biggest).
 const Account = lazy(() => import("./pages/Account"));
 const People = lazy(() => import("./pages/People"));
+const Servers = lazy(() => import("./pages/Servers"));
 const Agents = lazy(() => import("./pages/Agents"));
 const Automations = lazy(() => import("./pages/Automations"));
 const EditorPage = lazy(() => import("./editor/EditorPage"));
@@ -53,6 +54,7 @@ export default function App() {
           <Route path="settings" element={<Settings />} />
           <Route path="account" element={<Account />} />
           <Route path="people" element={<People />} />
+          <Route path="servers" element={<Servers />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>

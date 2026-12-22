@@ -131,6 +131,17 @@ Out of the box Walaa has no accounts: it answers only on this computer and nobod
 
 Endpoints: `GET /auth/me`, `POST /auth/setup`, `POST /auth/sign-in`, `POST /auth/sign-out`, `POST /auth/password`, `GET` / `POST /auth/tokens` (`?everyone=true` for the owner), `DELETE /auth/tokens/{id}`, `GET /auth/activity?who=&limit=`, `PUT /auth/settings` (`localOpen`), `GET` / `POST /users`, `PATCH` / `DELETE /users/{id}`. Without sign-in an endpoint answers 401 with `"signIn": true` (or `"setup": true`); without the right role, 403.
 
+### Servers (SSH): commands on your own servers
+
+Off until the owner turns it on in **Servers (SSH)** (owner-only, in the Connect group). Walaa uses the OpenSSH client already on the computer (Windows 10/11 have it; the Docker image too).
+
+1. **Walaa's key:** press **Make Walaa's key**. Walaa signs in with its own ed25519 key, never a password (password and keyboard sign-in are turned off for every connection). The private half stays in `data/ssh/`; add the public half to the server once (the page shows the line to paste). A user with only the rights Walaa needs is safer than root.
+2. **Add a server:** a name (`web-1`), its address, port and user. Walaa reads the server's fingerprint and shows it; check it on the server (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`) and press **It matches: trust it**. Walaa keeps it in `data/ssh/known_hosts` and refuses the server if it ever changes. Your own `~/.ssh/config` is never read.
+3. **Use it:** in a bloc, `use tool ssh.run with server = "web-1", command = "df -h" -> disk`; an agent with `can use tool ssh.run`. **Every command asks in Needs you first**, showing the exact command, and **only an owner can answer** (members see it but can't approve it). Commands on that server's **Runs without asking** list don't ask: `uptime` allows exactly that; `systemctl status *` allows it followed by plain words, never `; | & $`, quotes or other shell signs. The list starts empty.
+4. The page also has **Run a command yourself** and **Test the connection** (runs `true`). Every command, from anyone or anything, goes into People & access → Activity with its exit code. Output is cut at 20,000 characters; a command stops after its timeout (60 s, at most 10 minutes).
+
+Endpoints (owner only): `GET /ssh`, `PUT /ssh/settings` (`enabled`), `POST /ssh/key`, `POST /ssh/servers` (`name`, `host`, `port`, `user`), `POST /ssh/servers/{name}/trust` (`fingerprint`), `PUT /ssh/servers/{name}/allow` (`commands`), `POST /ssh/servers/{name}/test`, `POST /ssh/servers/{name}/run` (`command`, `timeout`), `DELETE /ssh/servers/{name}`. An approval with `"ownerOnly": true` answers 403 to anyone but an owner.
+
 ### "I noticed something"
 
 These suggestions come **only from what Walaa already keeps**: your skills, runs, recordings and schedules. Walaa does not watch anything extra to make them, and a suggestion only offers; you start every recording and every schedule yourself.
@@ -590,7 +601,7 @@ Good to know:
 python -m pytest
 ```
 
-622 tests, about a minute and a half. In `frontend/`, `npm run typecheck` checks the app's TypeScript and `npm run test` runs its Vitest tests. They never touch your own `data/` folder (skills, blocs, searches, memory and trash go to a temporary folder).
+630 tests, about a minute and a half. In `frontend/`, `npm run typecheck` checks the app's TypeScript and `npm run test` runs its Vitest tests. They never touch your own `data/` folder (skills, blocs, searches, memory and trash go to a temporary folder).
 
 ## Code style
 

@@ -905,7 +905,7 @@ class Tools:
             except Exception:
                 pass
 
-    def ask_me(self, question):
+    def ask_me(self, question, owner_only=False):
         from walaa.core import approvals
 
         a = approvals.create(
@@ -913,10 +913,11 @@ class Tools:
             self.run.current_line,
             0,
             question.rstrip("?"),
-            reason="A bloc is asking you",
+            reason="Only an owner can answer this" if owner_only else "A bloc is asking you",
             source=self.run.source,
             timeout_s=3600,
             run=self.run.run_id,
+            owner_only=owner_only,
         )
         self.run.say(f"⏸ Waiting for your answer: {question}")
         return approvals.wait(a["id"], poll_s=1.0)
@@ -1034,7 +1035,7 @@ class Tools:
         from walaa.tools import registry as toolkit
 
         try:
-            return toolkit.call(tool, action, values, approve=lambda question: self.ask_me(question) == "approve")
+            return toolkit.call(tool, action, values, approve=lambda question, **kw: self.ask_me(question, **kw) == "approve")
         except toolkit.ToolError as err:
             raise BlocError(self.run.current_line, str(err)) from None
 

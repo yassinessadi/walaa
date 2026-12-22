@@ -16,6 +16,7 @@ import SchoolOutlined from "@mui/icons-material/SchoolOutlined";
 import SettingsBrightnessOutlined from "@mui/icons-material/SettingsBrightnessOutlined";
 import SettingsOutlined from "@mui/icons-material/SettingsOutlined";
 import GroupOutlined from "@mui/icons-material/GroupOutlined";
+import DnsOutlined from "@mui/icons-material/DnsOutlined";
 import TravelExploreOutlined from "@mui/icons-material/TravelExploreOutlined";
 import {
   AppBar,
@@ -96,6 +97,7 @@ const GROUPS: [string, Item[]][] = [
     "Connect",
     [
       { to: "/sites", label: "Connected sites", icon: <PublicOutlined /> },
+      { to: "/servers", label: "Servers (SSH)", icon: <DnsOutlined /> },
       { to: "/people", label: "People & access", icon: <GroupOutlined /> },
       { to: "/settings", label: "Settings", icon: <SettingsOutlined /> },
     ],
@@ -259,7 +261,7 @@ export default function Shell() {
               </ListSubheader>
             )}
             {items
-              .filter((p) => p.to !== "/people" || role === "owner")
+              .filter((p) => !["/people", "/servers"].includes(p.to) || role === "owner")
               .map((p) => (
                 <ListItemButton
                   key={p.to}

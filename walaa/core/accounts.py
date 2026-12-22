@@ -447,6 +447,7 @@ def forget_setup_code():
 
 OWNER_ONLY = (  # (method or "*", path regex): what only an owner may do
     ("*", r"/users(/.*)?"),
+    ("*", r"/ssh(/.*)?"),  # servers, Walaa's key, running commands
     ("*", r"/auth/activity"),
     ("*", r"/auth/settings"),
     ("PUT|POST|DELETE|PATCH", r"/settings(/.*)?"),

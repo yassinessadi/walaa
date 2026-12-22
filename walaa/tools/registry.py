@@ -31,6 +31,10 @@ class Action:
     # The address it would use for these values, worked out without calling anything (shown as you type).
     preview: Callable[[dict], str | None] | None = None
     live: bool = False  # only reads and is quick: the Tools page may run it as you type
+    # When asking depends on the values (an SSH command on the server's allow-list doesn't ask).
+    needs_ok: Callable[[dict], bool] | None = None
+    question: Callable[[dict], str] | None = None  # what to ask, in place of the action's "about"
+    owner_only: bool = False  # only an owner may answer (SSH commands)
 
 
 @dataclass
@@ -78,8 +82,12 @@ def call(tool: str, action: str, values: dict, approve: Callable[[str], bool] | 
     unknown = [k for k in values if k not in a.params]
     if unknown and not a.any_values:
         raise ToolError(f"{tool}.{action} has no value called {', '.join(unknown)} (it takes: {', '.join(a.params)})")
-    if a.risky and not (approve and approve(f"{TOOLS[tool].title}: {a.about}. Go ahead?")):
-        raise ToolError(f"{tool}.{action} needs your OK, and it wasn't given")
+    risky = a.needs_ok(values) if a.needs_ok else a.risky
+    if risky:
+        asked = a.question(values) if a.question else f"{TOOLS[tool].title}: {a.about}. Go ahead?"
+        ok = approve and (approve(asked, owner_only=True) if a.owner_only else approve(asked))
+        if not ok:
+            raise ToolError(f"{tool}.{action} needs your OK, and it wasn't given")
     return a.run(values)
 
 
@@ -174,7 +182,7 @@ def number(v, default: int, low: int, high: int) -> int:
 
 
 # The tools that come with Walaa. Each module registers its tools when imported.
-BUILT_IN = ("youtube", "web", "sheets", "titles", "keep")
+BUILT_IN = ("youtube", "web", "sheets", "titles", "keep", "ssh")
 
 
 def load_built_in():

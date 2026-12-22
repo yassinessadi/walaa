@@ -4,6 +4,7 @@ import StopCircleOutlined from "@mui/icons-material/StopCircleOutlined";
 import { Alert, Box, Button, Card, CardActions, CardContent, Chip, Stack, Typography } from "@mui/material";
 import { useState } from "react";
 import { api, type Approval } from "../api";
+import { useRole } from "../auth";
 import { usePendingContext } from "../Shell";
 import ReviewEditor, { draftOf, editedOf, type Draft } from "./waiting/ReviewEditor";
 
@@ -15,6 +16,8 @@ function when(iso: string) {
 }
 
 export function Question({ a, onDone }: { a: Approval; onDone: () => void }) {
+  const role = useRole();
+  const locked = !!a.ownerOnly && role !== "owner"; // e.g. a command on a server
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const values = Object.entries(a.values ?? {});
@@ -42,8 +45,16 @@ export function Question({ a, onDone }: { a: Approval; onDone: () => void }) {
           </Typography>
           <Chip size="small" label={a.total ? `step ${a.step} of ${a.total}` : `line ${a.step}`} />
           {a.source && <Chip size="small" variant="outlined" label={a.source} />}
+          {a.ownerOnly && <Chip size="small" color="warning" label="owner only" />}
         </Stack>
-        <Typography sx={{ mb: 1 }}>{a.description}</Typography>
+        <Typography sx={{ mb: 1, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }} dir="auto">
+          {a.description}
+        </Typography>
+        {locked && (
+          <Alert severity="info" sx={{ mb: 1 }}>
+            Only an owner can answer this one: it runs a command on a server.
+          </Alert>
+        )}
         {a.reason && (
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
             Why it asks: {a.reason}
@@ -77,13 +88,13 @@ export function Question({ a, onDone }: { a: Approval; onDone: () => void }) {
         )}
       </CardContent>
       <CardActions sx={{ px: 2, pb: 2, flexWrap: "wrap", gap: 1 }}>
-        <Button variant="contained" startIcon={<DoneOutlined />} disabled={busy} onClick={() => decide("approve")}>
+        <Button variant="contained" startIcon={<DoneOutlined />} disabled={busy || locked} onClick={() => decide("approve")}>
           {a.review ? "Looks good, go on" : "Yes, do it"}
         </Button>
-        <Button startIcon={<SkipNextOutlined />} disabled={busy} onClick={() => decide("skip")}>
+        <Button startIcon={<SkipNextOutlined />} disabled={busy || locked} onClick={() => decide("skip")}>
           {a.review ? "Use none of it" : "Skip this step"}
         </Button>
-        <Button color="error" startIcon={<StopCircleOutlined />} disabled={busy} onClick={() => decide("stop")}>
+        <Button color="error" startIcon={<StopCircleOutlined />} disabled={busy || locked} onClick={() => decide("stop")}>
           Stop the run
         </Button>
       </CardActions>

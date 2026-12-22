@@ -27,8 +27,9 @@ WORKDIR /app
 
 # Dependencies first, so code changes don't reinstall them.
 COPY requirements.txt .
-# Playwright's own Node needs libatomic1, which the slim image doesn't have.
-RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 \
+# Playwright's own Node needs libatomic1, which the slim image doesn't have; openssh-client is
+# for Servers (SSH), off until the owner turns it on.
+RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 openssh-client \
     && pip install -r requirements.txt \
     && python -m playwright install --with-deps chromium \
     && rm -rf /var/lib/apt/lists/*

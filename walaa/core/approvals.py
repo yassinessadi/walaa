@@ -42,6 +42,7 @@ def create(
     timeout_s: float = 3600,
     run: str | None = None,
     review: tuple[str, object] | None = None,
+    owner_only: bool = False,
 ) -> dict:
     """A question waiting for a person. With review=(title, value), the person also sees the
     value laid out (review.py) and may change it before approving."""
@@ -65,6 +66,8 @@ def create(
         "decidedAt": None,
         "decidedBy": None,
     }
+    if owner_only:
+        approval["ownerOnly"] = True  # e.g. an SSH command: members can't answer it
     if run:
         approval["run"] = run  # the bloc run asking (so the editor shows its own questions)
     if review is not None:

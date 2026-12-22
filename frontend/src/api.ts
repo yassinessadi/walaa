@@ -223,6 +223,8 @@ export interface Approval {
   createdAt: string;
   expiresAt: string;
   run?: string;
+  /** Only an owner may answer (a command on a server). */
+  ownerOnly?: boolean;
   /** A review: the value laid out for you to change before approving. */
   review?: Review;
 }
@@ -335,6 +337,31 @@ export interface ActivityItem {
   via?: string;
   address?: string;
   [key: string]: unknown;
+}
+
+export interface SshServer {
+  name: string;
+  host: string;
+  port: number;
+  user: string;
+  trusted: string | null; // the fingerprint the owner confirmed
+  offered: string[]; // fingerprints the server showed, waiting for the owner to confirm one
+  allow: string[];
+  addedAt: string;
+  lastUsed: string | null;
+}
+
+export interface SshState {
+  enabled: boolean;
+  available: boolean;
+  publicKey: string | null;
+  servers: SshServer[];
+}
+
+export interface SshResult {
+  exit: number;
+  output: string;
+  took: number;
 }
 
 export interface ListInfo {
@@ -766,6 +793,18 @@ export const api = {
   changeUser: (id: string, change: { name?: string; role?: Role; disabled?: boolean; password?: string }) =>
     call<User>("PATCH", `/users/${encodeURIComponent(id)}`, change),
   removeUser: (id: string) => call<unknown>("DELETE", `/users/${encodeURIComponent(id)}`),
+  ssh: () => call<SshState>("GET", "/ssh"),
+  sshEnable: (enabled: boolean) => call<SshState>("PUT", "/ssh/settings", { enabled }),
+  sshKey: () => call<{ publicKey: string }>("POST", "/ssh/key"),
+  sshAdd: (body: { name: string; host: string; port: number; user: string }) => call<SshServer>("POST", "/ssh/servers", body),
+  sshTrust: (name: string, fingerprint: string) =>
+    call<SshServer>("POST", `/ssh/servers/${encodeURIComponent(name)}/trust`, { fingerprint }),
+  sshAllow: (name: string, commands: string[]) =>
+    call<SshServer>("PUT", `/ssh/servers/${encodeURIComponent(name)}/allow`, { commands }),
+  sshTest: (name: string) => call<SshResult>("POST", `/ssh/servers/${encodeURIComponent(name)}/test`),
+  sshRun: (name: string, command: string, timeout = 60) =>
+    call<SshResult>("POST", `/ssh/servers/${encodeURIComponent(name)}/run`, { command, timeout }),
+  sshRemove: (name: string) => call<unknown>("DELETE", `/ssh/servers/${encodeURIComponent(name)}`),
   lists: () => call<{ lists: ListInfo[]; notes: NoteInfo[] }>("GET", "/lists"),
   list: (name: string) => call<MyList>("GET", `/lists/${encodeURIComponent(name)}`),
   makeList: (title: string, statuses: string[]) => call<MyList>("POST", "/lists", { title, statuses }),

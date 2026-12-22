@@ -7,7 +7,7 @@ from walaa.blocs import lang as bloc
 from walaa.core import accounts, approvals, lists, settings, store, vault
 from walaa.find import pages
 from walaa.skills import schedules
-from walaa.tools import connectors
+from walaa.tools import connectors, ssh
 
 HOST = "localhost:4317"
 DEMO = f"http://{HOST}/demo"
@@ -93,6 +93,8 @@ def private_settings(tmp_path, monkeypatch):
     monkeypatch.setattr(accounts, "AUTH", tmp_path / "auth")  # no real accounts, sessions or tokens
     monkeypatch.setattr(accounts, "SCRYPT", {"n": 2**10, "r": 8, "p": 1})  # quick hashes in tests
     monkeypatch.setattr(accounts, "FAILS", {})
+    monkeypatch.setattr(ssh, "SSH", tmp_path / "ssh")  # no real servers, key or known_hosts
+    monkeypatch.delenv("WALAA_TRUST_PROXY", raising=False)
     monkeypatch.delenv("WALAA_PUBLIC_HOSTS", raising=False)
     for p in settings.PROVIDERS.values():
         if p["env"]:

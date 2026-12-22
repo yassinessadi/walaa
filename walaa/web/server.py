@@ -44,7 +44,7 @@ LOOPBACK = {"127.0.0.1", "::1"}
 # readable line ("signed in", "token made"…): not written to the activity log as raw actions.
 QUIET = re.compile(
     r"/(blocs/(check|code|graph)|agents/check|connectors/check|tools/[^/]+/[^/]+/preview|agents/[^/]+/notes/search|watch"
-    r"|auth/(sign-in|setup|password|tokens(/.*)?|settings)|users(/.*)?)"
+    r"|auth/(sign-in|setup|password|tokens(/.*)?|settings)|users(/.*)?|ssh/servers/[^/]+/(run|test))"
 )
 
 
@@ -444,6 +444,116 @@ def users_remove(user_id: str, request: Request):
         raise HTTPException(400, "You can't remove yourself: ask another owner")
     auth_call(accounts.remove_user, user_id, user)
     return {"removed": user_id}
+
+
+# --------------------------------------------------------------- servers (SSH), owner only
+
+
+class SshSettings(BaseModel):
+    enabled: bool
+
+
+class SshServer(BaseModel):
+    name: str
+    host: str
+    port: int = 22
+    user: str = "root"
+
+
+class SshTrust(BaseModel):
+    fingerprint: str
+
+
+class SshAllow(BaseModel):
+    commands: list[str]
+
+
+class SshCommand(BaseModel):
+    command: str
+    timeout: float = 60
+
+
+def ssh_call(fn, *args, **kw):
+    from walaa.tools.registry import ToolError
+
+    try:
+        return fn(*args, **kw)
+    except ToolError as err:
+        raise HTTPException(400, str(err)) from None
+
+
+@app.get("/ssh")
+def ssh_state():
+    """SSH: on or off, whether OpenSSH is here, Walaa's public key, and the servers."""
+    from walaa.tools import ssh
+
+    return {
+        "enabled": ssh.enabled(),
+        "available": bool(ssh.program("ssh")),
+        "publicKey": ssh.public_key(),
+        "servers": ssh.servers(),
+    }
+
+
+@app.put("/ssh/settings")
+def ssh_settings(body: SshSettings, request: Request):
+    from walaa.core import accounts
+    from walaa.tools import ssh
+
+    ssh.set_enabled(body.enabled)
+    accounts.log("ssh turned " + ("on" if body.enabled else "off"), user=getattr(request.state, "user", None))
+    return ssh_state()
+
+
+@app.post("/ssh/key")
+def ssh_key():
+    from walaa.tools import ssh
+
+    return {"publicKey": ssh_call(ssh.make_key)}
+
+
+@app.post("/ssh/servers")
+def ssh_add(body: SshServer):
+    from walaa.tools import ssh
+
+    return ssh_call(ssh.add_server, body.name, body.host, body.port, body.user)
+
+
+@app.post("/ssh/servers/{name}/trust")
+def ssh_trust(name: str, body: SshTrust):
+    from walaa.tools import ssh
+
+    return ssh_call(ssh.trust, name, body.fingerprint)
+
+
+@app.put("/ssh/servers/{name}/allow")
+def ssh_allow(name: str, body: SshAllow):
+    from walaa.tools import ssh
+
+    return ssh_call(ssh.set_allow, name, body.commands)
+
+
+@app.post("/ssh/servers/{name}/test")
+def ssh_test(name: str, request: Request):
+    from walaa.tools import ssh
+
+    return ssh_call(ssh.test, name, by=getattr(request.state, "user", None))
+
+
+@app.post("/ssh/servers/{name}/run")
+def ssh_run(name: str, body: SshCommand, request: Request):
+    """The owner types a command on the Servers page: that is their yes."""
+    from walaa.tools import ssh
+
+    return ssh_call(ssh.execute, name, body.command, body.timeout, by=getattr(request.state, "user", None))
+
+
+@app.delete("/ssh/servers/{name}")
+def ssh_remove(name: str):
+    from walaa.tools import ssh
+
+    ssh_call(ssh.remove_server, name)
+    return {"removed": name}
 
 
 def safe_id(value) -> str:
@@ -1054,6 +1164,10 @@ class Decision(BaseModel):
 def decide_approval(approval_id: str, body: Decision, request: Request):
     from walaa.core import approvals
 
+    asked = approvals.get(approval_id) if re.fullmatch(r"[0-9a-f]{8}", approval_id) else None
+    user = getattr(request.state, "user", None)
+    if asked and asked.get("ownerOnly") and user is not None and user.get("role") != "owner":
+        raise HTTPException(403, "Only an owner can answer this one (a command on a server)")
     try:
         return approvals.public(approvals.decide(approval_id, body.decision, by=who_did(request), edited=body.edited))
     except KeyError:
