@@ -247,7 +247,18 @@ export default function Shell() {
   const nav = (
     <Box sx={{ width: WIDTH, display: "flex", flexDirection: "column", height: "100%" }}>
       <Toolbar variant="dense" />
-      <List dense sx={{ flex: 1, overflowY: "auto", pt: 1.5 }}>
+      <List
+        dense
+        sx={{
+          flex: 1,
+          minHeight: 0, // may shrink below its items: then only the menu scrolls, not the whole sidebar
+          overflowY: "auto",
+          pt: 1.5,
+          scrollbarWidth: "thin",
+          scrollbarColor: "transparent transparent",
+          "&:hover": { scrollbarColor: (t) => `${t.palette.divider} transparent` },
+        }}
+      >
         {GROUPS.map(([title, items]) => (
           <Box key={title || "day"} sx={{ mb: 1 }}>
             {title && (
@@ -303,7 +314,11 @@ export default function Shell() {
           </Box>
         ))}
       </List>
-      <Typography variant="caption" color="text.secondary" sx={{ px: 2.5, py: 1.5 }}>
+      <Typography
+        variant="caption"
+        color="text.secondary"
+        sx={{ px: 2.5, py: 1.5, flexShrink: 0, borderTop: 1, borderColor: "divider" }}
+      >
         {LOCAL ? "Runs on this computer." : "Runs on your server."} Risky steps always ask you.
       </Typography>
     </Box>
@@ -365,6 +380,7 @@ export default function Shell() {
             borderRight: 1,
             borderColor: "divider",
             bgcolor: "background.paper",
+            overflow: "hidden", // the menu inside scrolls by itself when needed
           },
         }}
       >
