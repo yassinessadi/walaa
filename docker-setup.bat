@@ -54,7 +54,7 @@ if not errorlevel 1 (
   where git >nul 2>nul
   if not errorlevel 1 if exist ".git" (
     echo  This folder is in OneDrive: building from the files saved in git.
-    git archive --format=tar HEAD | docker build -t walaa:0.2.0 -
+    git archive --format=tar HEAD | docker build -t walaa:0.3.0 -
     if errorlevel 1 (
       echo  The build didn't work. See the messages above.
       pause

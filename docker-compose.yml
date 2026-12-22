@@ -15,7 +15,7 @@
 services:
   walaa:
     build: .
-    image: walaa:0.2.0
+    image: walaa:0.3.0
     restart: unless-stopped
     ports:
       - "127.0.0.1:4317:4317"

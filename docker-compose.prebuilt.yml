@@ -1,0 +1,66 @@
+# Walaa from the prebuilt, signed image on ghcr.io: nothing to build, on your own computer.
+#
+#   1. Put this file and .env.example in a folder; save .env.example as .env and set a long random
+#      SEARXNG_SECRET in it:  python -c "import secrets; print(secrets.token_hex(32))"
+#   2. docker compose -f docker-compose.prebuilt.yml up -d
+#   3. Open http://localhost:4317
+#
+# Check the image before you run it (the release notes have the exact command):
+#   cosign verify ghcr.io/yassinessadi/walaa:0.3 --certificate-identity-regexp \
+#     '^https://github.com/yassinessadi/walaa/.github/workflows/release.yml@refs/tags/v' \
+#     --certificate-oidc-issuer https://token.actions.githubusercontent.com
+#
+# WALAA_VERSION picks the version (0.3 = the newest 0.3.x). Port 4317 is published on
+# 127.0.0.1 only: other computers can't reach it. Needs Docker Compose 2.23 or newer.
+
+services:
+  walaa:
+    image: ghcr.io/yassinessadi/walaa:${WALAA_VERSION:-0.3}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:4317:4317"
+    volumes:
+      - walaa-data:/data
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      WALAA_SEARCH_ENGINE: searxng
+      WALAA_SEARXNG_URL: http://searxng:8080
+      WALAA_LOCAL_URL: ${WALAA_LOCAL_URL:-http://host.docker.internal:11434/v1}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      - searxng
+
+  searxng:
+    image: searxng/searxng:latest
+    restart: unless-stopped
+    configs:
+      - source: searxng
+        target: /etc/searxng/settings.yml
+    environment:
+      SEARXNG_SECRET: ${SEARXNG_SECRET:?put a long random SEARXNG_SECRET in .env (see .env.example)}
+
+configs:
+  searxng:
+    # The same as docker/searxng/settings.yml: JSON answers on, no rate limiter (only Walaa uses it).
+    content: |
+      use_default_settings: true
+      general:
+        instance_name: "Walaa search"
+      search:
+        safe_search: 1
+        formats:
+          - html
+          - json
+      server:
+        limiter: false
+        image_proxy: false
+        public_instance: false
+      engines:
+        - name: youtube
+          disabled: false
+
+volumes:
+  walaa-data:

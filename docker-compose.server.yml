@@ -16,7 +16,7 @@
 services:
   walaa:
     build: .
-    image: walaa:0.2.0
+    image: walaa:0.3.0
     restart: unless-stopped
     expose:
       - "4317"

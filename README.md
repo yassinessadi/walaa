@@ -136,11 +136,11 @@ Endpoints: `GET /auth/me`, `POST /auth/setup`, `POST /auth/sign-in`, `POST /auth
 Off until the owner turns it on in **Servers (SSH)** (owner-only, in the Connect group). Walaa uses the OpenSSH client already on the computer (Windows 10/11 have it; the Docker image too).
 
 1. **Walaa's key:** press **Make Walaa's key**. Walaa signs in with its own ed25519 key, never a password (password and keyboard sign-in are turned off for every connection). The private half stays in `data/ssh/`; add the public half to the server once (the page shows the line to paste). A user with only the rights Walaa needs is safer than root.
-2. **Add a server:** a name (`web-1`), its address, port and user. Walaa reads the server's fingerprint and shows it; check it on the server (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`) and press **It matches: trust it**. Walaa keeps it in `data/ssh/known_hosts` and refuses the server if it ever changes. Your own `~/.ssh/config` is never read.
-3. **Use it:** in a bloc, `use tool ssh.run with server = "web-1", command = "df -h" -> disk`; an agent with `can use tool ssh.run`. **Every command asks in Needs you first**, showing the exact command, and **only an owner can answer** (members see it but can't approve it). Commands on that server's **Runs without asking** list don't ask: `uptime` allows exactly that; `systemctl status *` allows it followed by plain words, never `; | & $`, quotes or other shell signs. The list starts empty.
+2. **Add a server:** a name (`web-1`), its address, port and user. Walaa reads the server's fingerprint and shows it; check it on the server (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`) and press **It matches: trust it**. Walaa keeps it in `data/ssh/known_hosts` and refuses the server if it ever changes. Your own `~/.ssh/config` is never read, and every connection turns off agent, X11 and port forwarding, local commands and proxy jumps, and never lets the server add keys to Walaa's known_hosts.
+3. **Use it:** in a bloc, `use tool ssh.run with server = "web-1", command = "df -h" -> disk`; an agent with `can use tool ssh.run`. **Every command asks in Needs you first**, showing the exact command, and **only an owner can answer** (members see it but can't approve it). Once Walaa has accounts, **approving it needs the owner's password typed again**: a stolen session, an open laptop or a tapped Telegram button can't run a command (Telegram, the command line and the editor's run panel send you to Needs you; skipping or stopping needs no password). Wrong passwords count toward the sign-in limit. Commands on that server's **Runs without asking** list don't ask: `uptime` allows exactly that; `systemctl status *` allows it followed by plain words, never `; | & $`, quotes or other shell signs. The list starts empty.
 4. The page also has **Run a command yourself** and **Test the connection** (runs `true`). Every command, from anyone or anything, goes into People & access → Activity with its exit code. Output is cut at 20,000 characters; a command stops after its timeout (60 s, at most 10 minutes).
 
-Endpoints (owner only): `GET /ssh`, `PUT /ssh/settings` (`enabled`), `POST /ssh/key`, `POST /ssh/servers` (`name`, `host`, `port`, `user`), `POST /ssh/servers/{name}/trust` (`fingerprint`), `PUT /ssh/servers/{name}/allow` (`commands`), `POST /ssh/servers/{name}/test`, `POST /ssh/servers/{name}/run` (`command`, `timeout`), `DELETE /ssh/servers/{name}`. An approval with `"ownerOnly": true` answers 403 to anyone but an owner.
+Endpoints (owner only): `GET /ssh`, `PUT /ssh/settings` (`enabled`), `POST /ssh/key`, `POST /ssh/servers` (`name`, `host`, `port`, `user`), `POST /ssh/servers/{name}/trust` (`fingerprint`), `PUT /ssh/servers/{name}/allow` (`commands`), `POST /ssh/servers/{name}/test`, `POST /ssh/servers/{name}/run` (`command`, `timeout`), `DELETE /ssh/servers/{name}`. An approval with `"ownerOnly": true` answers 403 to anyone but an owner; with `"stepUp": true`, approving it needs `"password"` in the body (and `"username"` when this computer came in without signing in).
 
 ### "I noticed something"
 
@@ -386,7 +386,7 @@ A sheet cell that starts with `= + - @` gets a `'` in front, so Excel never runs
 
 A **connector** is a tool made from a small JSON file, so Walaa can grow without new Python. On the **Tools** page:
 
-- **Gallery**: ready connectors to install in one click: `weather` and `places` (Open-Meteo), `wikipedia`, `money` (exchange rates, open.er-api.com), `holidays` (Nager.Date), `github` (a repository, its latest release, search), `news` (NewsAPI, needs your free key) and `ntfy` (send a phone notification through ntfy.sh). Installing copies the file; nothing is called until you use it.
+- **Gallery**: ready connectors to install in one click: `weather` and `places` (Open-Meteo), `wikipedia`, `money` (exchange rates, open.er-api.com), `holidays` (Nager.Date), `github` (a repository, its latest release, search), `news` (NewsAPI, needs your free key) `ntfy` (send a phone notification through ntfy.sh), and for your own media server `jellyfin` and `plex` (what is playing, libraries, the latest added, search; a library scan asks first). Installing copies the file; nothing is called until you use it.
 - **New connector**: a form (title, address, key type, actions with their parameters) checked as you type, with the JSON shown beside it. **Import** takes a connector file, **Download** gives one back, so you can share them.
 - Each tool's **Details**: its key, on/off, edit, delete (to the trash), every action with the line to write in a bloc, and **Try it**.
 
@@ -413,7 +413,20 @@ The file is `data/connectors/<name>.json`:
 
 `params` are the values a bloc gives (name → a hint), `fixed` the ones always sent. `auth.type` is `none`, `header` or `query` (with `name`, the header or `?name` the API wants, like `X-Api-Key`) or `bearer`. A `{name}` in a path is filled from the value of that name. Then in a bloc: `use tool weather.now with latitude = 24.7, longitude = 46.7 -> w`.
 
-The safety rules: the address must be `https://` (or `http://` on localhost only); the key is never in the file, it goes in the vault and is sent only to that address; an action that isn't `GET` always asks you first, like any risky tool action (so never from Claude Desktop or the HTTP API); redirects are not followed, answers stop at 2 MB, and errors name the host, never the key. Every call says who it is (`User-Agent: Walaa/<version> (personal desktop assistant; +http://localhost:4317)`), as Wikipedia and other open APIs ask: a nameless client gets a 403. The endpoints: `GET /connectors`, `GET /connectors/gallery`, `POST /connectors/gallery/{name}`, `POST /connectors/check`, `PUT /connectors/{name}`, `PATCH /connectors/{name}` (`{"on": false}`), `DELETE /connectors/{name}`.
+The safety rules: the address must be `https://` (or `http://` on this computer only: `localhost`, `127.0.0.1`, or `host.docker.internal` when Walaa runs in Docker); the key is never in the file, it goes in the vault and is sent only to that address; an action that isn't `GET` always asks you first, like any risky tool action (so never from Claude Desktop or the HTTP API); redirects are not followed, answers stop at 2 MB, and errors name the host, never the key. Every call says who it is (`User-Agent: Walaa/<version> (personal desktop assistant; +http://localhost:4317)`), as Wikipedia and other open APIs ask: a nameless client gets a 403. The endpoints: `GET /connectors`, `GET /connectors/gallery`, `POST /connectors/gallery/{name}`, `POST /connectors/check`, `PUT /connectors/{name}`, `PATCH /connectors/{name}` (`{"on": false}`), `DELETE /connectors/{name}`.
+
+#### Your media server: Jellyfin or Plex
+
+Install `jellyfin` or `plex` from the gallery, then in its **Details** paste the key (Jellyfin: Dashboard → API Keys; Plex: your `X-Plex-Token`) and, if it isn't on this computer's default port, edit the address (`http://localhost:8096` for Jellyfin, `http://localhost:32400` for Plex; from Docker, `http://host.docker.internal:…`). A media server elsewhere on your network over plain `http://` is not allowed (the key would cross the network unencrypted): put it behind `https://`. Reading (now playing, search, latest) runs freely; `refresh` (a library scan) asks you first. In a bloc: `use tool jellyfin.search with searchTerm = "dune" -> found`.
+
+#### Posting: a Telegram channel and Discord
+
+Two built-in tools, `channel` and `discord`, each with one action, `post`. **Every post shows you its full text and waits for your yes** (in the app's Needs you, or on Telegram); with no one to answer it waits and never posts on its own, and never from Claude Desktop or the HTTP API.
+
+- **Telegram channel**: uses your Walaa bot (Settings → Telegram). Add the bot to your channel as an admin allowed to post. `use tool channel.post with channel = "@my_news", text = "…"` (text up to 4096 characters; with `photo = "https://…"` it posts the picture with the text as its caption, up to 1024).
+- **Discord**: in Discord, Server Settings → Integrations → Webhooks → New webhook → Copy URL, then paste it in Tools → Discord (kept encrypted in the vault, like every key). Only a `https://discord.com/api/webhooks/…` address is accepted, and posts can never ping `@everyone`, `@here`, a role or a person (`allowed_mentions` is empty). `use tool discord.post with text = "…"` (up to 2000 characters; `name` changes the name it posts as).
+
+Instagram, Facebook, X and others are not built in: they allow posting only through their own business APIs with app review, and Walaa never logs in to an account as you or drives their websites.
 
 ### Top titles of a year: anime, K-dramas, movies
 
@@ -565,7 +578,7 @@ copy .env.example .env        (then put a long random text after SEARXNG_SECRET=
 docker compose up -d --build
 ```
 
-**If the project is in a OneDrive folder**, some files are OneDrive placeholders that Docker can't read (`invalid file request …`): `docker-setup.bat` sees the OneDrive path and builds from the files saved in git instead (`git archive HEAD | docker build -t walaa:0.2.0 -`), so commit your changes first.
+**If the project is in a OneDrive folder**, some files are OneDrive placeholders that Docker can't read (`invalid file request …`): `docker-setup.bat` sees the OneDrive path and builds from the files saved in git instead (`git archive HEAD | docker build -t walaa:0.3.0 -`), so commit your changes first.
 
 Put your keys in `.env` (see above) or save them in the app; `docker compose down` stops everything, `docker compose logs -f walaa` shows what Walaa is doing. The dashboard is at http://localhost:4317, the practice page at http://localhost:4317/demo, and SearXNG is reachable by Walaa only. What changes in Docker:
 
@@ -576,7 +589,7 @@ Put your keys in `.env` (see above) or save them in the app; `docker compose dow
 - **Ports:** both are published on 127.0.0.1 only. `WALAA_HOST=0.0.0.0` is needed inside the container; the server still refuses requests whose `Host` isn't localhost.
 - Settings you save in the dashboard win over these environment values: `WALAA_SEARCH_ENGINE`, `WALAA_SEARXNG_URL`, `WALAA_LOCAL_URL`.
 
-The image is `walaa:0.2.0` (Python 3.11, `libatomic1` and Playwright's Chromium, about 2.2 GB); it builds the app in a first Node.js stage and keeps only its files. The extension and Telegram work the same way; Claude Desktop needs the Windows install.
+The image is `walaa:0.3.0` (Python 3.11, `libatomic1` and Playwright's Chromium, about 2.2 GB); it builds the app in a first Node.js stage and keeps only its files. The extension and Telegram work the same way; Claude Desktop needs the Windows install.
 
 ## On a server (Dokploy)
 
@@ -596,13 +609,38 @@ Good to know:
 - Don't set `container_name` (Dokploy's logs and metrics need its own names). One Walaa per data volume: don't scale the `walaa` service.
 - Elsewhere (Coolify, a plain VPS with Caddy or nginx): the same `.env`, `docker compose -f docker-compose.server.yml up -d --build`, and send https traffic to the `walaa` container's port 4317.
 
+## Prebuilt images and releases
+
+Each release (a tag like `v0.3.0`, the same as `walaa/__init__.py`) runs every check first, then GitHub builds the Docker image for **amd64 and arm64** (a PC, a VPS, a Raspberry Pi or an ARM server) and publishes it as `ghcr.io/yassinessadi/walaa:<version>` (and `:0.3` for the newest 0.3.x, `:latest`). Nothing is published if a check fails.
+
+**Use it without building** (no Node, no 20-minute build):
+- On your computer: `docker-compose.prebuilt.yml` plus a `.env` with `SEARXNG_SECRET`, then `docker compose -f docker-compose.prebuilt.yml up -d`.
+- On a server (Dokploy): Compose Path `./docker-compose.server-prebuilt.yml`, the same Environment as in **On a server (Dokploy)**. Deploys take seconds.
+- Both files carry SearXNG's settings inside, so they need nothing else from the repository. `WALAA_VERSION` picks the version.
+
+**Check it before you run it.** The image is signed with [cosign](https://docs.sigstore.dev/) without any key to steal: the signature says it was built by this repository's release workflow at that tag. It also carries its software list (SBOM) and build provenance. The release notes show the exact `cosign verify …` command with the image's digest.
+
+**How the workflows stay safe** (`.github/workflows/`):
+- `checks.yml` runs ruff, pytest (with Chromium), Prettier, TypeScript, Vitest and the app build on every push to `main` and every pull request.
+- Each job gets only the permissions it needs: checks can only read; only the image job may push packages and sign; only the release job may make the release.
+- No stored secrets: the only token is the workflow's own short-lived `GITHUB_TOKEN`, so a pull request from a fork can't reach anything.
+- Every action is pinned to a commit, not a tag that can be moved. Values from the tag reach scripts only through environment variables.
+- Dependabot opens weekly pull requests for the actions, Python and npm packages and the base images; each one runs the checks.
+
+**Making a release:**
+1. Set the version in `walaa/__init__.py` (the release refuses a tag that differs) and commit.
+2. `git tag v0.3.0 && git push origin v0.3.0`.
+3. The first time: on GitHub, open the package (your profile → Packages → walaa) → Package settings → **Change visibility → Public**, so anyone can pull it without signing in (while the repository is private, the package starts private).
+
+The release also has `walaa-extension.zip` (unzip, then **Load unpacked** in `chrome://extensions`), the two prebuilt compose files and `.env.example`.
+
 ## Tests
 
 ```
 python -m pytest
 ```
 
-632 tests, about a minute and a half. In `frontend/`, `npm run typecheck` checks the app's TypeScript and `npm run test` runs its Vitest tests. They never touch your own `data/` folder (skills, blocs, searches, memory and trash go to a temporary folder).
+639 tests, about a minute and a half. In `frontend/`, `npm run typecheck` checks the app's TypeScript and `npm run test` runs its Vitest tests. They never touch your own `data/` folder (skills, blocs, searches, memory and trash go to a temporary folder).
 
 ## Code style
 

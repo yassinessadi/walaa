@@ -1,0 +1,74 @@
+# Walaa on a server from the prebuilt, signed image on ghcr.io (nothing to build: quick deploys).
+# docker-compose.server.yml is the same but builds the image from the code.
+#
+# Dokploy: Create Service → Compose → this repository, Compose Path ./docker-compose.server-prebuilt.yml
+#   (or Raw: paste this file)
+#   Environment:  WALAA_PUBLIC_HOSTS=walaa.example.com
+#                 SEARXNG_SECRET=<long random text>
+#                 (any key from .env.example: ANTHROPIC_API_KEY, TELEGRAM_BOT_TOKEN…)
+#   Domains:      service walaa, port 4317, your domain, HTTPS on
+#   Deploy, then open the Logs of walaa: it prints the setup code for the owner account.
+#
+# Elsewhere: put the same values in .env, `docker compose -f docker-compose.server-prebuilt.yml up -d`,
+# and send your proxy's https traffic to the walaa container's port 4317.
+#
+# Unlike docker-compose.yml (for your own computer), no port is published: only the proxy
+# reaches Walaa, and Walaa asks everyone to sign in once the owner account exists.
+
+services:
+  walaa:
+    image: ghcr.io/yassinessadi/walaa:${WALAA_VERSION:-0.3}
+    restart: unless-stopped
+    expose:
+      - "4317"
+    volumes:
+      - walaa-data:/data
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      # The names Walaa is reached at, comma-separated (it refuses any other Host).
+      WALAA_PUBLIC_HOSTS: ${WALAA_PUBLIC_HOSTS:?set WALAA_PUBLIC_HOSTS to your domain, e.g. walaa.example.com}
+      # The proxy adds the visitor's address: used for sign-in limits and the activity log.
+      WALAA_TRUST_PROXY: "1"
+      WALAA_SEARCH_ENGINE: searxng
+      WALAA_SEARXNG_URL: http://searxng:8080
+      # Ollama on the server itself (it must listen on 0.0.0.0, OLLAMA_HOST=0.0.0.0),
+      # or any OpenAI-compatible address.
+      WALAA_LOCAL_URL: ${WALAA_LOCAL_URL:-http://host.docker.internal:11434/v1}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      - searxng
+
+  searxng:
+    image: searxng/searxng:latest
+    restart: unless-stopped
+    configs:
+      - source: searxng
+        target: /etc/searxng/settings.yml
+    environment:
+      SEARXNG_SECRET: ${SEARXNG_SECRET:?put a long random SEARXNG_SECRET in the environment}
+
+configs:
+  searxng:
+    # The same as docker/searxng/settings.yml: JSON answers on, no rate limiter (only Walaa uses it).
+    content: |
+      use_default_settings: true
+      general:
+        instance_name: "Walaa search"
+      search:
+        safe_search: 1
+        formats:
+          - html
+          - json
+      server:
+        limiter: false
+        image_proxy: false
+        public_instance: false
+      engines:
+        - name: youtube
+          disabled: false
+
+volumes:
+  walaa-data:
