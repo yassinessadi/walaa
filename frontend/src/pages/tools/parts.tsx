@@ -1,4 +1,5 @@
 import ApiOutlined from "@mui/icons-material/ApiOutlined";
+import DesktopWindowsOutlined from "@mui/icons-material/DesktopWindowsOutlined";
 import ContentCopyOutlined from "@mui/icons-material/ContentCopyOutlined";
 import LinkOutlined from "@mui/icons-material/LinkOutlined";
 import LanguageOutlined from "@mui/icons-material/LanguageOutlined";
@@ -33,7 +34,13 @@ const ICONS: Record<string, ComponentType<{ sx?: object }>> = {
   browser: OpenInBrowserOutlined,
   sheet: TableChartOutlined,
   titles: MovieOutlined,
+  desktop: DesktopWindowsOutlined,
 };
+
+/** The icon drawn for a built-in tool without a logo (desktop, web…), if there is one. */
+export function drawnOf(name: string): ComponentType<{ sx?: object }> | undefined {
+  return ICONS[name];
+}
 
 const HUES = ["#4f46e5", "#0ea5e9", "#16a34a", "#f59e0b", "#ec4899", "#8b5cf6", "#14b8a6", "#ef4444"];
 
@@ -49,6 +56,25 @@ function lightness(hex: string): number {
   const n = parseInt(hex, 16);
   const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
   return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+}
+
+/** Only a tool's logo or picture (no tile): for the editor's steps, which draw their own tile. */
+export function ToolGlyph({ icon, size = 20 }: { icon: Icon; size?: number }) {
+  if (icon.kind === "file")
+    return <Box component="img" src={icon.url} alt="" sx={{ width: size, height: size, objectFit: "contain" }} />;
+  const dark = lightness(icon.hex) < 0.2;
+  return (
+    <Box component="svg" viewBox="0 0 24 24" role="img" aria-label={icon.title} sx={{ width: size, height: size }}>
+      <title>{icon.title}</title>
+      <path d={icon.path} fill={dark ? "currentColor" : `#${icon.hex}`} />
+    </Box>
+  );
+}
+
+/** The color a logo stands for (near-black ones: none, they take the text color). */
+export function logoColor(icon: Icon | null | undefined): string | null {
+  if (!icon || icon.kind !== "brand" || lightness(icon.hex) < 0.2) return null;
+  return `#${icon.hex}`;
 }
 
 /** The square with a tool's icon: its logo, your own picture, a drawn icon, or a plain one. */

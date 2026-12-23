@@ -36,14 +36,19 @@ def http_url(url: str) -> str | None:
     return url if parts.scheme in ("http", "https") and parts.netloc else None
 
 
-def engine_results(query: str, http=None) -> list[dict]:
-    """[{title, url, snippet}] from the engine chosen in Settings."""
+def engine_results(query: str, http=None, category: str = "", limit: int = MAX_RESULTS) -> list[dict]:
+    """[{title, url, snippet, image?}] from the engine chosen in Settings. category "images" asks
+    SearXNG for its picture results (Brave's web results already carry thumbnails)."""
     engine = settings.search_engine()
     client = http or httpx
     try:
         if engine == "searxng":
             base = settings.searxng_url()
-            r = client.get(f"{base}/search", params={"q": query, "format": "json"}, timeout=20.0)
+            r = client.get(
+                f"{base}/search",
+                params={"q": query, "format": "json", **({"categories": category} if category else {})},
+                timeout=20.0,
+            )
             if r.status_code == 403:
                 raise SearchError("SearXNG refused JSON answers: add “json” under search → formats in its settings.yml")
             r.raise_for_status()
@@ -94,7 +99,7 @@ def engine_results(query: str, http=None) -> list[dict]:
             if image and image.startswith("https://"):
                 found["image"] = image
             out.append(found)
-        if len(out) >= MAX_RESULTS:
+        if len(out) >= limit:
             break
     return out
 

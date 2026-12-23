@@ -46,6 +46,8 @@ RUN python3 -m pip install --retries 5 --timeout 60 -r requirements.txt \
 
 COPY walaa ./walaa
 COPY examples ./examples
+# The Chrome extension, so the app can offer it as a download (Tools → Plugins).
+COPY extension ./extension
 COPY LICENSE.md ./LICENSE.md
 COPY --from=app /app-build ./frontend/dist
 

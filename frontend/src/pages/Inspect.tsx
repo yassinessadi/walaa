@@ -308,7 +308,8 @@ function Detail({ k }: { k: string }) {
   );
 }
 
-/** What blocs and agents did, step by step: each agent's thought, action, input and result. */
+/** What blocs and agents did, step by step: each agent's thought, action, input and result.
+ * Shown in History → Step by step (/history/steps, /history/steps/<run>). */
 export default function Inspect() {
   const { run: picked } = useParams();
   const go = useNavigate();
@@ -339,13 +340,10 @@ export default function Inspect() {
 
   return (
     <Stack spacing={2}>
-      <Box>
-        <Typography variant="h5">Inspect</Typography>
-        <Typography color="text.secondary">
-          What your blocs and agents did, step by step: what each agent thought, what it chose to do, with what, and what came
-          back. Live while it runs; kept with each run on this computer.
-        </Typography>
-      </Box>
+      <Typography variant="body2" color="text.secondary">
+        What your blocs and agents did, step by step: what each agent thought, what it chose to do, with what, and what came back.
+        Live while it runs; kept with each run on this computer.
+      </Typography>
       {error && <Alert severity="error">Can't reach Walaa: {error}</Alert>}
       <Box
         sx={{
@@ -375,7 +373,7 @@ export default function Inspect() {
                 bgcolor: showing === keyOf(r) || showing === r.file ? "action.selected" : undefined,
               }}
             >
-              <CardActionArea onClick={() => go(`/inspect/${encodeURIComponent(keyOf(r))}`)} sx={{ px: 1.5, py: 1 }}>
+              <CardActionArea onClick={() => go(`/history/steps/${encodeURIComponent(keyOf(r))}`)} sx={{ px: 1.5, py: 1 }}>
                 <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
                   <Typography sx={{ fontWeight: 600, flex: 1, minWidth: 0 }} noWrap>
                     {nameOf(r.bloc)}

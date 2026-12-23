@@ -15,6 +15,7 @@ import { useMemo, useState } from "react";
 import { StepIcon } from "./icons";
 import { colorOf } from "./steps";
 import { grouped, search, type Item } from "./templates";
+import { ToolIcon } from "../pages/tools/parts";
 
 /** The square with a step's icon, in its color. */
 export function IconTile({ kind, size = 32 }: { kind: string; size?: number }) {
@@ -53,7 +54,7 @@ export function ItemRow({ item, onPick, draggable }: { item: Item; onPick: (i: I
       sx={{ borderRadius: 1.5, gap: 1.25, py: 0.5, opacity: item.off ? 0.6 : 1, cursor: draggable ? "grab" : "pointer" }}
     >
       <ListItemIcon sx={{ minWidth: 0 }}>
-        <IconTile kind={item.kind} />
+        {item.tool ? <ToolIcon name={item.tool} icon={item.icon} size={32} /> : <IconTile kind={item.kind} />}
       </ListItemIcon>
       <ListItemText
         primary={item.label}

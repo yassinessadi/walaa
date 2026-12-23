@@ -1,0 +1,249 @@
+"""Find by picture: the picture you give, the part you pick, look-alikes in your folders, on the
+web (re-ranked by how they look) and, only when asked, with Google; and the similarity map."""
+
+import base64
+import io
+
+import numpy as np
+import pytest
+from fastapi.testclient import TestClient
+from PIL import Image
+
+from walaa.find import bypicture, jobs
+from walaa.find import websearch as ws
+from walaa.tools import files, images, pictures
+from walaa.tools.registry import ToolError
+
+RED, PINK, BLUE = (220, 20, 20), (230, 60, 60), (20, 20, 220)
+
+
+def png(color, size=(40, 30)) -> bytes:
+    out = io.BytesIO()
+    Image.new("RGB", size, color).save(out, "PNG")
+    return out.getvalue()
+
+
+def colour(p):
+    """A stand-in for CLIP: the picture's mean colour, as a unit vector."""
+    with Image.open(p) as im:
+        v = np.asarray(im.convert("RGB"), dtype=np.float32).reshape(-1, 3).mean(0)
+    return v / np.linalg.norm(v)
+
+
+@pytest.fixture
+def here(tmp_path, monkeypatch):
+    monkeypatch.setattr(bypicture, "PICS", tmp_path / "finds" / "pictures")
+    bypicture.VECTORS.clear()
+    root = tmp_path / "Shop"
+    root.mkdir()
+    for name, c in (("red-bag.png", RED), ("pink-bag.png", PINK), ("blue-bag.png", BLUE)):
+        (root / name).write_bytes(png(c))
+    files.add_folder("shop", str(root))
+    monkeypatch.setattr(bypicture, "_vectors", lambda engine: ("onnx", colour))
+    monkeypatch.setattr(pictures, "clip_words", lambda text: np.zeros(3, dtype=np.float32))
+    monkeypatch.setattr(bypicture, "engines", lambda: {"naming": False, "objects": ["onnx"], "vectors": ["onnx"]})
+    return root
+
+
+def test_take_a_picture_three_ways(here):
+    got = bypicture.take(upload="data:image/png;base64," + base64.b64encode(png(RED)).decode(), name="bag.png")
+    assert got["width"] == 40 and got["from"] == "upload" and bypicture.source_of(got["id"]).suffix == ".png"
+    assert bypicture.take(path="shop/blue-bag.png")["from"] == "folder"
+    with pytest.raises(ToolError, match="isn't a picture"):
+        bypicture.take(upload=base64.b64encode(b"<script>not a picture</script>").decode())
+    with pytest.raises(ToolError, match="couldn't get a picture"):
+        bypicture.take(url="http://192.168.1.1/cam.jpg")  # never the home network
+    with pytest.raises(ToolError, match="give a picture"):
+        bypicture.take()
+    with pytest.raises(ToolError, match="no such"):
+        bypicture.source_of("../../secrets")
+
+
+def test_look_alikes_in_your_folders_come_first_and_link_up(here):
+    pid = bypicture.take(upload=base64.b64encode(png(RED)).decode())["id"]
+    found = bypicture.search(pid, {"folders": ["shop"], "web": False})
+    names = [r["title"] for r in found["results"]]
+    assert names[:2] == ["red-bag.png", "pink-bag.png"] and names[-1] == "blue-bag.png"
+    assert found["results"][0]["image"].startswith("/files/picture?path=shop")
+    assert all("_v" not in r for r in found["results"])
+    graph = found["map"]
+    assert graph["nodes"][0]["kind"] == "you"
+    by_title = {n["title"]: n for n in graph["nodes"]}
+    assert by_title["red-bag.png"]["group"] == by_title["pink-bag.png"]["group"] == graph["nodes"][0]["group"]
+    assert by_title["blue-bag.png"]["group"] != graph["nodes"][0]["group"]
+    assert bypicture.get(pid)["id"] == pid and bypicture.list_searches()[0]["count"] == 3
+
+
+def test_the_part_you_pick_is_what_is_looked_for(here):
+    pic = Image.new("RGB", (100, 100), BLUE)
+    pic.paste(Image.new("RGB", (50, 100), RED), (0, 0))  # left half red, right half blue
+    out = io.BytesIO()
+    pic.save(out, "PNG")
+    pid = bypicture.take(upload=base64.b64encode(out.getvalue()).decode())["id"]
+    found = bypicture.search(pid, {"folders": ["shop"], "web": False, "box": [0.5, 0, 1, 1]})
+    assert found["results"][0]["title"] == "blue-bag.png"
+    assert found["picture"]["image"].endswith("/part")
+    with pytest.raises(ToolError, match="too small"):
+        bypicture.search(pid, {"box": [0.1, 0.1, 0.105, 0.105]})
+
+
+def test_web_results_are_sorted_by_how_they_look(here, monkeypatch):
+    pid = bypicture.take(upload=base64.b64encode(png(RED)).decode())["id"]
+    asked = []
+
+    def results(q, http=None, category="", limit=8):
+        asked.append((q, category))
+        return [
+            {"title": "Blue bag", "url": "https://shop.test/blue", "image": "https://img.test/blue.png", "snippet": ""},
+            {"title": "Red bag", "url": "https://shop.test/red", "image": "https://img.test/red.png", "snippet": ""},
+        ]
+
+    monkeypatch.setattr(ws, "engine_results", results)
+    monkeypatch.setattr(bypicture, "_searxng", lambda: False)
+    thumbs = {"https://img.test/blue.png": png(BLUE), "https://img.test/red.png": png(RED)}
+    monkeypatch.setattr(bypicture, "_fetch", lambda url, limit, http=None: thumbs.get(url))
+    found = bypicture.search(pid, {"words": "leather bag", "web": True})
+    assert asked == [("leather bag", "")]  # no local model: your words are the search
+    assert [r["title"] for r in found["results"]] == ["Red bag", "Blue bag"]
+    assert found["results"][0]["score"] > found["results"][1]["score"]
+
+
+def test_google_only_when_asked(here, monkeypatch):
+    pid = bypicture.take(upload=base64.b64encode(png(RED)).decode())["id"]
+    sent = []
+
+    def detect(image, count=20):
+        sent.append(image)
+        return {"guess": "red handbag", "results": [{"kind": "same", "title": "x", "url": "https://g.test/1", "image": ""}]}
+
+    monkeypatch.setattr(images, "web_detection", detect)
+    bypicture.search(pid, {"web": False})
+    assert not sent
+    found = bypicture.search(pid, {"web": False, "google": True})
+    assert len(sent) == 1 and found["summary"] == "red handbag" and found["results"][0]["match"] == "same"
+
+
+def test_objects_become_fractions(here, monkeypatch):
+    pid = bypicture.take(upload=base64.b64encode(png(RED, (200, 100))).decode())["id"]
+    monkeypatch.setattr(pictures, "onnx_detect", lambda p: [{"label": "bag", "confidence": 0.9, "box": [50, 25, 150, 75]}])
+    assert bypicture.objects(pid) == [{"label": "bag", "confidence": 0.9, "box": [0.25, 0.25, 0.75, 0.75]}]
+
+
+def test_routes(here, monkeypatch):
+    from walaa.web import server
+
+    c = TestClient(server.app, base_url="http://localhost:4317", client=("127.0.0.1", 50000))
+    got = c.post("/finds/picture/take", json={"upload": base64.b64encode(png(RED)).decode(), "name": "bag.png"})
+    assert got.status_code == 200, got.text
+    pid = got.json()["id"]
+    assert c.get(f"/finds/picture/{pid}/image").headers["content-type"] == "image/png"
+    assert c.get(f"/finds/picture/{pid}/other").status_code == 404
+    assert c.post("/finds/picture/take", json={"upload": "bm90IGEgcGljdHVyZQ=="}).status_code == 400
+    assert c.get(f"/finds/picture/{pid}").status_code == 404  # not searched yet
+    job = c.post(f"/finds/picture/{pid}/start", json={"folders": ["shop"], "web": False}).json()
+    for _ in range(100):
+        if jobs.get(job["id"])["status"] != "running":
+            break
+        import time
+
+        time.sleep(0.05)
+    assert jobs.get(job["id"])["status"] == "done", jobs.get(job["id"])
+    assert c.get(f"/finds/picture/{pid}").json()["results"][0]["title"] == "red-bag.png"
+    assert c.post("/finds/picture/nope/start", json={}).status_code == 400
+    assert c.delete(f"/finds/picture/{pid}").json() == {"deleted": pid}
+    assert c.get(f"/finds/picture/{pid}/image").status_code == 404
+
+
+def test_results_stream_live_while_searching(here, monkeypatch):
+    pid = bypicture.take(upload=base64.b64encode(png(RED)).decode())["id"]
+    seen = []
+    monkeypatch.setattr(jobs, "live", lambda data: seen.append(data))
+    monkeypatch.setattr(
+        ws,
+        "engine_results",
+        lambda q, http=None, category="", limit=8: [
+            {"title": "Blue", "url": "https://s.test/b", "image": "https://i.test/b.png"},
+            {"title": "Red", "url": "https://s.test/r", "image": "https://i.test/r.png"},
+        ],
+    )
+    monkeypatch.setattr(bypicture, "_searxng", lambda: False)
+    thumbs = {"https://i.test/b.png": png(BLUE), "https://i.test/r.png": png(RED)}
+    monkeypatch.setattr(bypicture, "_fetch", lambda url, limit, http=None: thumbs.get(url))
+    bypicture.search(pid, {"folders": ["shop"], "words": "bag", "web": True})
+    assert seen[0]["count"] == 3 and seen[0]["results"][0]["title"] == "red-bag.png"  # your folder first
+    assert seen[1]["query"] == "bag" and seen[1]["count"] == 5  # then the web, not compared yet
+    assert all("_v" not in r for snap in seen for r in snap["results"])
+    assert any(s.get("comparing") for s in seen[2:])  # and again as pictures are compared
+
+
+def _shop(results_by_query):
+    """A stand-in search engine: each search gives its own results."""
+    asked = []
+
+    def results(q, http=None, category="", limit=8):
+        asked.append(q)
+        return [
+            {"title": t, "url": f"https://{host}/{t.replace(' ', '-')}", "image": f"https://img.test/{c}.png", "snippet": ""}
+            for t, host, c in results_by_query.get(q, [])
+        ]
+
+    return asked, results
+
+
+def test_deep_search_plans_learns_and_stops(here, monkeypatch):
+    pid = bypicture.take(upload=base64.b64encode(png(RED)).decode())["id"]
+    monkeypatch.setattr(bypicture, "engines", lambda: {"naming": True, "objects": [], "vectors": ["onnx"]})
+    monkeypatch.setattr(bypicture, "_searxng", lambda: False)
+    thumbs = {f"https://img.test/{n}.png": png(c) for n, c in (("red", RED), ("pink", PINK), ("blue", BLUE))}
+    monkeypatch.setattr(bypicture, "_fetch", lambda url, limit, http=None: thumbs.get(url))
+    asked, results = _shop(
+        {
+            "red handbag": [("Acme Rosa red bag", "a.test", "pink"), ("Blue tote", "b.test", "blue")],
+            "sac rouge": [("Sac Acme Rosa", "c.test", "pink")],
+            "acme rosa bag": [("Acme Rosa original red", "d.test", "red")],
+        }
+    )
+    monkeypatch.setattr(ws, "engine_results", results)
+    prompts = []
+
+    def model(p, task, schema, model="", http=None, max_tokens=700):
+        prompts.append(task)
+        if "learned" in schema["properties"]:
+            if len(prompts) == 2:
+                assert "Acme Rosa red bag" in task and "Blue tote" not in task  # only the closest teach it
+                return {"learned": "It is the Acme Rosa bag.", "queries": ["acme rosa bag", "red handbag"]}
+            return {"learned": "Nothing new.", "queries": ["acme rosa bag"]}  # already done
+        return {"what": "a red handbag", "kind": "product", "colour": "red", "queries": ["red handbag", "sac rouge"]}
+
+    monkeypatch.setattr(pictures, "ask_picture", model)
+    found = bypicture.search(pid, {"web": True, "deep": True, "rounds": 3})
+    assert asked == ["red handbag", "sac rouge", "acme rosa bag"]  # never the same search twice
+    r1, r2, r3 = found["rounds"]
+    assert r1["saw"]["what"] == "a red handbag" and r1["queries"] == {"red handbag": 2, "sac rouge": 1}
+    assert r2["learned"] == "It is the Acme Rosa bag." and r2["queries"] == {"acme rosa bag": 1} and r2["better"]
+    assert r3["stop"].startswith("Nothing new")
+    assert found["summary"] == "a red handbag" and found["results"][0]["title"] == "Acme Rosa original red"
+    assert found["results"][0]["round"] == 2 and found["results"][0]["query"] == "acme rosa bag"
+
+
+def test_deep_search_without_a_model_uses_shared_words(here, monkeypatch):
+    pid = bypicture.take(upload=base64.b64encode(png(RED)).decode())["id"]
+    monkeypatch.setattr(bypicture, "_searxng", lambda: False)
+    thumbs = {f"https://img.test/{n}.png": png(c) for n, c in (("red", RED), ("pink", PINK))}
+    monkeypatch.setattr(bypicture, "_fetch", lambda url, limit, http=None: thumbs.get(url))
+    many = [(f"Zorro Velvet clutch {i}", f"s{i}.test", "pink") for i in range(5)]
+    asked, results = _shop({"bag": many, "zorro velvet clutch bag": [("Zorro velvet clutch red", "z.test", "red")]})
+    monkeypatch.setattr(ws, "engine_results", results)
+    found = bypicture.search(pid, {"words": "bag", "web": True, "deep": True, "rounds": 2})
+    assert asked == ["bag", "zorro velvet clutch bag"]
+    assert found["rounds"][1]["learned"].startswith("The closest results share")
+
+
+def test_one_site_does_not_fill_the_list(here, monkeypatch):
+    pid = bypicture.take(upload=base64.b64encode(png(RED)).decode())["id"]
+    monkeypatch.setattr(bypicture, "_searxng", lambda: False)
+    monkeypatch.setattr(bypicture, "_fetch", lambda url, limit, http=None: None)
+    asked, results = _shop({"bag": [(f"Bag {i}", "www.big.test", "red") for i in range(6)] + [("Other", "o.test", "red")]})
+    monkeypatch.setattr(ws, "engine_results", results)
+    found = bypicture.search(pid, {"words": "bag", "web": True})
+    assert [r["title"] for r in found["results"]] == ["Bag 0", "Bag 1", "Bag 2", "Other"]

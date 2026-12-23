@@ -2468,11 +2468,40 @@ def delete(name: str) -> bool:
     return False
 
 
+USES_TOOL = re.compile(r"\buse tool ([a-z0-9_]+)\.", re.IGNORECASE)
+
+
+def looks(text: str) -> dict:
+    """What a bloc works with, for its icon in lists: the tools it uses, the logo of the first one
+    that has one, and a kind (desktop, agent, web, ai or bloc) for the ones without a logo."""
+    from walaa.core import icons
+    from walaa.tools.registry import TOOLS
+
+    uses = list(dict.fromkeys(m.lower() for m in USES_TOOL.findall(text)))
+    icon = None
+    if uses:  # the first tool it uses gives its look: a desktop task stays a desktop task
+        tool = TOOLS.get(uses[0])
+        icon = icons.of(uses[0], tool.icon if tool else "")
+    starts = {line.strip().split(" ")[0] for line in text.splitlines() if line.strip()}
+    if "desktop" in uses:
+        kind = "desktop"
+    elif re.search(r"^\s*(agent|ask agent)\b", text, re.MULTILINE):
+        kind = "agent"
+    elif starts & {"find", "open"} or re.search(r"^\s*read page\b", text, re.MULTILINE):
+        kind = "web"
+    elif re.search(r"^\s*ask ai\b", text, re.MULTILINE):
+        kind = "ai"
+    else:
+        kind = "bloc"
+    return {"tools": uses[:8], "icon": icon, "look": kind}
+
+
 def list_blocs() -> list:
     BLOCS.mkdir(parents=True, exist_ok=True)
     out = []
     for f in sorted(BLOCS.glob("*.bloc")):
-        info = check(f.read_text(encoding="utf-8"))
+        text = f.read_text(encoding="utf-8")
+        info = check(text)
         last = last_run(f.stem)
         out.append(
             {
@@ -2485,6 +2514,7 @@ def list_blocs() -> list:
                 "errors": info["errors"],
                 "inputs": info.get("inputs") or {},
                 "lastRun": last,
+                **looks(text),
             }
         )
     return out

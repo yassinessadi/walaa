@@ -14,7 +14,7 @@ import argparse
 import json
 import sys
 
-from walaa import RECORDINGS, SKILLS
+from walaa import RECORDINGS, ROOT, SKILLS
 
 # Exit codes of "run": 0 done, 1 stopped, 2 failed, 3 waiting for you.
 EXIT_CODES = {"done": 0, "dry-run": 0, "stopped": 1, "failed": 2, "waiting": 3}
@@ -155,6 +155,33 @@ def cmd_bloc(parser, args):
         + (f": {record.get('error')}" if record.get("error") else "")
     )
     sys.exit(0 if record["status"] == "done" else 2)
+
+
+def cmd_extension(args):
+    """The Chrome extension: its state, or a .zip for the Chrome Web Store (you publish it)."""
+    from pathlib import Path
+
+    from walaa.core import extension
+
+    if args.extension_command == "status":
+        s = extension.status()
+        seen = "connected" if s["connected"] else "not seen lately"
+        print(f"Extension here: {s['version'] or 'not in this install'} · in Chrome: {s['installed'] or 'never seen'} ({seen})")
+        p = s["policy"]
+        print(f"May teach: {'yes' if p['teach'] else 'no'} · may read a page: {'yes' if p['read'] else 'no'}")
+        print(f"Sites: {', '.join(p['sites']) or 'any you allow in Chrome'} · Chrome allows: {', '.join(s['granted']) or 'none'}")
+        return 0
+    try:
+        name, data = extension.package(for_store=True)
+    except extension.ExtensionError as err:
+        print(f"✗ {err}")
+        return 1
+    folder = Path(args.folder) if args.folder else ROOT / "dist"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / name).write_bytes(data)
+    print(f"✓ {folder / name} ({len(data) // 1024} KB): upload it in the Chrome Web Store Developer Dashboard")
+    print(f"  The listing texts: {extension.STORE / 'LISTING.md'} and PRIVACY.md")
+    return 0
 
 
 def cmd_plugin(parser, args):
@@ -298,6 +325,10 @@ def main(argv=None):
     p.add_argument("target", nargs="?", help="a bloc name, or a path to a .bloc file")
     p.add_argument("-v", "--var", action="append", default=[], metavar="NAME=VALUE", help="set an input")
 
+    p = sub.add_parser("extension", help="the Chrome extension: status, or pack a .zip for the Chrome Web Store")
+    p.add_argument("extension_command", choices=["status", "pack"])
+    p.add_argument("--folder", help="pack: where to write the .zip (default: dist/)")
+
     p = sub.add_parser("plugin", help="plugins (docs/PLUGINS.md): make, check, pack, install, list, remove")
     p.add_argument("plugin_command", choices=["new", "make", "check", "pack", "install", "list", "remove"])
     p.add_argument("target", nargs="?", help="a plugin's name, folder or .zip")
@@ -350,6 +381,9 @@ def main(argv=None):
         cmd_approvals(args)
     elif args.command == "bloc":
         cmd_bloc(parser, args)
+    elif args.command == "extension":
+        if cmd_extension(args):
+            sys.exit(1)
     elif args.command == "plugin":
         cmd_plugin(parser, args)
     elif args.command == "mcp":

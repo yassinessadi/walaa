@@ -1,6 +1,8 @@
 import AutoAwesomeOutlined from "@mui/icons-material/AutoAwesomeOutlined";
 import CloseOutlined from "@mui/icons-material/CloseOutlined";
 import GridViewOutlined from "@mui/icons-material/GridViewOutlined";
+import ImageSearchOutlined from "@mui/icons-material/ImageSearchOutlined";
+import SearchOutlined from "@mui/icons-material/SearchOutlined";
 import ViewListOutlined from "@mui/icons-material/ViewListOutlined";
 import {
   Accordion,
@@ -28,10 +30,11 @@ import {
 } from "@mui/material";
 import ExpandMoreOutlined from "@mui/icons-material/ExpandMoreOutlined";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link as RouterLink, useLocation, useNavigate, useParams } from "react-router";
+import { Link as RouterLink, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { api, type Find as FindData, type FindJob, type FindRequest, type GivenPage, type Health } from "../api";
 import { messageOf, useNotify } from "../notify";
 import { friendlyError, plural, when } from "../words";
+import ByPicture from "./find/ByPicture";
 import Result, { KIND_ICON } from "./find/Result";
 
 const EXAMPLES = [
@@ -145,7 +148,37 @@ function Confirm({
 }
 
 /** Find anything: things to buy, places, videos, articles, services. */
+/** Find anything: by words (the default) or by a picture. */
 export default function Find() {
+  const { id } = useParams();
+  const [params] = useSearchParams();
+  const navigate = useNavigate();
+  const byPicture = !id && params.get("by") === "picture";
+  return (
+    <Stack spacing={3} sx={{ maxWidth: 1300 }}>
+      <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 1 }}>
+        <Typography variant="h5">Find anything</Typography>
+        <ToggleButtonGroup
+          size="small"
+          exclusive
+          value={byPicture ? "picture" : "words"}
+          onChange={(_, v) => v && navigate(v === "picture" ? "/find?by=picture" : "/find")}
+          aria-label="Find by"
+        >
+          <ToggleButton value="words">
+            <SearchOutlined fontSize="small" sx={{ mr: 0.75 }} /> By words
+          </ToggleButton>
+          <ToggleButton value="picture">
+            <ImageSearchOutlined fontSize="small" sx={{ mr: 0.75 }} /> By picture
+          </ToggleButton>
+        </ToggleButtonGroup>
+      </Stack>
+      {byPicture ? <ByPicture /> : <ByWords />}
+    </Stack>
+  );
+}
+
+function ByWords() {
   const { id } = useParams();
   const draft = (useLocation().state ?? {}) as { query?: string; location?: string };
   const navigate = useNavigate();
@@ -190,7 +223,7 @@ export default function Find() {
     api
       .findJobs()
       .then((jobs) => {
-        const running = jobs.find((j) => j.status === "running");
+        const running = jobs.find((j) => j.status === "running" && !j.request.picture);
         if (running) {
           setJob(running);
           setBusy(running.request.page ? "page" : "search");
@@ -309,8 +342,7 @@ export default function Find() {
     .slice(0, 12);
 
   return (
-    <Stack spacing={3} sx={{ maxWidth: 1300 }}>
-      <Typography variant="h5">Find anything</Typography>
+    <>
       <Box
         sx={{
           display: "grid",
@@ -767,6 +799,6 @@ export default function Find() {
           }
         }}
       />
-    </Stack>
+    </>
   );
 }

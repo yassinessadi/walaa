@@ -58,8 +58,14 @@ def question(values: dict) -> str:
 
 
 def similar(values: dict) -> dict:
-    count = number(values.get("count"), 20, 1, 50)
-    body = {"requests": [{"image": image_of(values), "features": [{"type": "WEB_DETECTION", "maxResults": count}]}]}
+    return web_detection(image_of(values), number(values.get("count"), 20, 1, 50))
+
+
+def web_detection(image: dict, count: int = 20) -> dict:
+    """Google's Web Detection for one picture ({"content": base64} or {"source": {"imageUri": …}})."""
+    if not _key():
+        raise ToolError("add your Google Cloud Vision key first, in Tools → Image search")
+    body = {"requests": [{"image": image, "features": [{"type": "WEB_DETECTION", "maxResults": count}]}]}
     try:
         r = httpx.post(address("google.vision"), params={"key": _key()}, json=body, timeout=TIMEOUT)
         data = r.json()

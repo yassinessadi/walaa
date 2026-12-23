@@ -19,9 +19,10 @@ import {
   Typography,
 } from "@mui/material";
 import { useCallback, useEffect, useState } from "react";
-import { Link as RouterLink, useNavigate, useParams } from "react-router";
+import { Link as RouterLink, useLocation, useNavigate, useParams } from "react-router";
 import { api, type BlocRun, type SkillRun } from "../api";
 import ClearRunsDialog from "../components/ClearRunsDialog";
+import Inspect from "./Inspect";
 import { messageOf, useNotify } from "../notify";
 import { RUN_STATUS, friendlyError, friendlyResult, plural, sourceText, when } from "../words";
 
@@ -192,6 +193,14 @@ function BlocRunRow({ r, onChanged }: { r: BlocRun; onChanged: () => void }) {
         <Button size="small" onClick={() => setOpen(!open)} sx={{ px: 0, minWidth: 0 }}>
           {open ? "Hide what it said" : "What it said"}
         </Button>
+        <Button
+          size="small"
+          component={RouterLink}
+          to={`/history/steps/${encodeURIComponent(r.id ?? r.file)}`}
+          sx={{ ml: 2, px: 0, minWidth: 0 }}
+        >
+          Step by step
+        </Button>
       </Box>
       <Tooltip title="Delete this run's log">
         <IconButton
@@ -217,6 +226,7 @@ function BlocRunRow({ r, onChanged }: { r: BlocRun; onChanged: () => void }) {
 export default function History() {
   const { skill = "" } = useParams();
   const navigate = useNavigate();
+  const steps = useLocation().pathname.startsWith("/history/steps"); // what blocs and agents did, step by step
   const [tab, setTab] = useState<"skills" | "blocs">("skills");
   const [status, setStatus] = useState("all");
   const [shown, setShown] = useState(PAGE);
@@ -251,7 +261,7 @@ export default function History() {
   const names = [...new Set([...(runs ?? []).map((r) => r.skill), ...Object.keys(tasks), skill].filter(Boolean))].sort();
 
   return (
-    <Stack spacing={2.5} sx={{ maxWidth: 1000 }}>
+    <Stack spacing={2.5} sx={{ maxWidth: steps ? 1400 : 1000 }}>
       <Stack direction="row" sx={{ justifyContent: "space-between", alignItems: "flex-start", gap: 2, flexWrap: "wrap" }}>
         <Box>
           <Typography variant="h5">History</Typography>
@@ -259,28 +269,34 @@ export default function History() {
             Every run, newest first. Clearing history removes only these logs, never a skill or a bloc.
           </Typography>
         </Box>
-        <Button color="error" variant="outlined" onClick={() => setClearing(true)}>
-          Clear history…
-        </Button>
+        {!steps && (
+          <Button color="error" variant="outlined" onClick={() => setClearing(true)}>
+            Clear history…
+          </Button>
+        )}
       </Stack>
       <ToggleButtonGroup
         size="small"
         exclusive
-        value={tab}
+        value={steps ? "steps" : tab}
         onChange={(_, v) => {
+          if (v === "steps") return navigate("/history/steps");
           if (v) {
             setTab(v);
             setShown(PAGE);
+            if (steps) navigate("/history");
           }
         }}
       >
         <ToggleButton value="skills">Skills ({runs?.length ?? 0})</ToggleButton>
         <ToggleButton value="blocs">Blocs ({blocRuns.length})</ToggleButton>
+        <ToggleButton value="steps">Step by step</ToggleButton>
       </ToggleButtonGroup>
+      {steps && <Inspect />}
       {error && <Alert severity="error">{error}</Alert>}
       {!runs && !error && <CircularProgress />}
 
-      {runs && tab === "skills" && (
+      {runs && !steps && tab === "skills" && (
         <>
           <Stack direction="row" spacing={2} sx={{ alignItems: "center", flexWrap: "wrap", gap: 1 }}>
             <TextField
@@ -324,7 +340,7 @@ export default function History() {
         </>
       )}
 
-      {runs && tab === "blocs" && (
+      {runs && !steps && tab === "blocs" && (
         <Paper variant="outlined" sx={{ px: 2 }}>
           {blocRuns.length === 0 && (
             <Typography color="text.secondary" sx={{ py: 3, textAlign: "center" }}>

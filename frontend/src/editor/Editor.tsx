@@ -631,8 +631,10 @@ export default function Editor() {
         setEdges((all) => all.filter((e) => e.id !== id));
         setDirty(true);
       },
+      iconOf: (tool) => tools.find((t) => t.name === tool)?.icon,
+      titleOf: (tool) => tools.find((t) => t.name === tool)?.title,
     }),
-    [duplicate, remove, setEdges],
+    [duplicate, remove, setEdges, tools],
   );
 
   const pickQuick = (item: Item) => {
@@ -645,7 +647,16 @@ export default function Editor() {
   // ------------------------------------------------------------------ saving
 
   const start = nodes.find((n) => n.id === "start")?.data.fields as StartFields | undefined;
-  const target = name ?? (newName || slug(start?.name ?? ""));
+  /** A new bloc never takes the place of one you have: "desktop-task" is taken, so "desktop-task-2". */
+  const freeName = (base: string): string => {
+    const taken = new Set(blocs.map((b) => b.name));
+    if (!base || !taken.has(base)) return base;
+    const stem = base.slice(0, 45).replace(/-+$/, ""); // names are 50 characters at most
+    let i = 2;
+    while (taken.has(`${stem}-${i}`)) i++;
+    return `${stem}-${i}`;
+  };
+  const target = name ?? freeName(newName || slug(start?.name ?? ""));
 
   /** Saves; returns the saved bloc's line -> node map, or null when it couldn't. */
   const save = useCallback(async (): Promise<Record<string, string> | null> => {
@@ -654,12 +665,6 @@ export default function Editor() {
       setNodes((all) => all.map((n) => ({ ...n, selected: n.id === "start" })));
       return null;
     }
-    if (
-      !name &&
-      blocs.some((b) => b.name === target) &&
-      !(await confirm(`Replace “${target}”?`, "A bloc with this name exists. Saving puts this one in its place.", "Replace"))
-    )
-      return null;
     try {
       const r = await api.save(target, toGraph(nodes, edges, endNote));
       const lines: Record<string, string> = {};
@@ -680,7 +685,7 @@ export default function Editor() {
       if (e.node) setNodes((all) => all.map((n) => ({ ...n, selected: n.id === e.node })));
       return null;
     }
-  }, [target, name, blocs, nodes, edges, endNote, refreshLists, setNodes, remember, confirm, notify]);
+  }, [target, name, nodes, edges, endNote, refreshLists, setNodes, remember, notify]);
 
   const newBloc = async () => {
     if (await leaveOk()) show(blank(), null);
@@ -851,7 +856,7 @@ export default function Editor() {
             ) : (
               <InputBase
                 value={newName}
-                placeholder={slug(start?.name ?? "") || "file-name"}
+                placeholder={target || "file-name"}
                 title="The file name: lowercase letters, digits and dashes"
                 onChange={(e) => setNewName(slug(e.target.value))}
                 inputProps={{ className: "mono", "aria-label": "File name" }}
@@ -917,6 +922,11 @@ export default function Editor() {
               </MenuItem>
             )}
           </Menu>
+          <Tooltip title="Start a new bloc: it gets its own name, and never replaces one you have">
+            <Button variant="text" size="small" color="inherit" startIcon={<NoteAddOutlined />} onClick={newBloc}>
+              New
+            </Button>
+          </Tooltip>
           <Button variant="outlined" size="small" startIcon={<SaveOutlined />} onClick={() => save()} title="Ctrl+S">
             Save
           </Button>

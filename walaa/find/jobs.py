@@ -24,6 +24,14 @@ def step(text: str):
             del job["steps"][:-50]
 
 
+def live(data: dict):
+    """What the search has found so far, for the page to show before it ends (replaced each time)."""
+    job = getattr(LOCAL, "job", None)
+    if job is not None:
+        with LOCK:
+            job["live"] = data
+
+
 def public(job: dict) -> dict:
     return {k: v for k, v in job.items() if not k.startswith("_")}
 

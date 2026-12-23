@@ -16,6 +16,57 @@ const $ = (id) => document.getElementById(id);
 const send = (msg) => chrome.runtime.sendMessage(msg);
 let pending = null;
 
+// Walaa's policy (what the extension may do, and where), read when the popup opens. Chrome's
+// permission prompt must come straight from your click, so the click checks this copy.
+let rules = { teach: true, read: true, sites: [] };
+const originsOf = (host) => {
+  const h = host.split(":")[0];
+  return [`*://${h}/*`, `*://*.${h}/*`];
+};
+const walaaAllows = (host) => {
+  const h = host.split(":")[0].replace(/^www\./, "");
+  return !rules.sites.length || rules.sites.some((s) => h === s || h.endsWith("." + s));
+};
+
+async function grantedHosts() {
+  const { origins = [] } = await chrome.permissions.getAll();
+  return [
+    ...new Set(
+      origins
+        .map((o) =>
+          o
+            .replace(/^[^:]+:\/\//, "")
+            .replace(/\/.*$/, "")
+            .replace(/^\*\./, ""),
+        )
+        .filter((h) => h && h !== "*" && !h.startsWith("localhost") && !h.startsWith("127.0.0.1")),
+    ),
+  ];
+}
+
+// The sites Chrome lets Walaa touch, each with Remove (Chrome forgets it at once).
+async function showGranted() {
+  const hosts = await grantedHosts();
+  const list = $("granted");
+  list.replaceChildren();
+  $("grantedNone").hidden = hosts.length > 0;
+  for (const h of hosts) {
+    const row = document.createElement("li");
+    const name = document.createElement("span");
+    name.textContent = h;
+    const remove = document.createElement("button");
+    remove.className = "link";
+    remove.textContent = "Remove";
+    remove.addEventListener("click", async () => {
+      await chrome.permissions.remove({ origins: originsOf(h) });
+      await send({ kind: "walaa-hello" });
+      showGranted();
+    });
+    row.append(name, remove);
+    list.append(row);
+  }
+}
+
 function show(session) {
   $("idle").hidden = !!session;
   $("recording").hidden = !session;
@@ -53,6 +104,12 @@ function readThisPage() {
 
 async function readPage() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!rules.read) return message("Reading a page is turned off in Walaa.");
+  try {
+    if (!walaaAllows(new URL(tab.url).host)) return message("Walaa doesn't allow this site. Add it in Walaa first.");
+  } catch {
+    return message("Open a web page first.");
+  }
   const btn = $("readPage");
   btn.disabled = true;
   btn.textContent = "Reading…";
@@ -65,6 +122,7 @@ async function readPage() {
     });
     const data = await res.json().catch(() => ({}));
     if (res.status === 401) throw new Error("Walaa asks for sign-in: paste an access token under “Connection” below");
+    if (res.status === 403) throw new Error(data.detail || "Walaa said no");
     if (!res.ok) throw new Error(data.detail || `Walaa answered ${res.status}`);
     message(`Walaa has this page ✓ (${data.links} links).\nOpen Walaa → Find for me and press “Find in this page”.`);
     btn.textContent = "Read again";
@@ -95,7 +153,32 @@ async function init() {
   } catch {}
   const { session } = await send({ kind: "walaa-status" });
   show(session);
+  await connect();
+  showGranted();
   if (!session) await usePlan();
+}
+
+// Is Walaa there, and what does it allow? The answer decides what this popup offers.
+async function connect() {
+  $("version").textContent = `v${chrome.runtime.getManifest().version}`;
+  try {
+    const res = await walaa("/extension/policy");
+    if (res.status === 401) throw new Error("sign-in");
+    if (!res.ok) throw new Error(String(res.status));
+    rules = await res.json();
+    $("state").textContent = "Connected to Walaa";
+    $("state").className = "state on";
+    send({ kind: "walaa-hello" });
+  } catch (err) {
+    const { policy } = await chrome.storage.local.get("policy");
+    if (policy) rules = policy;
+    $("state").textContent = err.message === "sign-in" ? "Walaa asks for sign-in (Connection below)" : "Walaa isn't answering";
+    $("state").className = "state off";
+  }
+  $("teachOff").hidden = rules.teach;
+  $("idleForm").hidden = !rules.teach;
+  $("readBox").hidden = !rules.read;
+  $("walaaSites").textContent = rules.sites.length ? `Walaa allows: ${rules.sites.join(", ")}` : "";
 }
 
 // If you started "Teach a new task" in the dashboard, fill in what you wrote there.
@@ -116,14 +199,28 @@ async function usePlan() {
 $("start").addEventListener("click", async () => {
   const allowedHosts = $("hosts")
     .value.split(",")
-    .map((h) => h.trim().toLowerCase())
+    .map((h) =>
+      h
+        .trim()
+        .toLowerCase()
+        .replace(/^[a-z]+:\/\//, "")
+        .replace(/\/.*$/, ""),
+    )
     .filter(Boolean);
   if (!allowedHosts.length) return message("Add at least one site, like docs.google.com");
+  if (!rules.teach) return message("Teaching in Chrome is turned off in Walaa.");
+  const refused = allowedHosts.filter((h) => !walaaAllows(h));
+  if (refused.length) return message(`Walaa doesn't allow ${refused.join(", ")}. Add it in Walaa → Tools → Plugins first.`);
+  // Chrome asks you, once per site: nothing is recorded where you say no.
+  const yes = await chrome.permissions.request({ origins: allowedHosts.flatMap(originsOf), permissions: ["webNavigation"] });
+  if (!yes) return message("Chrome didn't allow these sites, so nothing is recorded.");
+  showGranted();
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   const startUrl = tab?.url?.startsWith("http") ? tab.url : null;
-  const { session } = await send({ kind: "walaa-start", task: $("task").value.trim(), allowedHosts, startUrl });
+  const res = await send({ kind: "walaa-start", task: $("task").value.trim(), allowedHosts, startUrl });
+  if (!res.ok) return message(res.error);
   message("");
-  show(session);
+  show(res.session);
 });
 
 $("stop").addEventListener("click", async () => {
@@ -164,6 +261,11 @@ $("saveConnection").addEventListener("click", async () => {
   if (server && !/^https?:\/\/[^\s/]+$/.test(server)) return message("The address looks like https://walaa.example.com");
   const token = $("token").value.trim();
   if (token && !token.startsWith("wla_")) return message("An access token starts with wla_");
+  if (server && !/^http:\/\/(localhost|127\.0\.0\.1):4317$/.test(server)) {
+    // Another address (a server): Chrome asks you before the extension may talk to it.
+    const yes = await chrome.permissions.request({ origins: [`${server}/*`] });
+    if (!yes) return message("Chrome didn't allow that address.");
+  }
   await chrome.storage.local.set({ server: server || DEFAULT_SERVER, ...(token ? { token } : {}) });
   $("token").value = "";
   try {
@@ -178,6 +280,7 @@ $("saveConnection").addEventListener("click", async () => {
             ? "Saved. Walaa still asks for sign-in: check the token."
             : "Saved. Walaa doesn't need a token here.",
     );
+    connect();
   } catch {
     message("Saved, but Walaa didn't answer at that address.");
   }

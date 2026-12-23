@@ -113,17 +113,72 @@
       [hidden] {
         display: none !important;
       }
+      header .grow {
+        flex: 1;
+      }
+      .ver {
+        font-size: 11px;
+        color: #8a8893;
+      }
+      .state {
+        font-size: 12px;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin: -4px 0 0;
+      }
+      .state::before {
+        content: "";
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #b8b5ad;
+      }
+      .state.on::before {
+        background: #22a06b;
+      }
+      .state.off::before {
+        background: #e2554f;
+      }
+      .sites {
+        list-style: none;
+        margin: 6px 0 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .sites li {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        background: #fff;
+        border-radius: 8px;
+        padding: 6px 10px;
+        font-size: 13px;
+      }
+      button.link {
+        height: auto;
+        background: none;
+        color: #5b4bff;
+        font-size: 12px;
+        padding: 0;
+      }
     </style>
   </head>
   <body>
     <main>
       <header>
-        <div class="orb" aria-hidden="true"></div>
+        <img src="icons/icon32.png" width="26" height="26" alt="" />
         <h1>Walaa</h1>
+        <span class="grow"></span>
+        <span class="ver" id="version"></span>
       </header>
+      <p class="state" id="state">Looking for Walaa…</p>
 
       <section id="idle">
-        <div style="display: flex; flex-direction: column; gap: 10px">
+        <p class="hint" id="teachOff" hidden>Teaching in Chrome is turned off in Walaa (Tools → Sites & extension).</p>
+        <div id="idleForm" style="display: flex; flex-direction: column; gap: 10px">
           <div>
             <label for="task">What task will you show me?</label>
             <input id="task" placeholder="e.g. Add new orders to my sheet" />
@@ -132,7 +187,11 @@
             <label for="hosts">Sites I may watch (comma separated)</label>
             <input id="hosts" />
           </div>
-          <p class="hint">I only record on these sites. Passwords and card numbers are never saved.</p>
+          <p class="hint">
+            I only record on these sites, while you record. Chrome asks you before I may see each one. Passwords and card numbers
+            are never saved.
+          </p>
+          <p class="hint" id="walaaSites"></p>
           <p class="hint" id="planHint" hidden></p>
           <button id="start" class="primary">Start watching</button>
         </div>
@@ -153,6 +212,12 @@
           then open Find for me.
         </p>
       </section>
+
+      <details class="read">
+        <summary class="hint" style="cursor: pointer">Sites Chrome lets Walaa see</summary>
+        <ul class="sites" id="granted"></ul>
+        <p class="hint" id="grantedNone">None. Chrome asks you the first time you record on a site.</p>
+      </details>
 
       <details class="read">
         <summary class="hint" style="cursor: pointer">Connection</summary>

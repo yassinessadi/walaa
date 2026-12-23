@@ -124,7 +124,7 @@ jobs:
       - name: Files for the release
         run: |
           mkdir -p out
-          (cd extension && zip -qr ../out/walaa-extension.zip .)
+          (cd extension && zip -qr ../out/walaa-extension.zip . -x 'store/*')
           cp docker-compose.yml .env.example out/
 
       - name: Make the release

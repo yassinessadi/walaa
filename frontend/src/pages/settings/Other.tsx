@@ -28,14 +28,15 @@ export function MovedCard() {
         Tools and sites
       </Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-        Tool keys, the gallery and your own connectors are in Tools. Signing in to a site is in Connected sites.
+        Tool keys, the gallery and your own connectors are in Tools. Your sites, the Chrome extension and signing in to a site are
+        in Tools &amp; store → Sites &amp; extension.
       </Typography>
       <Stack direction="row" spacing={1}>
         <Button variant="outlined" component={RouterLink} to="/tools">
           Open Tools
         </Button>
-        <Button component={RouterLink} to="/sites">
-          Connected sites
+        <Button component={RouterLink} to="/tools/sites">
+          Sites &amp; extension
         </Button>
       </Stack>
     </Paper>

@@ -1,7 +1,6 @@
 import { lazy } from "react";
-import { Navigate, Route, Routes } from "react-router";
+import { Navigate, Route, Routes, useParams } from "react-router";
 const Home = lazy(() => import("./pages/Home"));
-const Inspect = lazy(() => import("./pages/Inspect"));
 const Lists = lazy(() => import("./pages/Lists"));
 import { AuthGate } from "./auth";
 import Shell from "./Shell";
@@ -17,7 +16,6 @@ const Find = lazy(() => import("./pages/Find"));
 const History = lazy(() => import("./pages/History"));
 const Settings = lazy(() => import("./pages/Settings"));
 const Setup = lazy(() => import("./pages/Setup"));
-const Sites = lazy(() => import("./pages/Sites"));
 const Skill = lazy(() => import("./pages/Skill"));
 const Skills = lazy(() => import("./pages/Skills"));
 const Teach = lazy(() => import("./pages/Teach"));
@@ -41,12 +39,14 @@ export default function App() {
           <Route path="skills/:name" element={<Skill />} />
           <Route path="teach" element={<Teach />} />
           <Route path="teach/desktop" element={<TeachDesktop />} />
-          <Route path="sites" element={<Sites />} />
+          <Route path="sites" element={<Navigate to="/tools/sites" replace />} />
           <Route path="find" element={<Find />} />
           <Route path="find/:id" element={<Find />} />
-          <Route path="inspect" element={<Inspect />} />
-          <Route path="inspect/:run" element={<Inspect />} />
+          <Route path="inspect" element={<Navigate to="/history/steps" replace />} />
+          <Route path="inspect/:run" element={<ToSteps />} />
           <Route path="history" element={<History />} />
+          <Route path="history/steps" element={<History />} />
+          <Route path="history/steps/:run" element={<History />} />
           <Route path="history/:skill" element={<History />} />
           <Route path="agents" element={<Agents />} />
           <Route path="agents/:name" element={<Agents />} />
@@ -64,4 +64,10 @@ export default function App() {
       </Routes>
     </AuthGate>
   );
+}
+
+/** Old /inspect/<run> links: Inspect is now History → Step by step. */
+function ToSteps() {
+  const { run = "" } = useParams();
+  return <Navigate to={`/history/steps/${encodeURIComponent(run)}`} replace />;
 }

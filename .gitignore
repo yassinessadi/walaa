@@ -8,3 +8,6 @@ data/
 .ruff_cache/
 # the built app (npm run build in frontend/)
 frontend/dist/
+
+# Packages made by `walaa extension pack`
+/dist/

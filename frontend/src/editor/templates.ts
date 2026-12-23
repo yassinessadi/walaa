@@ -1,7 +1,7 @@
 // Everything you can add to a bloc: the steps, your saved agents and the tools' actions.
 // The list on the left and the "+" menu on the canvas both show these.
 
-import type { SavedAgent, Tool } from "../api";
+import type { Icon, SavedAgent, Tool } from "../api";
 import type { StepData } from "./StepNode";
 import { GROUPS, STEPS } from "./steps";
 
@@ -20,6 +20,8 @@ export interface Item {
   kind: string; // for its icon and color
   template: Template;
   off?: string; // why it isn't ready (still usable: the bloc says so when it runs)
+  tool?: string; // a tool's action: the tool, for its logo
+  icon?: Icon | null;
 }
 
 export function itemsOf(tools: Tool[], agents: SavedAgent[]): Item[] {
@@ -51,6 +53,8 @@ export function itemsOf(tools: Tool[], agents: SavedAgent[]): Item[] {
         hint: a.about,
         group: "Tools",
         kind: "use tool",
+        tool: tool.name,
+        icon: tool.icon,
         template: {
           kind: "use tool",
           fields: { tool: tool.name, action: a.name, values: Object.keys(a.params).map((k) => [k, ""]), into: "" },

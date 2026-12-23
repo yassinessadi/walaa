@@ -90,7 +90,7 @@ export default function TryPanel({ agent, dirty }: { agent: string | null; dirty
               </Button>
             )}
             {run && (
-              <Button component={RouterLink} to={`/inspect/${run.id}`}>
+              <Button component={RouterLink} to={`/history/steps/${run.id}`}>
                 See its thinking
               </Button>
             )}

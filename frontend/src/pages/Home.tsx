@@ -146,7 +146,7 @@ function Working() {
                   </Typography>
                 </Typography>
                 {b.id && (
-                  <Button size="small" component={RouterLink} to={`/inspect/${b.id}`}>
+                  <Button size="small" component={RouterLink} to={`/history/steps/${b.id}`}>
                     Inspect
                   </Button>
                 )}

@@ -85,6 +85,9 @@ DEFAULTS = {
     "files": {"folders": [], "openWith": {}},
     # Desktop apps blocs and agents may use (walaa/tools/desktop.py): "notepad", "word"… or "app.exe".
     "desktop": {"apps": []},
+    # The Chrome extension (walaa/core/extension.py): what it may do, and on which sites ([] = any site
+    # you allow in Chrome itself, which asks you for each one; nothing is allowed there by default).
+    "extension": {"teach": True, "read": True, "sites": []},
     # Your Google account (walaa/core/connections.py): the permissions Google allowed, and who you
     # are (to show "connected as"). scopes None: connected before 0.3.7, so Sheets only.
     "google": {"scopes": None, "email": ""},

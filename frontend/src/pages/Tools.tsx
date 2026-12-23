@@ -39,6 +39,9 @@ import {
 } from "@mui/material";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
+import PublicOutlined from "@mui/icons-material/PublicOutlined";
+import Sites from "./Sites";
+import ExtensionCard from "./tools/ExtensionCard";
 import { api, type Connector, type ConnectorFile, type GalleryConnector, type Tool } from "../api";
 import { useConfirm } from "../components/Confirm";
 import { messageOf, useNotify } from "../notify";
@@ -656,6 +659,8 @@ export default function Tools() {
       <Tabs
         value={view === "edit" ? "new" : view}
         onChange={(_, v) => navigate(v === "installed" ? "/tools" : `/tools/${v}`)}
+        variant="scrollable"
+        scrollButtons="auto"
         sx={{ borderBottom: 1, borderColor: "divider" }}
       >
         <Tab
@@ -666,6 +671,7 @@ export default function Tools() {
         />
         <Tab value="gallery" icon={<StorefrontOutlined />} iconPosition="start" label="Store" />
         <Tab value="plugins" icon={<Inventory2Outlined />} iconPosition="start" label="Plugins" />
+        <Tab value="sites" icon={<PublicOutlined />} iconPosition="start" label="Sites & extension" />
         <Tab value="accounts" icon={<ManageAccountsOutlined />} iconPosition="start" label="Accounts" />
         <Tab value="addresses" icon={<LinkRounded />} iconPosition="start" label="Addresses" />
         <Tab
@@ -736,6 +742,12 @@ export default function Tools() {
         </Stack>
       )}
 
+      {view === "sites" && (
+        <Stack spacing={3}>
+          <ExtensionCard />
+          <Sites />
+        </Stack>
+      )}
       {view === "accounts" && <Accounts onChanged={() => void load()} />}
 
       {view === "plugins" && <Plugins onChanged={() => void load()} />}

@@ -1,0 +1,715 @@
+"""Find by picture: give a picture (a file of your folders, one you drop in the page, or a web
+address), pick one thing in it if you like, add words ("but red, under 500"), and Walaa looks for
+it where you chose:
+
+- in your folders: pictures that look like it (CLIP or YOLO vectors, on this PC);
+- on the web, privately: the local vision model names it and your search engine (SearXNG or
+  Brave, from Settings) finds pages; never google.com;
+- on the web with Google Cloud Vision (official API, your key): the same picture, parts of it,
+  look-alikes and pages that show it. The picture goes to Google, so the app asks you first.
+
+Then every result with a picture is compared with yours (the thumbnails are fetched from their
+public addresses, kept in memory only), so the closest come first, and the similarity map links
+the pictures that look alike. Pictures you give are kept with the search in
+data/finds/pictures/<id>/, and go to the trash with it."""
+
+import base64
+import io
+import re
+import secrets
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import UTC, datetime
+from pathlib import Path
+from urllib.parse import quote
+
+import httpx
+
+from walaa.core.store import read_json, to_trash, write_json
+from walaa.find.finder import FINDS
+from walaa.tools.registry import ToolError
+
+PICS = FINDS / "pictures"
+ID = re.compile(r"^[0-9]{14}-[0-9a-f]{6}$")
+MAX_IMAGE = 10_000_000
+MAX_THUMB = 3_000_000
+MAX_THUMBS = 30
+MAX_FOLDER = 300
+KINDS = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".gif": "image/gif"}
+TIMEOUT = httpx.Timeout(8.0, connect=5.0)
+
+
+def _step(text: str):
+    from walaa.find import jobs
+
+    jobs.step(text)
+
+
+def folder_of(pid: str) -> Path:
+    if not ID.match(pid or ""):
+        raise ToolError("there's no such picture search")
+    return PICS / pid
+
+
+def source_of(pid: str) -> Path:
+    for f in sorted(folder_of(pid).glob("source.*")):
+        return f
+    raise ToolError("that picture is gone: give it again")
+
+
+def _check_picture(data: bytes) -> str:
+    """The picture's kind, after Pillow opened it: a file that only says it is a picture is refused."""
+    from PIL import Image
+
+    try:
+        with Image.open(io.BytesIO(data)) as im:
+            im.verify()
+            fmt = (im.format or "").lower()
+    except Exception:  # noqa: BLE001 - anything Pillow can't read
+        raise ToolError("that isn't a picture Walaa can read (JPG, PNG, WEBP or GIF)") from None
+    ext = {"jpeg": ".jpg", "png": ".png", "webp": ".webp", "gif": ".gif", "mpo": ".jpg"}.get(fmt)
+    if not ext:
+        raise ToolError("give a JPG, PNG, WEBP or GIF picture")
+    return ext
+
+
+def _fetch(url: str, limit: int, http=None) -> bytes | None:
+    """A picture from a public web address (never this computer or the home network), or None."""
+    from walaa.find.websearch import public_url
+
+    if not url or not public_url(url):
+        return None
+    client = http or httpx
+    try:
+        with client.stream("GET", url, timeout=TIMEOUT, follow_redirects=False, headers={"User-Agent": "Walaa"}) as r:
+            if r.status_code != 200 or not r.headers.get("content-type", "").startswith("image/"):
+                return None
+            data = b""
+            for chunk in r.iter_bytes():
+                data += chunk
+                if len(data) > limit:
+                    return None
+            return data
+    except httpx.HTTPError:
+        return None
+
+
+def take(upload: str = "", name: str = "", url: str = "", path: str = "", http=None) -> dict:
+    """Keep the picture to search with: dropped in the page (base64), from a web address, or a
+    file of your folders. Returns its search id and where the page can show it."""
+    if path:
+        from walaa.tools import files
+
+        p = files.resolve(path)
+        if p.is_dir() or p.suffix.lower() not in files.IMAGES or p.stat().st_size > MAX_IMAGE:
+            raise ToolError("give one picture of your folders, at most 10 MB")
+        data = p.read_bytes()
+    elif upload:
+        try:
+            data = base64.b64decode(upload.split(",", 1)[-1], validate=True)
+        except ValueError:
+            raise ToolError("that file didn't arrive whole: try again") from None
+    elif url:
+        data = _fetch(url.strip(), MAX_IMAGE, http) or b""
+        if not data:
+            raise ToolError("Walaa couldn't get a picture at that address (a public https:// picture, at most 10 MB)")
+    else:
+        raise ToolError("give a picture: drop one in, paste its address, or pick one of your folders")
+    if len(data) > MAX_IMAGE:
+        raise ToolError("that picture is bigger than 10 MB")
+    ext = _check_picture(data)
+    pid = datetime.now(UTC).strftime("%Y%m%d%H%M%S") + "-" + secrets.token_hex(3)
+    folder = folder_of(pid)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f"source{ext}").write_bytes(data)
+    from PIL import Image
+
+    with Image.open(folder / f"source{ext}") as im:
+        width, height = im.size
+    given = {"name": (name or path or url)[:200], "from": "folder" if path else "url" if url else "upload"}
+    write_json(folder / "picture.json", {**given, "width": width, "height": height})
+    return {"id": pid, "width": width, "height": height, "image": f"/finds/picture/{pid}/image", **given}
+
+
+# ------------------------------------------------------------------ engines
+
+
+def engines() -> dict:
+    """Which engines are ready for each part: vectors (look-alikes), naming (the local model), Google."""
+    from walaa.core import settings as _s
+    from walaa.tools import images, pictures
+
+    ready = {n: pictures.engine_ready(n)[0] for n in pictures.ENGINES}
+    return {
+        "vectors": [n for n in ("onnx", "ultralytics") if ready.get(n)],
+        "naming": bool(ready.get("ollama")),
+        "objects": [n for n in ("onnx", "ultralytics", "ollama") if ready.get(n)],
+        "words": bool(ready.get("onnx")),  # only CLIP puts words and pictures in one space
+        "webSearch": bool(_s.search_engine()),
+        "google": bool(images._key()),
+        "folders": sorted(_folders()),
+    }
+
+
+def _folders() -> dict:
+    from walaa.tools import files
+
+    return files.folders()
+
+
+# Vectors of your folders' pictures, kept while Walaa runs: a second search of the same folder is quick.
+VECTORS: dict[tuple, object] = {}
+MAX_VECTORS = 20_000
+_VLOCK = threading.Lock()
+
+
+def cached(vector, engine: str, f: Path):
+    st = f.stat()
+    key = (engine, str(f), st.st_size, st.st_mtime_ns)
+    with _VLOCK:
+        v = VECTORS.get(key)
+    if v is None:
+        v = vector(f)
+        with _VLOCK:
+            if len(VECTORS) >= MAX_VECTORS:
+                VECTORS.clear()
+            VECTORS[key] = v
+    return v
+
+
+def _vectors(engine: str):
+    """A function picture -> unit vector, for the engine asked (auto: CLIP, else YOLO), or None."""
+    from walaa.tools import pictures
+
+    ready = engines()["vectors"]
+    if engine in ("onnx", "ultralytics") and engine not in ready:
+        raise ToolError(f"{engine} isn't ready: press Install in Tools → Pictures on this PC")
+    pick = engine if engine in ready else (ready[0] if ready else None)
+    if pick == "onnx":
+        return "onnx", pictures.clip_picture
+    if pick == "ultralytics":
+        return "ultralytics", pictures.yolo_vector
+    return None, None
+
+
+def objects(pid: str, engine: str = "auto") -> list[dict]:
+    """The things in the picture, each with its box as fractions of the picture (to pick one)."""
+    from walaa.tools import pictures
+
+    p = source_of(pid)
+    ready = engines()["objects"]
+    pick = engine if engine in ready else next((n for n in ("onnx", "ultralytics") if n in ready), None)
+    if pick is None:
+        raise ToolError("to pick a thing in the picture, get onnx or ultralytics ready in Tools → Pictures on this PC")
+    found = pictures.onnx_detect(p) if pick == "onnx" else pictures.yolo_detect(p)
+    meta = read_json(folder_of(pid) / "picture.json", {}) or {}
+    w, h = meta.get("width") or 1, meta.get("height") or 1
+    out = []
+    for o in found:
+        if not o.get("box"):
+            continue
+        x1, y1, x2, y2 = o["box"]
+        box = [max(0.0, x1 / w), max(0.0, y1 / h), min(1.0, x2 / w), min(1.0, y2 / h)]
+        out.append({"label": o["label"], "confidence": o.get("confidence"), "box": [round(v, 4) for v in box]})
+    return sorted(out, key=lambda o: -(o["box"][2] - o["box"][0]) * (o["box"][3] - o["box"][1]))[:20]
+
+
+def _crop(pid: str, box) -> Path:
+    """The part of the picture you picked (fractions 0..1), saved next to it."""
+    from PIL import Image
+
+    p = source_of(pid)
+    try:
+        x1, y1, x2, y2 = (min(1.0, max(0.0, float(v))) for v in box)
+    except (TypeError, ValueError):
+        raise ToolError("the part to look for is four numbers between 0 and 1") from None
+    if x2 - x1 < 0.02 or y2 - y1 < 0.02:
+        raise ToolError("that part is too small")
+    with Image.open(p) as im:
+        w, h = im.size
+        part = im.convert("RGB").crop((round(x1 * w), round(y1 * h), round(x2 * w), round(y2 * h)))
+        target = folder_of(pid) / "part.png"
+        part.save(target)
+    return target
+
+
+# ------------------------------------------------------------------ the search
+
+
+def _name_it(p: Path, words: str) -> tuple[str, str]:
+    """The local vision model says what it is and writes the search: (query, what it is)."""
+    from walaa.tools import pictures
+
+    a = pictures.ask_picture(
+        p,
+        "Write the best web search (query, a few words: brand, model, name, kind of thing, colour) to find this exact "
+        "thing to buy or learn about online, and one sentence on what it is (summary)."
+        + (f" The person adds: {words}" if words else ""),
+        {"type": "object", "properties": {"query": {"type": "string"}, "summary": {"type": "string"}}, "required": ["query"]},
+        max_tokens=200,
+    )
+    return str(a.get("query") or "").strip()[:200], str(a.get("summary") or "").strip()[:300]
+
+
+def _thumb_vectors(rows: list[dict], vector, http=None, each=None) -> None:
+    """Fetch each result's picture (in memory, 8 at a time) and put its vector on the row; `each(row)`
+    is called as soon as one is ready, so the page can re-sort while the others still come."""
+    import tempfile
+
+    todo = [r for r in rows if r.get("image", "").startswith("http") and not r.get("_tried")][:MAX_THUMBS]
+    for r in todo:
+        r["_tried"] = True
+    with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(max_workers=8) as pool:
+        waiting = {pool.submit(_fetch, r["image"], MAX_THUMB, http): (i, r) for i, r in enumerate(todo)}
+        for done in as_completed(waiting):
+            i, r = waiting[done]
+            data = done.result()
+            if not data:
+                continue
+            try:
+                _check_picture(data)
+                f = Path(tmp) / f"{i}.img"
+                f.write_bytes(data)
+                r["_v"] = vector(f)
+            except Exception:  # noqa: BLE001 - one picture that can't be read doesn't stop the rest
+                continue
+            if each:
+                each(r)
+
+
+def _score(rows: list[dict], q, words_v=None):
+    for r in rows:
+        v = r.get("_v")
+        if v is None:
+            continue
+        s = float(v @ q)
+        if words_v is not None:
+            s = 0.75 * s + 0.25 * (float(v @ words_v) + 0.55)  # words sit lower in CLIP: brought up to compare
+        r["score"] = round(s, 3)
+
+
+def similarity_map(query: dict, rows: list[dict], q) -> dict:
+    """Nodes (your picture and each result with a picture) and links between the ones that look
+    alike (each picture to its two closest, when close enough), and groups of look-alikes."""
+    import numpy as np
+
+    kept = [r for r in rows if r.get("_v") is not None][:80]
+    vs = [q] + [r["_v"] for r in kept]
+    m = np.stack(vs) @ np.stack(vs).T
+    nodes = [{"id": "you", "kind": "you", "image": query["image"], "title": query.get("name") or "Your picture", "score": 1}]
+    nodes += [
+        {
+            "id": f"r{i}",
+            "kind": r["where"],
+            "image": r.get("thumb") or r.get("image"),
+            "title": r.get("title"),
+            "url": r.get("url"),
+            "score": r.get("score"),
+        }
+        for i, r in enumerate(kept)
+    ]
+    links, seen = [], set()
+    for i in range(len(vs)):
+        order = [j for j in np.argsort(-m[i]) if j != i][:2]
+        for j in order:
+            w = float(m[i, j])
+            key = (min(i, j), max(i, j))
+            if w >= 0.6 and key not in seen:
+                seen.add(key)
+                links.append({"a": nodes[key[0]]["id"], "b": nodes[key[1]]["id"], "w": round(w, 3)})
+    # groups: pictures joined by close links (the same thing, or nearly)
+    parent = list(range(len(vs)))
+
+    def root(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    for i in range(len(vs)):
+        for j in range(i + 1, len(vs)):
+            if m[i, j] >= 0.85:
+                parent[root(i)] = root(j)
+    names: dict[int, int] = {}
+    for i, n in enumerate(nodes):
+        n["group"] = names.setdefault(root(i), len(names))
+    return {"nodes": nodes, "links": links}
+
+
+def _ranked(rows: list[dict]) -> list[dict]:
+    """Best look-alikes first (results not compared yet after them), without the vectors."""
+    order = sorted(rows, key=lambda r: (r.get("score") is None, -(r.get("score") or 0)))
+    return [{k: v for k, v in r.items() if not k.startswith("_")} for r in order]
+
+
+class _Live:
+    """Sends what has been found so far to the page (at most every 0.4 s, unless forced)."""
+
+    def __init__(self, image: str):
+        self.image, self.at = image, 0.0
+        self.keep: dict = {}  # sent every time (the deep search's rounds)
+
+    def __call__(self, rows: list[dict], force: bool = True, **extra):
+        from walaa.find import jobs
+
+        if not force and time.monotonic() - self.at < 0.4:
+            return
+        self.at = time.monotonic()
+        jobs.live({"picture": self.image, "count": len(rows), "results": _ranked(rows)[:60], **self.keep, **extra})
+
+
+MAX_ROUNDS = 3
+PER_HOST = 3  # results kept from one site: a shop with 20 pages of the same thing doesn't fill the list
+STOP = set(
+    "the a an and or of for with to in on by at from new used best buy sale price free shipping online shop "
+    "store official cheap top 2024 2025 2026 de la le les et pour avec du des en un une".split()
+)
+SEEN_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "what": {"type": "string"},
+        "kind": {"type": "string"},
+        "brand": {"type": "string"},
+        "model": {"type": "string"},
+        "colour": {"type": "string"},
+        "material": {"type": "string"},
+        "queries": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": ["what", "queries"],
+}
+LEARN_SCHEMA = {
+    "type": "object",
+    "properties": {"learned": {"type": "string"}, "queries": {"type": "array", "items": {"type": "string"}}},
+    "required": ["queries"],
+}
+
+
+def _host(url: str) -> str:
+    from urllib.parse import urlsplit
+
+    return urlsplit(url).netloc.lower().removeprefix("www.")
+
+
+def _web_round(queries: list[str], rows, seen: set, hosts: dict, n: int, count: int, http=None) -> dict:
+    """Run each search (and SearXNG's picture results), keep what is new: {query: how many new}."""
+    from walaa.find.websearch import SearchError, engine_results
+
+    found = {}
+    kinds = [("", "web")] + ([("images", "web picture")] if _searxng() else [])
+    for query in queries:
+        found[query] = 0
+        for category, label in kinds:
+            try:
+                got = engine_results(query, http=http, category=category, limit=count * 2)
+            except SearchError as e:
+                _step(f"The {label} search for “{query}” didn't work: {e}")
+                continue
+            for r in got:
+                url, host = r.get("url", ""), _host(r.get("url", ""))
+                if not url or url in seen or hosts.get(host, 0) >= PER_HOST:
+                    continue
+                seen.add(url)
+                hosts[host] = hosts.get(host, 0) + 1
+                found[query] += 1
+                rows.append(
+                    {
+                        "where": "web",
+                        "match": label,
+                        "title": r.get("title", ""),
+                        "url": url,
+                        "image": r.get("image") or "",
+                        "description": r.get("snippet", ""),
+                        "round": n,
+                        "query": query,
+                    }
+                )
+    return found
+
+
+def _clean_queries(qs, tried: set, limit: int = 5) -> list[str]:
+    out = []
+    for q in qs or []:
+        q = " ".join(str(q).split())[:120]
+        if len(q) >= 3 and q.lower() not in tried and q.lower() not in {o.lower() for o in out}:
+            out.append(q)
+    return out[:limit]
+
+
+def _keywords(titles: list[str], words: str, tried: set) -> list[str]:
+    """Without a model: the words most of the closest results share make the next search."""
+    from collections import Counter
+
+    seen, first = Counter(), {}
+    for t in titles:  # closest first: ties keep the order the words have in the closest titles
+        for w in dict.fromkeys(re.findall(r"[^\W_]{3,}", t.lower())):
+            if w not in STOP and not w.isdigit():
+                seen[w] += 1
+                first.setdefault(w, len(first))
+    common = sorted((w for w, c in seen.items() if c >= 2), key=lambda w: (-seen[w], first[w]))[:4]
+    if not common:
+        return []
+    return _clean_queries([" ".join([*common, words]).strip()], tried, 1)
+
+
+def _deep(p, words, q, vector, words_v, rows, seen, hosts, rounds, req, publish, http=None):
+    """Several rounds: look and plan searches, search, compare, learn from the closest, search again."""
+    from walaa.tools import pictures
+
+    count = max(1, min(int(req.get("count") or 12), 40))
+    most = max(1, min(int(req.get("rounds") or 2), MAX_ROUNDS))
+    naming = engines()["naming"]
+    tried: set[str] = set()
+    seen_thing: dict = {}
+    summary, best = "", 0.0
+    for n in range(1, most + 1):
+        info: dict = {"n": n, "queries": {}, "learned": "", "best": None}
+        if n == 1:
+            queries = []
+            if naming:
+                _step("Round 1: the local model looks at your picture and plans the searches")
+                try:
+                    seen_thing = pictures.ask_picture(
+                        p,
+                        "Say what this is (what, one short phrase), its kind (product, place, plant, animal, art, "
+                        "vehicle, food or other), and when you can see them its brand, model, colour and material. "
+                        "Then write 4 different web searches to find this exact thing: the most exact name, a plain "
+                        "description, one in Arabic and one in French." + (f" The person adds: {words}" if words else ""),
+                        SEEN_SCHEMA,
+                        max_tokens=400,
+                    )
+                except Exception as e:  # noqa: BLE001 - the words still work
+                    _step(f"The local model didn't answer ({type(e).__name__})")
+                seen_thing = {k: str(v)[:120] for k, v in (seen_thing or {}).items() if k != "queries" and v} | {
+                    "queries": seen_thing.get("queries") if isinstance(seen_thing, dict) else []
+                }
+                queries = _clean_queries(seen_thing.pop("queries", []), tried)
+                summary = seen_thing.get("what", "")
+                info["saw"] = seen_thing
+            if words and words.lower() not in {x.lower() for x in queries}:
+                queries.insert(0, words)
+            if not queries:
+                _step("To search the web, add a few words (or get a local vision model in Ollama)")
+                break
+        else:
+            close = sorted(
+                (r for r in rows if r["where"] != "folder" and (r.get("score") or 0) >= 0.7),
+                key=lambda r: -(r.get("score") or 0),
+            )[:6]
+            if not close:
+                rounds.append({**info, "queries": {}, "stop": "No close look-alikes to learn from: stopped"})
+                publish(rows)
+                break
+            titles = [r["title"] for r in close if r.get("title")]
+            queries, learned, answered = [], "", False
+            if naming:
+                _step(f"Round {n}: the local model learns from the {len(close)} closest look-alikes")
+                try:
+                    got = pictures.ask_picture(
+                        p,
+                        "These are titles of web results whose pictures look most like this one:\n- "
+                        + "\n- ".join(titles)
+                        + "\nSearches already done: "
+                        + "; ".join(sorted(tried))
+                        + "\nSay in one sentence what you learned about this thing (learned), then write up to 3 "
+                        "new, more exact searches (a brand, a model name or number, a better word) that weren't done.",
+                        LEARN_SCHEMA,
+                        max_tokens=300,
+                    )
+                    learned = str(got.get("learned") or "")[:300]
+                    queries = _clean_queries(got.get("queries"), tried, 3)
+                    answered = True
+                except Exception as e:  # noqa: BLE001
+                    _step(f"The local model didn't answer ({type(e).__name__})")
+            if not queries and not answered:  # no model: the words the closest share
+                queries = _keywords(titles, words, tried)
+                learned = learned or (f"The closest results share: {queries[0]}" if queries else "")
+            info["learned"] = learned
+            if not queries:
+                rounds.append({**info, "queries": {}, "stop": "Nothing new to search for: stopped"})
+                publish(rows)
+                break
+        tried |= {x.lower() for x in queries}
+        info["queries"] = {x: None for x in queries}
+        rounds.append(info)
+        _step(f"Round {n}: searching for " + ", ".join(f"“{x}”" for x in queries))
+        publish(rows, query=queries[0])
+        info["queries"] = _web_round(queries, rows, seen, hosts, n, count, http)
+        publish(rows, query=queries[0])
+        if q is None:
+            continue  # nothing to compare with: every round is planned from words only
+        _step(f"Round {n}: comparing the new pictures with yours")
+        publish(rows, query=queries[0], comparing=True)
+
+        def scored(r, first=queries[0]):
+            _score([r], q, words_v)
+            publish(rows, force=False, query=first, comparing=True)
+
+        _thumb_vectors([r for r in rows if r["where"] == "web"], vector, http, each=scored)
+        _score([r for r in rows if r.get("round") == n], q, words_v)
+        now = max((r.get("score") or 0 for r in rows if r["where"] == "web"), default=0.0)
+        info["best"] = round(now, 3)
+        info["better"] = now > best + 0.005
+        publish(rows, query=queries[0])
+        if n > 1 and not info["better"]:
+            info["stop"] = "This round found nothing closer: stopped"
+            publish(rows)
+            break
+        best = max(best, now)
+    return (next(iter(rounds[0]["queries"]), "") if rounds and rounds[0]["queries"] else ""), summary, seen_thing
+
+
+def search(pid: str, req: dict, http=None) -> dict:
+    """The whole search, step by step (the page follows the steps live). Saved with the picture."""
+    from walaa.tools import images, pictures
+
+    folder = folder_of(pid)
+    p = source_of(pid)
+    meta = read_json(folder / "picture.json", {}) or {}
+    words = str(req.get("words") or "").strip()[:300]
+    count = max(1, min(int(req.get("count") or 12), 40))
+    if req.get("box"):
+        _step("Cutting out the part you picked")
+        p = _crop(pid, req["box"])
+    engine, vector = _vectors(str(req.get("engine") or "auto"))
+    q = words_v = None
+    if vector:
+        _step(f"Reading your picture ({'CLIP' if engine == 'onnx' else 'YOLO'})")
+        q = vector(p)
+        if words and engine == "onnx":
+            try:
+                words_v = pictures.clip_words(f"a photo of {words}")
+            except Exception as e:  # noqa: BLE001 - the picture still works without the words
+                _step(f"Your words won't change the order ({e})")
+    else:
+        _step("No picture engine is ready, so results aren't sorted by look (Tools → Pictures on this PC → Install)")
+    rows: list[dict] = []
+    summary, query = "", ""
+    publish = _Live(f"/finds/picture/{pid}/{'part' if req.get('box') else 'image'}")
+
+    for name in req.get("folders") or []:
+        _step(f"Looking through your folder {name}")
+        if q is None:
+            break
+        try:
+            pics = pictures.pictures_in({"folder": name, "limit": MAX_FOLDER})
+        except ToolError as e:
+            _step(f"Skipped {name}: {e}")
+            continue
+        scored = []
+        for f in pics:
+            try:
+                scored.append(({"_v": cached(vector, engine, f)}, f))
+            except Exception:  # noqa: BLE001 - a picture that can't be read is skipped
+                continue
+        for r, f in scored:
+            shown = pictures.row(f)["path"]
+            r.update(where="folder", title=f.name, url="", path=shown, image=f"/files/picture?path={quote(shown)}")
+        part = [r for r, _ in scored]
+        _score(part, q, words_v)
+        rows += sorted(part, key=lambda r: -r.get("score", 0))[:count]
+        publish(rows)
+
+    seen: set[str] = set()
+    hosts: dict[str, int] = {}
+    rounds: list[dict] = []
+    seen_thing: dict = {}
+    if req.get("web") and req.get("deep"):
+        publish.keep["rounds"] = rounds
+        query, summary, seen_thing = _deep(p, words, q, vector, words_v, rows, seen, hosts, rounds, req, publish, http)
+    elif req.get("web"):
+        if engines()["naming"]:
+            _step("The local model looks at it and writes the search")
+            try:
+                query, summary = _name_it(p, words)
+            except Exception as e:  # noqa: BLE001 - the model is off or slow: the words still work
+                _step(f"The local model didn't answer ({type(e).__name__})")
+        if not query and words:
+            query = words
+        if query:
+            _step(f"Searching the web for “{query}”")
+            _web_round([query], rows, seen, hosts, 1, count, http)
+            publish(rows, query=query)
+        else:
+            _step("To search the web, add a few words (or get a local vision model in Ollama)")
+
+    if req.get("google"):
+        _step("Asking Google Cloud Vision (your key)")
+        try:
+            got = images.web_detection({"content": base64.b64encode(p.read_bytes()).decode("ascii")}, min(count * 2, 50))
+            summary = summary or got.get("guess", "")
+            for r in got["results"]:
+                rows.append({"where": "google", "match": r["kind"], "title": r["title"], "url": r["url"], "image": r["image"]})
+            publish(rows, query=query)
+        except ToolError as e:
+            _step(f"Google Cloud Vision: {e}")
+
+    if q is not None:
+        web = [r for r in rows if r["where"] != "folder"]
+        if web:
+            _step(f"Comparing {min(len(web), MAX_THUMBS)} pictures from the web with yours")
+
+            def scored(r):
+                _score([r], q, words_v)
+                publish(rows, force=False, query=query, comparing=True)
+
+            publish(rows, query=query, comparing=True)
+            _thumb_vectors(web, vector, http, each=scored)
+            _score(web, q, words_v)
+    rows.sort(key=lambda r: (r.get("score") is None, -(r.get("score") or 0)))
+    you = {"image": f"/finds/picture/{pid}/{'part' if req.get('box') else 'image'}", "name": meta.get("name")}
+    graph = similarity_map(you, rows, q) if q is not None else {"nodes": [], "links": []}
+    results = _ranked(rows)
+    found = {
+        "id": pid,
+        "at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "request": {k: req.get(k) for k in ("words", "folders", "web", "deep", "rounds", "google", "engine", "box", "count")},
+        "picture": {**meta, "image": you["image"]},
+        "engine": engine,
+        "query": query,
+        "summary": summary,
+        "seen": seen_thing,
+        "rounds": rounds,
+        "results": results,
+        "map": graph,
+    }
+    write_json(folder / "result.json", found)
+    return found
+
+
+def _searxng() -> bool:
+    from walaa.core import settings
+
+    return settings.search_engine() == "searxng"
+
+
+def get(pid: str) -> dict | None:
+    return read_json(folder_of(pid) / "result.json", None)
+
+
+def list_searches() -> list[dict]:
+    if not PICS.is_dir():
+        return []
+    out = []
+    for f in PICS.glob("*/result.json"):
+        r = read_json(f, None)
+        if isinstance(r, dict):
+            title = r.get("summary") or r.get("query") or (r.get("picture") or {}).get("name") or "Picture search"
+            out.append({"id": r["id"], "at": r["at"], "summary": title, "count": len(r.get("results") or [])})
+    return sorted(out, key=lambda r: r["at"], reverse=True)
+
+
+def remove(pid: str) -> bool:
+    folder = folder_of(pid)
+    if not folder.is_dir():
+        return False
+    to_trash(folder, "picture search", pid)
+    return True
+
+
+def image_file(pid: str, which: str) -> Path:
+    if which == "part":
+        p = folder_of(pid) / "part.png"
+        if p.is_file():
+            return p
+    return source_of(pid)

@@ -144,3 +144,69 @@ def test_review_thumbnails_only_from_your_folders(env, pics, tmp_path):  # noqa:
     for path in ["pictures/notes.txt", "pictures/../secret.png", str(tmp_path / "secret.png"), "nope/x.png"]:
         assert c.get("/files/picture", params={"path": path}).status_code == 404
     assert accounts.allowed("member", "GET", "/files/picture")
+
+
+def test_onnx_that_cannot_load_is_not_ready(tmp_path, monkeypatch):
+    """Installed is not enough: without Microsoft's C++ runtime onnxruntime can't load on Windows."""
+    import importlib
+
+    monkeypatch.setattr(pictures, "models_dir", lambda: tmp_path)
+    for *_, f in pictures.ENGINES["onnx"]["files"]:
+        (tmp_path / f).write_bytes(b"x")
+    monkeypatch.setattr(pictures, "_has", lambda m: True)
+    monkeypatch.setattr(pictures, "_LOADED", set())
+
+    def broken(name):
+        raise ImportError("DLL load failed while importing onnxruntime_pybind11_state")
+
+    monkeypatch.setattr(importlib, "import_module", broken)
+    ok, why = pictures.engine_ready("onnx")
+    assert not ok and "Visual C++ Redistributable" in why
+    with pytest.raises(toolkit.ToolError, match="Visual C"):
+        pictures._onnx("clip-vision.onnx")
+    monkeypatch.setattr(importlib, "import_module", lambda name: None)
+    assert pictures.engine_ready("onnx") == (True, "")
+
+
+def test_clip_words_works_with_tokenizers_0_and_1(tmp_path, monkeypatch):
+    import types
+
+    import numpy as np
+
+    class Encoded:
+        ids = [49406, 320, 49407]
+
+    class Compiled:
+        def encode(self, text):
+            return Encoded()
+
+    class New:  # tokenizers 1.x: no encode until compiled
+        @staticmethod
+        def from_file(path):
+            return New()
+
+        def compile(self):
+            return Compiled()
+
+    class Old(Compiled):  # tokenizers 0.x
+        @staticmethod
+        def from_file(path):
+            return Old()
+
+    class Session:
+        def get_inputs(self):
+            return [types.SimpleNamespace(name="input_ids"), types.SimpleNamespace(name="attention_mask")]
+
+        def get_outputs(self):
+            return [types.SimpleNamespace(name="text_embeds")]
+
+        def run(self, _, feed):
+            assert feed["input_ids"].tolist() == [Encoded.ids]
+            return [np.array([[3.0, 4.0]])]
+
+    monkeypatch.setattr(pictures, "_onnx", lambda name: Session())
+    for kind in (New, Old):
+        monkeypatch.setitem(sys.modules, "tokenizers", types.SimpleNamespace(Tokenizer=kind))
+        pictures._MODELS.pop("clip-tokenizer", None)
+        assert pictures.clip_words("a red ball").tolist() == pytest.approx([0.6, 0.8])
+    pictures._MODELS.pop("clip-tokenizer", None)

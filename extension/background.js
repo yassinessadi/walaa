@@ -1,5 +1,9 @@
 // Walaa background worker: holds the current session and keeps only the
 // steps that happen on sites the user allowed. Everything else is dropped.
+//
+// Two locks: Walaa's policy (GET /extension/policy: may it teach, read, and on which sites) and
+// Chrome's own (optional host permissions: Chrome asks you for each site, nothing by default).
+// The recorder runs only on sites that pass both, and only while you record.
 
 // Where Walaa is, and the access token to use when it has accounts (Settings → Your access
 // tokens). Both are kept in this browser only; without them: http://localhost:4317, no token.
@@ -35,6 +39,69 @@ function tellDashboard(session) {
   }).catch(() => {});
 }
 
+// Walaa's policy: kept from the last time Walaa answered (it checks again on its side anyway).
+const OPEN_POLICY = { teach: true, read: true, sites: [] };
+async function policy() {
+  try {
+    const res = await walaa("/extension/policy");
+    if (res.ok) {
+      const p = await res.json();
+      await chrome.storage.local.set({ policy: p });
+      return p;
+    }
+  } catch {
+    // Walaa is off: the last policy it gave
+  }
+  const { policy: kept } = await chrome.storage.local.get("policy");
+  return kept || OPEN_POLICY;
+}
+
+// The sites Chrome lets Walaa touch (you allowed each one), as hosts.
+async function grantedHosts() {
+  const { origins = [] } = await chrome.permissions.getAll();
+  return [
+    ...new Set(
+      origins
+        .map((o) =>
+          o
+            .replace(/^[^:]+:\/\//, "")
+            .replace(/\/.*$/, "")
+            .replace(/^\*\./, ""),
+        )
+        .filter((h) => h && h !== "*" && !h.startsWith("localhost") && !h.startsWith("127.0.0.1")),
+    ),
+  ];
+}
+
+// Tell Walaa the extension is here: its version and the sites Chrome allows. The store card
+// shows "Connected"; Walaa answers with its policy.
+async function hello() {
+  try {
+    const res = await walaa("/extension/hello", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ version: chrome.runtime.getManifest().version, granted: await grantedHosts() }),
+    });
+    if (res.ok) await chrome.storage.local.set({ policy: await res.json() });
+  } catch {
+    // Walaa isn't running: it will hear from us next time
+  }
+}
+chrome.runtime.onStartup.addListener(hello);
+chrome.alarms.create("walaa-hello", { periodInMinutes: 2 });
+chrome.alarms.onAlarm.addListener((a) => a.name === "walaa-hello" && hello());
+chrome.permissions.onAdded.addListener(() => {
+  hello();
+  listenToAddresses();
+});
+chrome.permissions.onRemoved.addListener(hello);
+
+// The match patterns for a site and its subdomains (ports aren't part of a pattern).
+const originsOf = (host) => {
+  const h = host.split(":")[0];
+  return [`*://${h}/*`, `*://*.${h}/*`];
+};
+
 function updateBadge(session) {
   chrome.action.setBadgeText({ text: session ? "REC" : "" });
   chrome.action.setBadgeBackgroundColor({ color: "#FF5A5A" });
@@ -58,7 +125,21 @@ function addStep(step) {
 // or reloaded. Tabs that were already open (and single-page sites like YouTube,
 // which never reload) would record nothing, so add it to them on Start.
 async function injectIntoOpenTabs(session) {
-  const tabs = await chrome.tabs.query({});
+  const origins = session.allowedHosts.flatMap(originsOf);
+  // New pages on these sites get the recorder too, until Stop.
+  try {
+    await chrome.scripting.unregisterContentScripts({ ids: ["walaa-recorder"] });
+  } catch {
+    // none yet
+  }
+  try {
+    await chrome.scripting.registerContentScripts([
+      { id: "walaa-recorder", matches: origins, js: ["content.js"], runAt: "document_idle", persistAcrossSessions: false },
+    ]);
+  } catch {
+    // a site Chrome didn't allow: nothing is recorded there
+  }
+  const tabs = await chrome.tabs.query({ url: origins });
   await Promise.all(
     tabs.map(async (tab) => {
       let host;
@@ -84,20 +165,12 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
     addStep(msg.step);
     return false;
   }
+  if (msg?.kind === "walaa-hello") {
+    hello().then(() => reply({ ok: true }));
+    return true;
+  }
   if (msg?.kind === "walaa-start") {
-    const session = {
-      id: new Date().toISOString().replace(/[:.]/g, "-"),
-      task: msg.task || "Untitled task",
-      allowedHosts: msg.allowedHosts,
-      startedAt: Date.now(),
-      steps: [],
-    };
-    if (msg.startUrl) {
-      session.steps.push({ action: "goto", url: msg.startUrl, host: new URL(msg.startUrl).host, at: Date.now() });
-    }
-    setSession(session)
-      .then(() => injectIntoOpenTabs(session))
-      .then(() => reply({ ok: true, session }));
+    startSession(msg).then(reply);
     return true;
   }
   if (msg?.kind === "walaa-status") {
@@ -108,39 +181,94 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
     queue.then(async () => {
       const session = await getSession();
       if (!session) return reply({ ok: false, error: "Not recording." });
-      const recording = { ...session, endedAt: Date.now() };
-      try {
-        const res = await walaa("/recordings", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(recording),
-        });
-        if (res.status === 401) throw new Error("Walaa asks for sign-in: paste an access token under “Connection” in this popup");
-        if (!res.ok) throw new Error(`Server answered ${res.status}`);
-        const saved = await res.json();
-        await setSession(null);
-        reply({ ok: true, saved });
-      } catch (err) {
-        // Keep the session so nothing is lost; the popup offers a download.
-        reply({
-          ok: false,
-          error: `Couldn't reach the Walaa server (${err.message}). Start it with: python -m walaa server`,
-          recording,
-        });
-      }
+      stopAndSave(session, reply);
     });
     return true;
   }
   if (msg?.kind === "walaa-discard") {
-    setSession(null).then(() => reply({ ok: true }));
+    setSession(null)
+      .then(stopRecorder)
+      .then(() => reply({ ok: true }));
     return true;
   }
   return false;
 });
 
+// Start recording: Walaa must allow teaching on these sites, and Chrome must allow each one.
+async function startSession(msg) {
+  const p = await policy();
+  if (!p.teach) return { ok: false, error: "Teaching in Chrome is turned off in Walaa (Tools → Sites & extension)." };
+  const allowedBy = (h) => !p.sites.length || p.sites.some((s) => h.split(":")[0] === s || h.split(":")[0].endsWith("." + s));
+  const notInWalaa = msg.allowedHosts.filter((h) => !allowedBy(h));
+  if (notInWalaa.length) return { ok: false, error: `Walaa doesn't allow ${notInWalaa.join(", ")}. Add it in Walaa first.` };
+  if (!(await chrome.permissions.contains({ origins: msg.allowedHosts.flatMap(originsOf) })))
+    return { ok: false, error: "Chrome didn't allow these sites." };
+  {
+    const session = {
+      id: new Date().toISOString().replace(/[:.]/g, "-"),
+      task: msg.task || "Untitled task",
+      allowedHosts: msg.allowedHosts,
+      startedAt: Date.now(),
+      steps: [],
+    };
+    if (msg.startUrl) {
+      session.steps.push({ action: "goto", url: msg.startUrl, host: new URL(msg.startUrl).host, at: Date.now() });
+    }
+    await setSession(session);
+    await injectIntoOpenTabs(session);
+    await listenToAddresses();
+    return { ok: true, session };
+  }
+}
+
+async function stopAndSave(session, reply) {
+  const recording = { ...session, endedAt: Date.now() };
+  try {
+    const res = await walaa("/recordings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(recording),
+    });
+    if (res.status === 401) throw new Error("Walaa asks for sign-in: paste an access token under “Connection” in this popup");
+    if (res.status === 403) {
+      const why = (await res.json().catch(() => ({}))).detail || "Walaa said no";
+      await setSession(null);
+      await stopRecorder();
+      return reply({ ok: false, error: why, recording });
+    }
+    if (!res.ok) throw new Error(`Server answered ${res.status}`);
+    const saved = await res.json();
+    await setSession(null);
+    await stopRecorder();
+    reply({ ok: true, saved });
+  } catch (err) {
+    // Keep the session so nothing is lost; the popup offers a download.
+    reply({
+      ok: false,
+      error: `Couldn't reach the Walaa server (${err.message}). Start it with: python -m walaa server`,
+      recording,
+    });
+  }
+}
+
+async function stopRecorder() {
+  try {
+    await chrome.scripting.unregisterContentScripts({ ids: ["walaa-recorder"] });
+  } catch {
+    // it wasn't there
+  }
+}
+
 // Addresses the user typed or opened from a bookmark become "go to" steps.
 // Pages reached by clicking a link are left to the click step that caused them.
-chrome.webNavigation.onCommitted.addListener(async (details) => {
+// Only once you allowed it (Chrome asks the first time you record): webNavigation is optional.
+let listening = false;
+async function listenToAddresses() {
+  if (listening || !(await chrome.permissions.contains({ permissions: ["webNavigation"] }))) return;
+  listening = true;
+  chrome.webNavigation.onCommitted.addListener(onAddress);
+}
+async function onAddress(details) {
   if (details.frameId !== 0) return;
   let host;
   try {
@@ -156,12 +284,14 @@ chrome.webNavigation.onCommitted.addListener(async (details) => {
     transition: details.transitionType,
     at: Date.now(),
   });
-});
+}
+listenToAddresses();
 
 // Right-click → "Walaa: read this": while recording on an allowed site, the text you
 // right-clicked becomes a step that reads it each time the skill runs.
 chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.create({ id: "walaa-read", title: "Walaa: read this when the skill runs", contexts: ["all"] });
+  hello();
 });
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   if (info.menuItemId !== "walaa-read" || !tab?.id) return;

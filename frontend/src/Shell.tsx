@@ -1,9 +1,7 @@
 import AddCircleOutlineOutlined from "@mui/icons-material/AddCircleOutlineOutlined";
-import PublicOutlined from "@mui/icons-material/PublicOutlined";
 import AccountTreeOutlined from "@mui/icons-material/AccountTreeOutlined";
 import DarkModeOutlined from "@mui/icons-material/DarkModeOutlined";
 import HistoryOutlined from "@mui/icons-material/HistoryOutlined";
-import ManageSearchOutlined from "@mui/icons-material/ManageSearchOutlined";
 import HomeOutlined from "@mui/icons-material/HomeOutlined";
 import LightModeOutlined from "@mui/icons-material/LightModeOutlined";
 import MenuOutlined from "@mui/icons-material/MenuOutlined";
@@ -15,7 +13,6 @@ import PendingActionsOutlined from "@mui/icons-material/PendingActionsOutlined";
 import SchoolOutlined from "@mui/icons-material/SchoolOutlined";
 import SettingsBrightnessOutlined from "@mui/icons-material/SettingsBrightnessOutlined";
 import SettingsOutlined from "@mui/icons-material/SettingsOutlined";
-import RocketLaunchOutlined from "@mui/icons-material/RocketLaunchOutlined";
 import GroupOutlined from "@mui/icons-material/GroupOutlined";
 import DnsOutlined from "@mui/icons-material/DnsOutlined";
 import TravelExploreOutlined from "@mui/icons-material/TravelExploreOutlined";
@@ -92,16 +89,13 @@ const GROUPS: [string, Item[]][] = [
       { to: "/automations", label: "Automations", icon: <AutoModeOutlined /> },
       { to: "/find", label: "Find for me", icon: <TravelExploreOutlined /> },
       { to: "/history", label: "History", icon: <HistoryOutlined /> },
-      { to: "/inspect", label: "Inspect", icon: <ManageSearchOutlined /> },
     ],
   ],
   [
     "Connect",
     [
-      { to: "/sites", label: "Connected sites", icon: <PublicOutlined /> },
       { to: "/servers", label: "Servers (SSH)", icon: <DnsOutlined /> },
       { to: "/people", label: "People & access", icon: <GroupOutlined /> },
-      { to: "/setup", label: "Setup", icon: <RocketLaunchOutlined /> },
       { to: "/settings", label: "Settings", icon: <SettingsOutlined /> },
     ],
   ],

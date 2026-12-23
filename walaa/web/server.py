@@ -624,6 +624,81 @@ def demo():
     return FileResponse(ROOT / "examples" / "demo-form.html", media_type="text/html")
 
 
+# -------------------------------------------------------------- the Chrome extension (a store item)
+
+
+def from_extension(request: Request) -> bool:
+    return bool(re.fullmatch(r"chrome-extension://[a-p]{32}", request.headers.get("origin", "")))
+
+
+def extension_refuses(ability: str, hosts: list) -> str | None:
+    """Walaa's own check of what the extension sends: the ability is on and the sites allowed."""
+    from walaa.core import extension
+
+    return extension.check(ability, hosts)
+
+
+@app.get("/extension")
+def extension_state():
+    """The store card: the version here and in Chrome, connected or not, and what it may do."""
+    from walaa.core import extension
+
+    return extension.status()
+
+
+@app.get("/extension/policy")
+def extension_policy():
+    """What the extension asks before it records or reads: Walaa's yes, and where."""
+    from walaa.core import extension
+
+    return extension.policy()
+
+
+class ExtensionPolicy(BaseModel):
+    teach: bool | None = None
+    read: bool | None = None
+    sites: list[str] | None = Field(None, max_length=200)
+
+
+@app.put("/extension/policy")
+def set_extension_policy(body: ExtensionPolicy):
+    from walaa.core import extension
+
+    try:
+        extension.set_policy(body.teach, body.read, body.sites)
+    except extension.ExtensionError as err:
+        raise HTTPException(400, str(err)) from None
+    return extension.status()
+
+
+class ExtensionHello(BaseModel):
+    version: str = Field("", max_length=20)
+    granted: list[str] = Field(default_factory=list, max_length=500)
+
+
+@app.post("/extension/hello")
+def extension_hello(body: ExtensionHello):
+    """The extension says it is there (each time Chrome starts it, and from its popup)."""
+    from walaa.core import extension
+
+    extension.hello(body.version, body.granted)
+    return extension.policy()
+
+
+@app.get("/extension/download")
+def extension_download():
+    """The extension as a .zip: unzip it, then Chrome → Extensions → Load unpacked."""
+    from fastapi.responses import Response
+
+    from walaa.core import extension
+
+    try:
+        name, data = extension.package()
+    except extension.ExtensionError as err:
+        raise HTTPException(404, str(err)) from None
+    return Response(data, media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
 # -------------------------------------------------------------- recordings
 
 
@@ -638,6 +713,11 @@ async def save_recording(request: Request):
         raise HTTPException(400, "Not valid JSON")
     if not isinstance(recording, dict) or not isinstance(recording.get("steps"), list):
         raise HTTPException(400, "No steps in recording")
+    if from_extension(request):
+        hosts = [str(s.get("host") or "") for s in recording["steps"] if isinstance(s, dict)]
+        refused = extension_refuses("teach", hosts + [str(h) for h in recording.get("allowedHosts") or []])
+        if refused:
+            raise HTTPException(403, refused)
 
     RECORDINGS.mkdir(parents=True, exist_ok=True)
     path = RECORDINGS / f"{safe_id(recording.get('id'))}.json"
@@ -1583,8 +1663,15 @@ class GivenPage(BaseModel):
 
 
 @app.post("/pages")
-def give_page(body: GivenPage):
+def give_page(body: GivenPage, request: Request):
+    from urllib.parse import urlsplit
+
     from walaa.find import pages
+
+    if from_extension(request):
+        refused = extension_refuses("read", [urlsplit(body.url).netloc])
+        if refused:
+            raise HTTPException(403, refused)
 
     try:
         return pages.save(body.model_dump())
@@ -1606,6 +1693,109 @@ def delete_page(page_id: str):
     if not pages.delete(page_id):
         raise HTTPException(404, "No such page")
     return {"deleted": page_id}
+
+
+class PictureIn(BaseModel):
+    """The picture to search with: one of upload (base64, from the page), url or path (your folders)."""
+
+    upload: str = Field("", max_length=14_000_000)
+    name: str = Field("", max_length=200)
+    url: str = Field("", max_length=2000)
+    path: str = Field("", max_length=500)
+
+
+class PictureSearchIn(BaseModel):
+    words: str = Field("", max_length=300)
+    box: list[float] | None = Field(None, min_length=4, max_length=4)
+    folders: list[str] = Field(default_factory=list, max_length=10)
+    web: bool = True
+    deep: bool = False  # several rounds: plan searches, compare, learn from the closest, search again
+    rounds: int = Field(2, ge=1, le=3)
+    google: bool = False  # sends the picture to Google: the page asks first
+    engine: str = Field("auto", pattern=r"^(auto|onnx|ultralytics)$")
+    count: int = Field(12, ge=1, le=40)
+
+
+def _picture_call(fn, *args, **kw):
+    from walaa.tools.registry import ToolError
+
+    try:
+        return fn(*args, **kw)
+    except ToolError as err:
+        raise HTTPException(400, str(err)) from None
+
+
+@app.get("/finds/picture/engines")
+def find_picture_engines():
+    """What Find by picture can use on this PC: look-alike engines, the local model, web search, Google."""
+    from walaa.find import bypicture
+
+    return bypicture.engines()
+
+
+@app.get("/finds/picture/searches")
+def picture_searches():
+    from walaa.find import bypicture
+
+    return bypicture.list_searches()
+
+
+@app.post("/finds/picture/take")
+def picture_take(body: PictureIn):
+    from walaa.find import bypicture
+
+    return _picture_call(bypicture.take, body.upload, body.name, body.url, body.path)
+
+
+@app.get("/finds/picture/{pid}/{which}")
+def picture_image(pid: str, which: str):
+    """The picture you gave (image) or the part you picked (part)."""
+    from walaa.find import bypicture
+
+    if which not in ("image", "part"):
+        raise HTTPException(404, "No such picture")
+    try:
+        p = bypicture.image_file(pid, which)
+    except Exception:  # noqa: BLE001 - a wrong id or a removed search
+        raise HTTPException(404, "No such picture") from None
+    return FileResponse(p, headers={"Cache-Control": "private, max-age=300", "X-Content-Type-Options": "nosniff"})
+
+
+@app.post("/finds/picture/{pid}/objects")
+def picture_objects(pid: str, engine: str = "auto"):
+    """The things in the picture, with boxes, to pick the one to look for."""
+    from walaa.find import bypicture
+
+    return _picture_call(bypicture.objects, pid, engine)
+
+
+@app.post("/finds/picture/{pid}/start")
+def picture_start(pid: str, body: PictureSearchIn):
+    """Search in the background; follow it with GET /finds/jobs/{id}, then GET /finds/picture/{pid}."""
+    from walaa.find import bypicture, jobs
+
+    _picture_call(bypicture.source_of, pid)
+    req = {**body.model_dump(), "picture": pid}
+    return jobs.start(req, lambda r: bypicture.search(pid, r))
+
+
+@app.get("/finds/picture/{pid}")
+def picture_result(pid: str):
+    from walaa.find import bypicture
+
+    found = _picture_call(bypicture.get, pid)
+    if not found:
+        raise HTTPException(404, "This picture search hasn't finished")
+    return found
+
+
+@app.delete("/finds/picture/{pid}")
+def picture_delete(pid: str):
+    from walaa.find import bypicture
+
+    if not _picture_call(bypicture.remove, pid):
+        raise HTTPException(404, "No such picture search")
+    return {"deleted": pid}
 
 
 @app.post("/finds")
@@ -1820,7 +2010,7 @@ def active_blocs():
 
 @app.get("/inspect/runs")
 def inspect_runs(limit: int = 50, agents: bool = False):
-    """What ran and who worked: blocs and agents, running ones first (the Inspect page)."""
+    """What ran and who worked: blocs and agents, running ones first (History → Step by step)."""
     from walaa.blocs import lang as bloc
 
     return bloc.inspect_list(max(1, min(limit, 200)), agents)

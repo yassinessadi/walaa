@@ -206,3 +206,25 @@ def test_the_ai_finds_a_renamed_button_but_never_a_risky_one(monkeypatch):
     desktop.PICKED.clear()
     with pytest.raises(ToolError, match="there's no “Plus”"):
         desktop.click({"app": "calculator", "button": "Plus"})
+
+
+def test_a_recording_is_named_after_its_apps():
+    assert watch.title_of([]) == "Desktop task"
+    assert watch.title_of([{"action": "click", "app": "calculator", "name": "Two"}]) == "Calculator task"
+    two = [{"action": "click", "app": "notepad", "name": "a"}, {"action": "click", "app": "excel", "name": "b"}]
+    assert watch.title_of(two) == "Notepad and Excel task"
+    watch.add_step(two[0])
+    assert watch.status()["bloc"].startswith('bloc "Notepad task"')
+
+
+def test_each_bloc_says_what_it_works_with(env):
+    from walaa.blocs import lang
+
+    lang.save_text("mail-desk", 'bloc "Mail"\nuse tool desktop.open with app = "notepad"\nuse tool gmail.send with to = "a"\n')
+    lang.save_text("asker", 'bloc "Ask"\nask ai "hi" into x\n')
+    got = {b["name"]: b for b in lang.list_blocs()}
+    assert got["mail-desk"]["tools"] == ["desktop", "gmail"] and got["mail-desk"]["look"] == "desktop"
+    assert got["mail-desk"]["icon"] is None  # the first tool, desktop, has no logo: its look shows
+    lang.save_text("mail-only", 'bloc "M"\nuse tool gmail.send with to = "a"\nuse tool desktop.open with app = "x"\n')
+    assert {b["name"]: b for b in lang.list_blocs()}["mail-only"]["icon"]["slug"] == "gmail"
+    assert got["asker"]["look"] == "ai" and got["asker"]["icon"] is None

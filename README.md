@@ -68,8 +68,8 @@ Not there? **Make a connector**: add any web API with a key in a form, without c
 ### And more
 
 - **Ask Walaa:** say what you want in any language ("every morning check PS5 prices and tell me the cheapest"). Walaa proposes one action, and nothing happens until you press the button.
-- **Find for me:** searches the web (your own SearXNG or Brave), opens the best pages and brings back a clean list with prices and links.
-- **Agents:** an AI with a goal, chosen tools and its own notes. **Inspect** shows each run step by step: what each agent thought, what it chose and what came back.
+- **Find for me:** searches the web (your own SearXNG or Brave), opens the best pages and brings back a clean list with prices and links. **By picture**: give a photo (or draw a box around one thing in it) to find look-alikes in your folders and on the web, sorted by how they look, with a similarity map; Google Cloud Vision only if you ask.
+- **Agents:** an AI with a goal, chosen tools and its own notes. **History → Step by step** shows each run: what each agent thought, what it chose and what came back.
 - **Lists & notes:** what Walaa finds and you keep (things to buy, a restock list, notes it wrote), with your own statuses.
 - **Telegram:** run skills and blocs, approve steps, search, and ask for a new bloc from your phone.
 - **Claude Desktop:** manage Walaa by chatting with Claude, without an API key (Windows install).
@@ -111,7 +111,7 @@ flowchart LR
 | **Your Windows computer** | Python 3.11+, Node.js and Chrome, then double-click **`start.bat`**: the first time it sets everything up, then it starts Walaa and opens it in your browser |
 | **A server** (Dokploy, Coolify, any VPS) | The same `docker-compose.yml` with `WALAA_PUBLIC_HOSTS=your.domain` and `WALAA_TRUST_PROXY=1`, behind https |
 
-Then open the app. **Setup** walks you through the rest: where your keys are kept, your AI (a key or a local model), Telegram, the tool store, servers and people. Load the Chrome extension from `extension/` (**Developer mode → Load unpacked**) to teach tasks.
+Then open the app. **Setup** walks you through the rest: where your keys are kept, your AI (a key or a local model), Telegram, the tool store, servers and people. Get the Chrome extension from **Tools & store → Sites & extension** (download, then **Developer mode → Load unpacked**) to teach tasks. It asks Chrome for each site when you first record there, never for every site, and Walaa decides what it may do.
 
 ![Setup: where your keys go, your AI, Telegram, and the rest](docs/images/setup.png)
 

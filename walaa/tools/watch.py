@@ -154,6 +154,15 @@ def _build(steps: list[dict], title: str) -> tuple[str, list]:
     return text, [None if i is None else first + i for i in at]
 
 
+def title_of(steps: list[dict]) -> str:
+    """A name from the apps it used: "Calculator task", "Notepad and Excel task"."""
+    apps = list(dict.fromkeys(s.get("app", "") for s in steps if s.get("app")))[:3]
+    if not apps:
+        return "Desktop task"
+    names = [a.capitalize() for a in apps]
+    return (", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else names[0]) + " task"
+
+
 def to_bloc(steps: list[dict], title: str = "Desktop task") -> str:
     """The steps as a bloc: apps opened, fields typed in (as inputs), buttons pressed, and the
     windows that opened on the way as comments, so you can follow it."""
@@ -175,7 +184,7 @@ def try_it() -> dict:
         trying = STATE.get("try")
         if trying and (bloc.run_state(trying["run"]) or {}).get("status") == "running":
             raise ToolError("it is already trying it")
-        text, lines = _build(STATE["steps"], "Desktop task")
+        text, lines = _build(STATE["steps"], title_of(STATE["steps"]))
         run_id = secrets.token_hex(4)
         STATE["try"] = {"run": run_id, "lines": lines, "text": text}
         _changed()
@@ -532,7 +541,7 @@ def status() -> dict:
         }
     if steps and not out["recording"]:
         try:
-            out["bloc"] = to_bloc(steps)
+            out["bloc"] = to_bloc(steps, title_of(steps))
         except ToolError:
             pass
         out["trial"] = _trial()

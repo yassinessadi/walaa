@@ -11,6 +11,7 @@ import type { AgentFields, StartFields, ToolFields } from "../api";
 import { useActions } from "./actions";
 import { StepIcon } from "./icons";
 import { HANDLE_LABEL, colorOf, handlesOf, labelOf } from "./steps";
+import { drawnOf, logoColor, ToolGlyph } from "../pages/tools/parts";
 
 export interface StepData extends Record<string, unknown> {
   kind: string;
@@ -54,7 +55,11 @@ const HANDLE_AT: Record<string, { position: Position; style: CSSProperties }> = 
 
 function StepNode({ id, data, selected }: NodeProps<StepNodeType>) {
   const actions = useActions();
-  const color = colorOf(data.kind);
+  const tool = data.kind === "use tool" ? ((data.fields as { tool?: string } | undefined)?.tool ?? "") : "";
+  const logo = tool ? actions?.iconOf?.(tool) : null;
+  const Drawn = tool && !logo ? drawnOf(tool) : undefined;
+  const color = logoColor(logo) ?? colorOf(data.kind);
+  const title = (tool && actions?.titleOf?.(tool)) || labelOf(data.kind);
   const handles = handlesOf(data.kind);
   const isStart = data.kind === "start";
   const free = new Set(data.free ?? []);
@@ -77,11 +82,17 @@ function StepNode({ id, data, selected }: NodeProps<StepNodeType>) {
       )}
       {!isStart && data.kind !== "define" && <Handle type="target" position={Position.Top} />}
       <div className="step-icon">
-        <StepIcon kind={data.kind} fontSize="small" />
+        {logo ? (
+          <ToolGlyph icon={logo} size={20} />
+        ) : Drawn ? (
+          <Drawn sx={{ fontSize: 20 }} />
+        ) : (
+          <StepIcon kind={data.kind} fontSize="small" />
+        )}
       </div>
       <div className="step-main">
         <div className="step-title">
-          <span>{labelOf(data.kind)}</span>
+          <span>{title}</span>
           {data.risky && (
             <span className="step-badge" title="Asks you before it runs">
               asks you

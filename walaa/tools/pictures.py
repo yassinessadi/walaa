@@ -104,6 +104,26 @@ def _has(module: str) -> bool:
         return False
 
 
+NO_RUNTIME = (
+    "Windows is missing the Microsoft Visual C++ Redistributable that ONNX needs: install "
+    "“Microsoft Visual C++ Redistributable (x64)” from Microsoft, then restart Walaa"
+)
+_LOADED: set[str] = set()
+
+
+def _loads(module: str) -> str:
+    """ "" if the package really loads (installed is not enough: onnxruntime also needs Microsoft's
+    C++ runtime on Windows), else why it doesn't, in plain words."""
+    if module in _LOADED:
+        return ""
+    try:
+        importlib.import_module(module)
+    except ImportError as err:
+        return NO_RUNTIME if "DLL load failed" in str(err) else f"{module} doesn't load: press Install again"
+    _LOADED.add(module)
+    return ""
+
+
 def vision_models(http=None) -> list[str]:
     """Ollama models that can see pictures (Ollama lists what each model can do)."""
     from walaa.ai.providers import reach
@@ -133,7 +153,8 @@ def engine_ready(name: str, http=None) -> tuple[bool, str]:
     files = [f for *_, f in spec["files"] if not (models_dir() / f).exists()]
     if missing or files:
         return False, "press Install in Tools → Pictures on this PC"
-    return True, ""
+    why = _loads("onnxruntime") if name == "onnx" else ""
+    return (False, why) if why else (True, "")
 
 
 def status(http=None) -> dict:
@@ -462,6 +483,9 @@ def _web(values: dict) -> dict:
 
 def _onnx(name: str):
     if name not in _MODELS:
+        why = _loads("onnxruntime")
+        if why:
+            raise ToolError(why)
         import onnxruntime as ort
 
         _MODELS[name] = ort.InferenceSession(str(models_dir() / name), providers=["CPUExecutionProvider"])
@@ -528,7 +552,9 @@ def clip_words(text: str):
     from tokenizers import Tokenizer
 
     if "clip-tokenizer" not in _MODELS:
-        _MODELS["clip-tokenizer"] = Tokenizer.from_file(str(models_dir() / "clip-tokenizer.json"))
+        t = Tokenizer.from_file(str(models_dir() / "clip-tokenizer.json"))
+        # tokenizers 1.0 encodes only with a compiled tokenizer; 0.x encodes with the tokenizer itself
+        _MODELS["clip-tokenizer"] = t.compile() if hasattr(t, "compile") else t
     ids = _MODELS["clip-tokenizer"].encode(text).ids[:77]
     session = _onnx("clip-text.onnx")
     feed = {}

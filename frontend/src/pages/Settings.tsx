@@ -1,4 +1,7 @@
-import { Alert, Box, CircularProgress, Stack, Typography } from "@mui/material";
+import RocketLaunchOutlined from "@mui/icons-material/RocketLaunchOutlined";
+import { Alert, Box, Button, CircularProgress, Stack, Typography } from "@mui/material";
+import { Link as RouterLink } from "react-router";
+import { useRole } from "../auth";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type AppSettings } from "../api";
 import { messageOf, useNotify } from "../notify";
@@ -8,6 +11,7 @@ import { AppearanceCard, MovedCard, PrivacyCard, TrashCard } from "./settings/Ot
 
 export default function Settings() {
   const say = useNotify();
+  const role = useRole();
   const [st, setSt] = useState<AppSettings | null>(null);
   const [error, setError] = useState("");
   const paired = useRef<boolean | null>(null);
@@ -50,7 +54,14 @@ export default function Settings() {
   if (!st) return <CircularProgress />;
   return (
     <Stack spacing={3} sx={{ maxWidth: 1200 }}>
-      <Typography variant="h5">Settings</Typography>
+      <Stack direction="row" sx={{ justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 1 }}>
+        <Typography variant="h5">Settings</Typography>
+        {role === "owner" && (
+          <Button component={RouterLink} to="/setup" startIcon={<RocketLaunchOutlined />}>
+            {st.setup.done ? "Run the setup again" : "Finish the setup"}
+          </Button>
+        )}
+      </Stack>
       <Box
         sx={{
           display: "grid",

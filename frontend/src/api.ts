@@ -199,6 +199,28 @@ export interface DesktopTeach {
   trial?: DesktopTrial | null;
 }
 
+/** The Chrome extension as a store item (GET /extension). */
+export interface ExtensionState {
+  /** The version in this Walaa (null: not in this install). */
+  version: string | null;
+  available: boolean;
+  /** The version Chrome runs, from its last hello. */
+  installed: string | null;
+  lastSeen: number | null;
+  connected: boolean;
+  /** The sites Chrome lets it touch (you allowed each one in the popup). */
+  granted: string[];
+  outdated: boolean;
+  policy: ExtensionPolicy;
+}
+
+/** What Walaa lets the extension do, and where ([] sites: any you allow in Chrome). */
+export interface ExtensionPolicy {
+  teach: boolean;
+  read: boolean;
+  sites: string[];
+}
+
 export interface DesktopTrial {
   status: "starting" | "running" | "done" | "failed" | "stopped" | "waiting";
   steps: ("waiting" | "running" | "done" | "failed")[];
@@ -543,6 +565,10 @@ export interface BlocInfo {
   cron?: string | null;
   nextRun?: string | null;
   lastRun?: { status: string; startedAt: string } | null;
+  /** The tools it uses, the logo of the first one that has one, and what it works with. */
+  tools?: string[];
+  icon?: Icon | null;
+  look?: "desktop" | "agent" | "web" | "ai" | "bloc";
 }
 
 /** A page, extension or file a "make …" line made (GET /blocs/made). */
@@ -949,10 +975,109 @@ export interface WatchSession {
   steps: { text: string; value?: string; private?: boolean }[];
 }
 
+/** What Find by picture can use on this PC. */
+export interface FindPictureReady {
+  vectors: string[];
+  naming: boolean;
+  objects: string[];
+  words: boolean;
+  webSearch: boolean;
+  google: boolean;
+  folders: string[];
+}
+
+/** The picture to search with, kept in data/finds/pictures/<id>/. */
+export interface GivenPicture {
+  id: string;
+  width: number;
+  height: number;
+  image: string;
+  name: string;
+  from: "upload" | "url" | "folder";
+}
+
+export interface PictureObject {
+  label: string;
+  confidence?: number;
+  /** x1, y1, x2, y2 as fractions of the picture. */
+  box: [number, number, number, number];
+}
+
+/** One round of a deep picture search. */
+export interface SearchRound {
+  n: number;
+  /** each search and how many new results it brought (null: still searching) */
+  queries: Record<string, number | null>;
+  learned: string;
+  best: number | null;
+  better?: boolean;
+  /** round 1: what the local model saw */
+  saw?: Record<string, string>;
+  stop?: string;
+}
+
+export interface PictureSearchRequest {
+  words?: string;
+  deep?: boolean;
+  rounds?: number;
+  box?: number[] | null;
+  folders?: string[];
+  web?: boolean;
+  google?: boolean;
+  engine?: string;
+  count?: number;
+}
+
+export interface PictureHit {
+  where: "folder" | "web" | "google";
+  match?: string;
+  title: string;
+  url: string;
+  image: string;
+  path?: string;
+  description?: string;
+  score?: number;
+  round?: number;
+  query?: string;
+}
+
+export interface MapNode {
+  id: string;
+  kind: "you" | "folder" | "web" | "google";
+  image: string;
+  title?: string;
+  url?: string;
+  score?: number;
+  group: number;
+}
+
+export interface PictureFind {
+  id: string;
+  at: string;
+  request: PictureSearchRequest;
+  picture: { image: string; name?: string; width: number; height: number };
+  engine: string | null;
+  query: string;
+  summary: string;
+  seen?: Record<string, string>;
+  rounds?: SearchRound[];
+  results: PictureHit[];
+  map: { nodes: MapNode[]; links: { a: string; b: string; w: number }[] };
+}
+
 /** A search running in the background (it goes on when the page reloads). */
 export interface FindJob {
   id: string;
-  request: FindRequest;
+  request: FindRequest & { picture?: string };
+  /** A picture search's results so far, while it runs. */
+  live?: {
+    picture: string;
+    count: number;
+    results: PictureHit[];
+    query?: string;
+    comparing?: boolean;
+    rounds?: SearchRound[];
+  };
   status: "running" | "done" | "failed";
   startedAt: string;
   endedAt?: string;
@@ -1264,6 +1389,15 @@ export const api = {
   reviewFind: (id: string) => call<Find>("POST", `/finds/${encodeURIComponent(id)}/review`),
   deleteFind: (id: string) => call<unknown>("DELETE", `/finds/${encodeURIComponent(id)}`),
   clearFinds: () => call<unknown>("POST", "/finds/clear"),
+  findPictureReady: () => call<FindPictureReady>("GET", "/finds/picture/engines"),
+  pictureSearches: () => call<{ id: string; at: string; summary: string; count: number }[]>("GET", "/finds/picture/searches"),
+  takePicture: (body: { upload?: string; name?: string; url?: string; path?: string }) =>
+    call<GivenPicture>("POST", "/finds/picture/take", body),
+  pictureObjects: (id: string) => call<PictureObject[]>("POST", `/finds/picture/${encodeURIComponent(id)}/objects`),
+  startPictureSearch: (id: string, body: PictureSearchRequest) =>
+    call<FindJob>("POST", `/finds/picture/${encodeURIComponent(id)}/start`, body),
+  pictureFind: (id: string) => call<PictureFind>("GET", `/finds/picture/${encodeURIComponent(id)}`),
+  deletePictureFind: (id: string) => call<unknown>("DELETE", `/finds/picture/${encodeURIComponent(id)}`),
   pages: () => call<GivenPage[]>("GET", "/pages"),
   deletePage: (id: string) => call<unknown>("DELETE", `/pages/${encodeURIComponent(id)}`),
   setAi: (body: {
@@ -1301,6 +1435,10 @@ export const api = {
   desktopTeach: () => call<DesktopTeach>("GET", "/desktop/teach"),
   startDesktopTeach: () => call<DesktopTeach>("POST", "/desktop/teach/start"),
   stopDesktopTeach: () => call<DesktopTeach>("POST", "/desktop/teach/stop"),
+  extension: () => call<ExtensionState>("GET", "/extension"),
+  setExtensionPolicy: (p: Partial<ExtensionPolicy>) => call<ExtensionState>("PUT", "/extension/policy", p),
+  /** The extension as a .zip (unzip it, then Load unpacked in Chrome). */
+  extensionDownload: "/extension/download",
   tryDesktopTeach: () => call<DesktopTeach>("POST", "/desktop/teach/try"),
   stopTryDesktopTeach: () => call<DesktopTeach>("POST", "/desktop/teach/try/stop"),
   pauseDesktopTeach: (paused: boolean) => call<DesktopTeach>("PUT", "/desktop/teach/pause", { paused }),

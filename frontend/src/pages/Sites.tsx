@@ -178,7 +178,8 @@ function SiteCard({ site, onSignIn }: { site: Site; onSignIn: (host: string) => 
   );
 }
 
-/** The sites Walaa records and acts on: what it does on each, how it went, and the rules that keep the rest private. */
+/** The sites Walaa records and acts on: what it does on each, how it went, and the rules that keep the rest private.
+ * Shown in Tools & store → Sites & extension (/tools/sites), under the Chrome extension card. */
 export default function Sites() {
   const say = useNotify();
   const [skills, setSkills] = useState<SkillSummary[] | null>(null);
@@ -259,27 +260,20 @@ export default function Sites() {
 
   if (error) return <Alert severity="error">{error}</Alert>;
   return (
-    <Stack spacing={3} sx={{ maxWidth: 1280 }}>
-      <Paper
-        variant="outlined"
-        sx={{
-          p: { xs: 2.5, md: 3.5 },
-          background: (t) =>
-            `linear-gradient(135deg, color-mix(in srgb, ${t.palette.secondary.main} 12%, transparent), transparent 60%)`,
-        }}
-      >
-        <Typography variant="h4" sx={{ fontWeight: 700 }}>
-          Connected sites
-        </Typography>
-        <Typography color="text.secondary" sx={{ mt: 0.5, maxWidth: 760 }}>
+    <Stack spacing={2.5}>
+      <Box>
+        <Stack direction="row" spacing={1} sx={{ alignItems: "center", flexWrap: "wrap", rowGap: 1 }}>
+          <Typography variant="h6" sx={{ mr: 1 }}>
+            Your sites
+          </Typography>
+          <Chip size="small" label={plural(sites.length, "site")} />
+          <Chip size="small" variant="outlined" label={plural(skills?.length ?? 0, "skill")} />
+          <Chip size="small" variant="outlined" label={plural(totalRuns, "run")} />
+        </Stack>
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, maxWidth: 760 }}>
           Walaa records and acts only on these sites, and only for the skills you taught it. Every other site stays hidden.
         </Typography>
-        <Stack direction="row" spacing={1} sx={{ mt: 1.5, flexWrap: "wrap", rowGap: 1 }}>
-          <Chip label={plural(sites.length, "site")} />
-          <Chip variant="outlined" label={plural(skills?.length ?? 0, "skill")} />
-          <Chip variant="outlined" label={plural(totalRuns, "run")} />
-        </Stack>
-      </Paper>
+      </Box>
 
       <Box
         sx={{
