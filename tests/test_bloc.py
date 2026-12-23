@@ -304,9 +304,9 @@ def blocs_dir(tmp_path, monkeypatch):
 
 
 def test_save_list_execute_delete(blocs_dir):
-    bloc.save_text("hello", 'bloc "Hello"\nwhen daily at 08:00\ninput who = "Yasin"\nset result = "hi {who}"')
+    bloc.save_text("hello", 'bloc "Hello"\nwhen daily at 08:00\ninput who = "Sara"\nset result = "hi {who}"')
     items = bloc.list_blocs()
-    assert items[0]["name"] == "hello" and items[0]["cron"] == "0 8 * * *" and items[0]["inputs"] == {"who": "Yasin"}
+    assert items[0]["name"] == "hello" and items[0]["cron"] == "0 8 * * *" and items[0]["inputs"] == {"who": "Sara"}
     record = bloc.execute("hello", {"who": "Sara"})
     assert record["status"] == "done" and record["result"] == "hi Sara"
     assert bloc.list_blocs()[0]["lastRun"]["status"] == "done"

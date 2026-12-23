@@ -87,7 +87,7 @@ jobs:
           labels: |
             org.opencontainers.image.title=Walaa
             org.opencontainers.image.description=Walaa: watches, learns and does your repeated tasks, with you in the loop
-            org.opencontainers.image.licenses=NOASSERTION
+            org.opencontainers.image.licenses=PolyForm-Noncommercial-1.0.0
 
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         id: build

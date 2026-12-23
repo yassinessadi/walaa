@@ -61,6 +61,10 @@ Not there? **Make a connector**: add any web API with a key in a form, without c
 
 ![The tool store: shelves, search, install or remove](docs/images/store.png)
 
+**Accounts:** connect Google once and every tool that needs it uses it, each asking only for its own permission. Add any other service that signs in with OAuth 2 the same way (GitHub, Microsoft, Spotify and Dropbox are ready, or fill in your own). Walaa never sees your password.
+
+![Accounts: Google and an added GitHub account, with Add an account below](docs/images/accounts.png)
+
 ### And more
 
 - **Ask Walaa:** say what you want in any language ("every morning check PS5 prices and tell me the cheapest"). Walaa proposes one action, and nothing happens until you press the button.
@@ -150,3 +154,9 @@ python -m pytest -q                         the tests
 ```
 
 Python 3.11, FastAPI and Playwright on the server, React, MUI, React Flow and Vite in the app. Code, comments and commits are in English; Arabic text works everywhere (UTF-8). See [Tests](docs/GUIDE.md#tests), [Code style](docs/GUIDE.md#code-style) and [the dashboard code](docs/GUIDE.md#for-developers-the-dashboard-code).
+
+## License
+
+Walaa is free for any noncommercial use: personal use, learning, research, hobby projects, schools, charities and public bodies. You may read, change and share the code under the [PolyForm Noncommercial License 1.0.0](LICENSE.md); keep the license and its `Required Notice` line with any copy.
+
+**Commercial use needs the author's written agreement first.** That includes selling it, offering it as a paid service, or using it to run a business. Ask through [GitHub](https://github.com/yassinessadi).

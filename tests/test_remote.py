@@ -74,7 +74,7 @@ def msg(text, chat=OWNER, kind="private", mid=1):
             "message_id": mid,
             "text": text,
             "chat": {"id": chat, "type": kind},
-            "from": {"id": chat, "first_name": "Yasin"},
+            "from": {"id": chat, "first_name": "Sara"},
         },
     }
 

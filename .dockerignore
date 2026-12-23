@@ -12,3 +12,4 @@ docker/
 .git/
 *.md
 !README.md
+!LICENSE.md
