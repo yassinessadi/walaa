@@ -1,4 +1,4 @@
-// lang-bloc for the code editor: which names each line may use, what can follow a name, and the
+// The Bloc language (docs/BLOC.md) for the code editor: which names each line may use, what can follow a name, and the
 // statements, tools and functions to complete. Pure logic (no CodeMirror here), so it is tested alone.
 
 /** A name a bloc defines, with the line it is set on and how. */
@@ -46,6 +46,8 @@ export function namesIn(text: string): BlocName[] {
     let m: RegExpMatchArray | null;
     if ((m = t.match(/^input\s+([A-Za-z_]\w*)\s*=/))) out.push({ name: m[1], line, kind: "input" });
     else if ((m = t.match(/^set\s+([A-Za-z_]\w*)\s*=/))) out.push({ name: m[1], line, kind: "set" });
+    else if ((m = t.match(/^import\s+(?:"([^"]+)"|([\w-]+))(?:\s+as\s+([A-Za-z_]\w*))?\s*$/)))
+      out.push({ name: m[3] ?? (m[2] ?? m[1]).toLowerCase().replace(/[^a-z0-9]+/g, "_"), line, kind: "library (import)" });
     else if ((m = t.match(/^for each\s+([A-Za-z_]\w*)\s+in\s+([A-Za-z_][\w.]*)?/)))
       out.push({ name: m[1], line, kind: "loop", of: m[2] });
     else if ((m = t.match(/^add\s+.+\s+to\s+([A-Za-z_]\w*)\s*$/))) out.push({ name: m[1], line, kind: "list" });
@@ -175,6 +177,8 @@ export const STATEMENTS: Statement[] = [
     template: 'expect ${len(it) > 0} else "${Nothing found}"',
   },
   { label: "return", about: "end and give a value back", template: "return ${value}" },
+  { label: "fail", about: "stop with your own error (a try catches it)", template: 'fail "${what went wrong}"' },
+  { label: "import", about: "use the functions of another bloc: name.function()", template: "import ${bloc}" },
   { label: "define", about: "your own function (top level)", template: "define ${name}(${value}):\n  return ${value}" },
   { label: "open", about: "open a site or a search in your browser", template: 'open "${youtube lofi}"' },
   {
@@ -227,11 +231,43 @@ export const FUNCTIONS = [
   ["unique", "without repeats"],
   ["pick", 'pick(offers, "price")'],
   ["where", 'where(offers, "title", "slim")'],
-  ["any", "is any true"],
+  ["any", "one at random"],
   ["today", "today's date (today(1) is tomorrow)"],
   ["now", "the time now"],
   ["weekday", "the day of the week"],
   ["hour", "the hour"],
+  ["add_days", "add_days(date, n)"],
+  ["days_between", "days_between(a, b)"],
+  ["map", "map(list, x => …)"],
+  ["filter", "filter(list, x => …)"],
+  ["reduce", "reduce(list, (acc, x) => …, start)"],
+  ["sort_by", "sort_by(list, x => x.price)"],
+  ["group_by", "group_by(list, x => …): a record"],
+  ["first_where", "first_where(list, x => …)"],
+  ["every", "every(list, x => …)"],
+  ["some", "some(list, x => …)"],
+  ["count_where", "count_where(list, x => …)"],
+  ["apply", "apply(f, x)"],
+  ["keys", "the names of a record"],
+  ["values", "the values of a record"],
+  ["has", 'has(record, "name")'],
+  ["get", 'get(record, "name", default)'],
+  ["merge", "merge(a, b)"],
+  ["without", 'without(record, "name")'],
+  ["pairs", "[{key, value}] of a record"],
+  ["slice", "slice(list, from, to)"],
+  ["index_of", "where it is (from 1, 0 if not)"],
+  ["flatten", "a list of lists as one"],
+  ["repeat_text", "repeat_text(t, n)"],
+  ["title", "Each Word Capitalized"],
+  ["matches", "matches(t, pattern)"],
+  ["format", "format(3900.5, 2): 3,900.50"],
+  ["sqrt", "square root"],
+  ["power", "power(a, b)"],
+  ["type_of", "number, text, list, record…"],
+  ["to_json", "as JSON text"],
+  ["from_json", "JSON text as a value"],
+  ["default", 'default(v, "if empty")'],
 ] as const;
 
 /** Where the cursor is, as far as completing goes. */

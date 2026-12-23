@@ -1,14 +1,19 @@
-"""Expressions for lang-bloc: the part that makes it a real little language.
+"""Expressions of the Bloc language (docs/BLOC.md).
 
     set total = (price + shipping) * 1.2
     if len(offers) > 3 and not sold:
     tell me "Cheapest: {round(offers.cheapest.price * 0.9)} MAD"
     set names = [first(a), upper(b), "x"]
+    set offer = {title: "PS5", price: 300, tags: ["used"]}
+    set cheap = filter(offers, o => o.price < 300)
+    set titles = offers.map(o => upper(o.title))
     for each n in range(1, 10):
 
 Parsed by hand (no eval): numbers, "text with {expressions}", yes / no, nothing, names,
-lists [a, b], calls f(x), a.b, a[1] (counting from 1), - + * / %, comparisons
-(is, is not, =, ==, !=, >, <, >=, <=, contains, in, is empty), and, or, not, ( ).
+lists [a, b], records {name: value}, calls f(x), value.f(x) (the same as f(value, x)),
+module.f(x) (a function of an imported bloc), small functions x => … and (a, b) => …,
+a.b, a[1] (counting from 1), - + * / % ^, comparisons (is, is not, =, ==, !=, >, <, >=, <=,
+contains, in, is empty), and, or, not, ( ).
 
 A bare name is the variable with that name; when there's no such variable it is just
 that word, so old blocs like `if {word} is hello:` keep working. Inside {braces} a name
@@ -29,7 +34,7 @@ TOKEN_RE = re.compile(
   | (?P<num>\d+(?:\.\d+)?(?![\w]))
   | (?P<str>"(?:\\.|[^"\\])*")
   | (?P<brace>\{)
-  | (?P<op>>=|<=|==|!=|[-+*/%()\[\],.<>=])
+  | (?P<op>=>|>=|<=|==|!=|[-+*/%^()\[\],.<>=:])
   | (?P<name>[A-Za-z_\u00C0-\uFFFF][\w\u00C0-\uFFFF]*)
 """,
     re.VERBOSE,
@@ -129,7 +134,33 @@ class Parser:
             raise ExprError(f"I didn't expect “{self.peek()[1]}” here")
         return node
 
+    def lambda_ahead(self) -> int:
+        """How many tokens the value names of a small function take (x => …, (a, b) => …), or 0."""
+        if self.at("name") and self.peek(1) == ("op", "=>"):
+            return 1
+        if not self.at("op", "("):
+            return 0
+        if self.peek(1) == ("op", ")"):  # () => …
+            return 2 if self.peek(2) == ("op", "=>") else 0
+        k = 1
+        while self.peek(k)[0] == "name":
+            k += 1
+            if self.peek(k) == ("op", ","):
+                k += 1
+            elif self.peek(k) == ("op", ")"):
+                return k + 1 if self.peek(k + 1) == ("op", "=>") else 0
+            else:
+                return 0
+        return 0
+
     def or_(self):
+        size = self.lambda_ahead()
+        if size:
+            params = [t for kind, t in self.toks[self.i : self.i + size] if kind == "name"]
+            if len(set(params)) != len(params):
+                raise ExprError("a small function has each value name once")
+            self.i += size + 1  # the names and "=>"
+            return ("fn", params, self.or_())
         node = self.and_()
         while self.at("kw", "or"):
             self.take()
@@ -181,9 +212,16 @@ class Parser:
         return node
 
     def term(self):
-        node = self.unary()
+        node = self.power()
         while self.at("op", "*", "/", "%"):
-            node = ("bin", self.take()[1], node, self.unary())
+            node = ("bin", self.take()[1], node, self.power())
+        return node
+
+    def power(self):
+        node = self.unary()
+        if self.at("op", "^"):
+            self.take()
+            return ("bin", "^", node, self.power())  # 2 ^ 3 ^ 2 is 2 ^ 9
         return node
 
     def unary(self):
@@ -203,7 +241,10 @@ class Parser:
                 if kind not in ("name", "num", "kw"):
                     raise ExprError("expected a name after “.”")
                 self.take()
-                node = ("get", node, text)
+                if self.at("op", "("):  # value.upper(), offers.map(o => o.price), money.total(3)
+                    node = ("method", node, text, self.args())
+                else:
+                    node = ("get", node, text)
             elif self.at("op", "["):
                 self.take()
                 index = self.or_()
@@ -211,6 +252,17 @@ class Parser:
                 node = ("index", node, index)
             else:
                 return node
+
+    def args(self):
+        self.take("op", "(")
+        args = []
+        if not self.at("op", ")"):
+            args.append(self.or_())
+            while self.at("op", ","):
+                self.take()
+                args.append(self.or_())
+        self.take("op", ")")
+        return args
 
     def primary(self):
         kind, text = self.peek()
@@ -224,6 +276,9 @@ class Parser:
             self.take()
             if PATH_RE.fullmatch(text):
                 return ("ref", text)
+            entries = record_entries(text)
+            if entries is not None:
+                return ("record", entries)
             return ("group", Parser(text, strict=True).parse())
         if kind == "kw" and text in ("yes", "true", "no", "false"):
             self.take()
@@ -234,15 +289,7 @@ class Parser:
         if kind == "name":
             self.take()
             if self.at("op", "("):
-                self.take()
-                args = []
-                if not self.at("op", ")"):
-                    args.append(self.or_())
-                    while self.at("op", ","):
-                        self.take()
-                        args.append(self.or_())
-                self.take("op", ")")
-                return ("call", text, args)
+                return ("call", text, self.args())
             return ("name", text, self.strict)
         if self.at("op", "("):
             self.take()
@@ -266,6 +313,47 @@ class Parser:
 
 def parse(src: str, strict=False):
     return Parser(src, strict).parse()
+
+
+def split_top(text: str, sep: str) -> list:
+    """Split on a character only where it isn't inside quotes or brackets."""
+    parts, depth, quoted, start = [], 0, False, 0
+    for i, ch in enumerate(text):
+        if ch == '"' and (i == 0 or text[i - 1] != "\\"):
+            quoted = not quoted
+        elif not quoted and ch in "{([":
+            depth += 1
+        elif not quoted and ch in "})]":
+            depth -= 1
+        elif not quoted and depth == 0 and ch == sep:
+            parts.append(text[start:i])
+            start = i + 1
+    parts.append(text[start:])
+    return parts
+
+
+RECORD_KEY = re.compile(r'\s*(?:([A-Za-z_\u00C0-\uFFFF][\w\u00C0-\uFFFF]*)|"((?:\\.|[^"\\])*)")\s*$')
+
+
+def record_entries(text: str):
+    """{title: "PS5", "the price": 300} -> [(key, node)]; None when it isn't a record ({x + 1})."""
+    if not text.strip():
+        return []  # {} is an empty record
+    out = []
+    for part in split_top(text, ","):
+        if not part.strip():
+            continue  # a comma at the end is fine
+        bits = split_top(part, ":")
+        if len(bits) < 2:
+            return None
+        key = RECORD_KEY.match(bits[0])
+        if not key:
+            return None
+        out.append((key.group(1) or key.group(2), Parser(":".join(bits[1:]), strict=True).parse()))
+    keys = [k for k, _ in out]
+    if len(set(keys)) != len(keys):
+        raise ExprError("a record has each name once")
+    return out
 
 
 def braces(raw: str):
@@ -333,6 +421,20 @@ def names_in(node, out=None, calls=None):
         elif kind == "call":
             calls.append(node[1])
             for a in node[2]:
+                names_in(a, out, calls)
+        elif kind == "record":
+            for _, v in node[1]:
+                names_in(v, out, calls)
+        elif kind == "fn":  # its own value names are known inside it
+            inner, more = names_in(node[2])
+            out.extend(n for n in inner if n not in node[1])
+            calls.extend(more)
+        elif kind == "method":
+            base = node[1]
+            names_in(base, out, calls)
+            if base[0] != "name":  # name.total() may be an imported bloc's: checked when it is imported
+                calls.append(node[2])
+            for a in node[3]:
                 names_in(a, out, calls)
         else:
             for x in node[1:]:
@@ -447,6 +549,144 @@ def _where(ctx, v, field, wanted):
     return out
 
 
+class Function:
+    """A small function written in a bloc (o => o.price), with the values it saw where it was made."""
+
+    def __init__(self, params, body, scope):
+        self.params, self.body, self.scope = params, body, scope
+
+    def __repr__(self):
+        return f"({', '.join(self.params)}) => …"
+
+
+def _apply(ctx, f, *args):
+    return ctx.apply(f, list(args))
+
+
+def _map(ctx, v, f):
+    return [_apply(ctx, f, x) for x in _list(ctx, v)]
+
+
+def _filter(ctx, v, f):
+    return [x for x in _list(ctx, v) if ctx.truthy(_apply(ctx, f, x))]
+
+
+def _reduce(ctx, v, f, start=None):
+    items = _list(ctx, v)
+    acc, rest = (start, items) if start is not None else ((items[0], items[1:]) if items else (None, []))
+    for x in rest:
+        acc = _apply(ctx, f, acc, x)
+    return acc
+
+
+def _sort_by(ctx, v, f):
+    from walaa.blocs.lang import as_number
+
+    def key(x):
+        k = _apply(ctx, f, x)
+        n = as_number(k)
+        return (0, n, "") if n is not None else (1, 0, ctx.show(k).lower())
+
+    return sorted(_list(ctx, v), key=key)
+
+
+def _group_by(ctx, v, f):
+    out: dict = {}
+    for x in _list(ctx, v):
+        out.setdefault(ctx.show(_apply(ctx, f, x)), []).append(x)
+    return out
+
+
+def _first_where(ctx, v, f):
+    return next((x for x in _list(ctx, v) if ctx.truthy(_apply(ctx, f, x))), None)
+
+
+def _record(ctx, v, what="it"):
+    if not isinstance(v, dict):
+        raise ctx.error(f"“{ctx.show(v)[:40]}” isn't a record ({what})")
+    return v
+
+
+def _slice(ctx, v, start, end=None):
+    seq = v if isinstance(v, str) else _list(ctx, v)
+    a = int(_num(ctx, start))
+    b = len(seq) if end is None else int(_num(ctx, end))
+    a = a - 1 if a > 0 else max(0, len(seq) + a)  # counting from 1, like [1]; -2 is the second last
+    b = b if b >= 0 else len(seq) + b + 1
+    return seq[a:b]
+
+
+def _index_of(ctx, v, wanted):
+    if isinstance(v, str):
+        return v.lower().find(ctx.show(wanted).lower()) + 1  # 0: not there
+    for i, x in enumerate(_list(ctx, v), 1):
+        if ctx.compare("is", x, wanted):
+            return i
+    return 0
+
+
+def _flatten(ctx, v):
+    out = []
+    for x in _list(ctx, v):
+        out.extend(x if isinstance(x, list) else [x])
+    return out
+
+
+def _type_of(ctx, v):
+    if v is None:
+        return "nothing"
+    if isinstance(v, bool):
+        return "yes/no"
+    if isinstance(v, (int, float)):
+        return "number"
+    if isinstance(v, str):
+        return "text"
+    if isinstance(v, list):
+        return "list"
+    if isinstance(v, Function) or (isinstance(v, str) and ctx.is_function(v)):
+        return "function"
+    return "record"
+
+
+def _to_json(ctx, v):
+    import json
+
+    return json.dumps(v, ensure_ascii=False, default=str)
+
+
+def _from_json(ctx, text):
+    import json
+
+    try:
+        return json.loads(ctx.show(text))
+    except ValueError as e:
+        raise ctx.error(f"that isn't JSON: {e}") from None
+
+
+def _matches(ctx, text, pattern):
+    """Whether a text matches a pattern (a regular expression), on at most 10,000 characters."""
+    t, p = ctx.show(text)[:10_000], ctx.show(pattern)
+    if len(p) > 200:
+        raise ctx.error("a pattern can be at most 200 characters")
+    try:
+        return re.search(p, t, re.IGNORECASE) is not None
+    except re.error as e:
+        raise ctx.error(f"that pattern doesn't work: {e}") from None
+
+
+def _a_date(ctx, v):
+    try:
+        return datetime.strptime(ctx.show(v).strip()[:10], "%Y-%m-%d")
+    except ValueError:
+        raise ctx.error(f"“{ctx.show(v)[:20]}” isn't a date like 2026-12-24") from None
+
+
+def _format(ctx, v, digits=0):
+    n = _num(ctx, v)
+    d = int(_num(ctx, digits))
+    return f"{n:,.{d}f}"
+
+
 FUNCTIONS = {
     # text
     "len": (1, 1, lambda ctx, v: len(_list(ctx, v)) if not isinstance(v, str) else len(v)),
@@ -497,6 +737,42 @@ FUNCTIONS = {
     "now": (0, 0, lambda ctx: datetime.now().strftime("%H:%M")),
     "weekday": (0, 0, lambda ctx: datetime.now().strftime("%A")),
     "hour": (0, 0, lambda ctx: datetime.now().hour),
+    "add_days": (2, 2, lambda ctx, d, n: (_a_date(ctx, d) + timedelta(days=_num(ctx, n))).strftime("%Y-%m-%d")),
+    "days_between": (2, 2, lambda ctx, a, b: (_a_date(ctx, b) - _a_date(ctx, a)).days),
+    # small functions: map(offers, o => o.price), or offers.map(o => o.price)
+    "map": (2, 2, _map),
+    "filter": (2, 2, _filter),
+    "reduce": (2, 3, _reduce),  # reduce(prices, (total, p) => total + p, 0)
+    "sort_by": (2, 2, _sort_by),
+    "group_by": (2, 2, _group_by),  # a record: each key -> the items with it
+    "first_where": (2, 2, _first_where),
+    "every": (2, 2, lambda ctx, v, f: all(ctx.truthy(_apply(ctx, f, x)) for x in _list(ctx, v))),
+    "some": (2, 2, lambda ctx, v, f: any(ctx.truthy(_apply(ctx, f, x)) for x in _list(ctx, v))),
+    "count_where": (2, 2, lambda ctx, v, f: sum(1 for x in _list(ctx, v) if ctx.truthy(_apply(ctx, f, x)))),
+    "apply": (1, 10, _apply),  # apply(f, 1, 2): call a function you were given
+    # records
+    "keys": (1, 1, lambda ctx, r: list(_record(ctx, r))),
+    "values": (1, 1, lambda ctx, r: list(_record(ctx, r).values())),
+    "has": (2, 2, lambda ctx, r, k: isinstance(r, dict) and ctx.show(k) in r),
+    "get": (2, 3, lambda ctx, r, k, default=None: _record(ctx, r).get(ctx.show(k), default)),
+    "merge": (2, 10, lambda ctx, *rs: {k: v for r in rs for k, v in _record(ctx, r).items()}),
+    "without": (2, 2, lambda ctx, r, k: {a: b for a, b in _record(ctx, r).items() if a != ctx.show(k)}),
+    "pairs": (1, 1, lambda ctx, r: [{"key": k, "value": v} for k, v in _record(ctx, r).items()]),
+    # more on lists and text
+    "slice": (2, 3, _slice),  # slice(items, 2, 4): the 2nd to the 4th
+    "index_of": (2, 2, _index_of),  # where it is, from 1 (0: not there)
+    "flatten": (1, 1, _flatten),
+    "repeat_text": (2, 2, lambda ctx, t, n: ctx.show(t) * max(0, min(int(_num(ctx, n)), 10_000 // max(1, len(ctx.show(t)))))),
+    "title": (1, 1, lambda ctx, v: ctx.show(v).title()),
+    "matches": (2, 2, _matches),  # matches(phone, "^\\+212")
+    "format": (1, 2, _format),  # format(3900.5, 2) -> 3,900.50
+    "sqrt": (1, 1, lambda ctx, v: _tidy(math.sqrt(max(0, _num(ctx, v))))),
+    "power": (2, 2, lambda ctx, a, b: arith("^", a, b, ctx)),
+    # values
+    "type_of": (1, 1, _type_of),
+    "to_json": (1, 1, _to_json),
+    "from_json": (1, 1, _from_json),
+    "default": (2, 2, lambda ctx, v, d: d if v in (None, "", [], {}) else v),  # default(name, "friend")
 }
 
 
@@ -540,6 +816,16 @@ def evaluate(node, ctx):
     if kind == "call":
         args = [evaluate(a, ctx) for a in node[2]]
         return ctx.call(node[1], args)
+    if kind == "record":
+        return {k: evaluate(v, ctx) for k, v in node[1]}
+    if kind == "fn":
+        return ctx.make_function(node[1], node[2])
+    if kind == "method":
+        base = node[1]
+        args = [evaluate(a, ctx) for a in node[3]]
+        if base[0] == "name" and ctx.is_module(base[1]):
+            return ctx.call_module(base[1], node[2], args)
+        return ctx.call(node[2], [evaluate(base, ctx), *args])
     raise ctx.error(f"I can't work out “{kind}”")
 
 
@@ -563,6 +849,10 @@ def arith(op, a, b, ctx):
         return _tidy(na - nb)
     if op == "*":
         return _tidy(na * nb)
+    if op == "^":
+        if abs(nb) > 1000 or (abs(na) > 1 and abs(nb) * math.log10(abs(na)) > 300):
+            raise ctx.error("that number is too big")
+        return _tidy(na**nb)
     if nb == 0:
         raise ctx.error("dividing by 0")
     return _tidy(na / nb if op == "/" else na % nb)

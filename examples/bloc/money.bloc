@@ -1,0 +1,8 @@
+# A library: other blocs use its functions with "import money".
+about "Prices with tax and shipping"
+
+define with_tax(price):
+  return round(price * 1.2, 2)
+
+define total(items):
+  return reduce(items, (sum, item) => sum + with_tax(item.price) * default(item.count, 1), 0)

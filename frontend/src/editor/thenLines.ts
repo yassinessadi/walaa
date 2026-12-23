@@ -21,7 +21,7 @@ export interface ThenLine {
 const LOOPS = new Set(["for each", "repeat", "while"]);
 const BRANCH = new Set(["body", "else", "fails"]);
 /** Steps that end the run: nothing comes after them. */
-const ENDS = new Set(["stop", "return"]);
+const ENDS = new Set(["stop", "return", "fail"]);
 
 /**
  * The arrows a person expects but a bloc doesn't need: the last step inside an If, Else or Try

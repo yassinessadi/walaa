@@ -136,7 +136,7 @@ More in [Safety rules built in](docs/GUIDE.md#safety-rules-built-in) and [SECURI
 The [full guide](docs/GUIDE.md) covers every page and command:
 
 - [The dashboard](docs/GUIDE.md#the-dashboard) · [Find for me](docs/GUIDE.md#find-for-me-find-anything) · [Telegram](docs/GUIDE.md#telegram-walaa-on-your-phone) · [Claude Desktop](docs/GUIDE.md#claude-desktop-manage-walaa-by-chatting)
-- [Blocs (lang-bloc)](docs/GUIDE.md#blocs-lang-bloc-your-own-little-programs-in-plain-words) · [Tools and connectors](docs/GUIDE.md#tools-youtube-web-browser-spreadsheets) · [Run a skill on a schedule](docs/GUIDE.md#run-a-skill-on-a-schedule)
+- [Blocs (lang-bloc)](docs/GUIDE.md#blocs-lang-bloc-your-own-little-programs-in-plain-words) · [The Bloc language](docs/BLOC.md) · [Tools and connectors](docs/GUIDE.md#tools-youtube-web-browser-spreadsheets) · [Run a skill on a schedule](docs/GUIDE.md#run-a-skill-on-a-schedule)
 - [People & access](docs/GUIDE.md#people--access-accounts-roles-and-tokens) · [Servers (SSH)](docs/GUIDE.md#servers-ssh-commands-on-your-own-servers) · [Try it on the practice page](docs/GUIDE.md#try-it-on-the-practice-page)
 
 ## For developers

@@ -70,6 +70,8 @@ const ICONS: Record<string, ComponentType<SvgIconProps>> = {
   stop: StopCircleOutlined,
   expect: FactCheckOutlined,
   return: KeyboardReturnOutlined,
+  fail: ReportProblemOutlined,
+  import: ExtensionOutlined,
   define: FunctionsOutlined,
   "make page": WebOutlined,
   "make extension": ExtensionOutlined,

@@ -1,4 +1,4 @@
-"""lang-bloc: a small text language for extending Walaa without writing code.
+"""Bloc: a small text language for extending Walaa without writing code (docs/BLOC.md).
 
 A bloc is a plain text file (data/blocs/<name>.bloc), one statement per line:
 
@@ -56,6 +56,15 @@ MAX_TRIES = 5  # "try 3 times:"
 MEMORY_LIMIT = 50  # remembered values per bloc
 MIN_EVERY_MINUTES = 5  # "when every 5 minutes" at the most often
 MAX_CALL_DEPTH = 30  # functions calling functions
+MAX_APPLY = 100_000  # small functions run per bloc (map, filter… over long lists)
+MAX_IMPORTS = 20  # blocs imported, all levels together
+# The functions a bloc could never define for itself. Ones added later (map, keys, title…) can be
+# your own too, so a bloc that already had a function with that name keeps working.
+RESERVED = frozenset(
+    "len count upper lower trim replace split join lines words starts ends short text number price round floor ceil "
+    "abs min max sum average random list range first last take skip sort reverse unique pick where any today now "
+    "weekday hour".split()
+)
 
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,49}$")
 VAR = r"[A-Za-z_]\w*"
@@ -310,7 +319,9 @@ PATTERNS = [
     ("about", r"about\s+(.+)"),
     ("when", r"when\s+(.+)"),
     ("input", r"input\s+(" + VAR + r")(?:\s*=\s*(.+))?"),
-    ("set", r"set\s+(" + VAR + r")\s*=\s*(.+)"),
+    ("set", r"set\s+(" + VAR + r")((?:\s*(?:\.\s*\w+|\[[^\]]*\]))*)\s*=\s*(.+)"),
+    ("fail", r"fail\s+(.+)"),
+    ("import", r"import\s+(\"[^\"]+\"|[\w-]+)(?:\s+as\s+(" + VAR + r"))?"),
     ("expect", r"expect\s+(.+?)(?:\s+else\s+(\"[^\"]*\"|'[^']*'))?"),
     ("tell me", r"tell\s+me\s+(.+)"),
     ("ask me", r"ask\s+me\s+(.+?)" + ARROW),
@@ -418,7 +429,7 @@ def compile_line(n, text, children):
             bad = [x for x in params if not re.fullmatch(VAR, x)]
             if bad or len(set(params)) != len(params):
                 raise BlocError(n, "write it like: define total(price, count):")
-            if g[0].lower() in blocexpr.FUNCTIONS:
+            if g[0].lower() in RESERVED:
                 raise BlocError(n, f"{g[0]} is already a built-in function: choose another name")
             return {"kind": "define", "line": n, "name": g[0], "params": params, "body": body}
         return {"kind": "for each", "line": n, "var": g[0], "items": expression(g[1], n), "body": body}
@@ -472,7 +483,16 @@ def build(kind, n, g):
     elif kind == "input":
         s["var"], s["value"] = g[0], value(g[1], n) if g[1] else ("text", "")
     elif kind == "set":
-        s["var"], s["value"] = g[0], expression(g[1], n)
+        s["var"], s["value"] = g[0], expression(g[2], n)
+        if g[1].strip():
+            s["path"] = set_path(g[1], n)
+    elif kind == "fail":
+        s["value"] = expression(g[0], n)
+    elif kind == "import":
+        s["bloc"] = slug(g[0].strip('"'))
+        s["as"] = g[1] or s["bloc"].replace("-", "_")
+        if not re.fullmatch(VAR, s["as"]):
+            raise BlocError(n, f"write it like: import {g[0]} as name")
     elif kind == "expect":
         s["cond"], s["text"] = condition(g[0], n), g[0].strip()
         s["value"] = value(g[1], n) if g[1] else None
@@ -523,6 +543,19 @@ def build(kind, n, g):
             raise BlocError(n, "the file name needs one of these endings: .md .txt .csv .json .html")
         s["file"], s["value"], s["into"] = name, value(g[1], n), g[2] or DEFAULT_TARGET[kind]
     return s
+
+
+def set_path(src: str, line: int) -> list:
+    """`.price`, `[2]`, `.tags[1]` in `set offer.price = 3`: the parts to change, in order."""
+    out = []
+    for m in re.finditer(r"\.\s*(\w+)|\[([^\]]*)\]", src):
+        if m.group(1) is not None:
+            out.append(("key", m.group(1)))
+        else:
+            if not m.group(2).strip():
+                raise BlocError(line, "write the place in [ ]: set items[2] = …")
+            out.append(("index", expression(m.group(2), line)))
+    return out
 
 
 def agent_tools(src: str, line: int) -> list:
@@ -707,6 +740,7 @@ def known_names(body, inputs=(), functions=None):
                     "until",
                     "agent",
                     "model",
+                    "as",
                 ):
                     values_in(x, line)
 
@@ -737,12 +771,28 @@ def parse(text: str) -> dict:
             if s["name"] in functions:
                 raise BlocError(s["line"], f"{s['name']} is defined twice")
             functions[s["name"]] = s
-    nested = [st for st in iter_statements(body) if st["kind"] == "define" and st not in body]
+    nested = [st for st in iter_statements(body) if st["kind"] in ("define", "import") and st not in body]
     if nested:
-        raise BlocError(nested[0]["line"], "define a function at the top level of the bloc, not inside another block")
-    known_names(body, functions=functions)
+        what = "define a function" if nested[0]["kind"] == "define" else "import a bloc"
+        raise BlocError(nested[0]["line"], f"{what} at the top level of the bloc, not inside another block")
+    imports = {}
+    for s in body:
+        if s["kind"] == "import":
+            if s["as"] in imports or s["as"] in functions:
+                raise BlocError(s["line"], f"{s['as']} is used twice: import it as another name")
+            imports[s["as"]] = s
+    known_names(body, inputs=imports, functions=functions)
     check_calls(body, functions)
-    program = {"name": None, "about": "", "cron": None, "when": None, "inputs": {}, "body": [], "functions": functions}
+    program = {
+        "name": None,
+        "about": "",
+        "cron": None,
+        "when": None,
+        "inputs": {},
+        "body": [],
+        "functions": functions,
+        "imports": imports,
+    }
     for s in body:
         if s["kind"] == "bloc":
             program["name"] = s["value"][1]
@@ -752,7 +802,7 @@ def parse(text: str) -> dict:
             program["cron"], program["when"] = s["cron"], s["text"]
         elif s["kind"] == "input":
             program["inputs"][s["var"]] = s["value"]
-        elif s["kind"] != "define":
+        elif s["kind"] not in ("define", "import"):
             program["body"].append(s)
     return program
 
@@ -973,6 +1023,8 @@ def last_values(name: str) -> dict:
 def to_text(v) -> str:
     if v is None:
         return ""
+    if isinstance(v, blocexpr.Function):
+        return repr(v)
     if isinstance(v, bool):
         return "yes" if v else "no"
     if isinstance(v, float) and v.is_integer():
@@ -989,7 +1041,7 @@ def to_text(v) -> str:
         return "\n".join(lines)[:TEXT_LIMIT]
     if isinstance(v, list):
         return "\n".join(to_text(x) for x in v)[:TEXT_LIMIT]
-    return json.dumps(v, ensure_ascii=False)[:TEXT_LIMIT]
+    return json.dumps(v, ensure_ascii=False, default=to_text)[:TEXT_LIMIT]
 
 
 def as_number(v):
@@ -1226,6 +1278,8 @@ class Run:
         self.run_id, self.visited = None, set()  # for the editor: which lines ran
         self.board = []  # team notes: what the agents of this run leave for each other
         self.functions, self.call_depth = self.program.get("functions") or {}, 0
+        self.applied = 0
+        self.modules = self.load_modules(self.program.get("imports") or {}, (), [0])
         self.vars = {}
         for k, v in self.program["inputs"].items():
             self.vars[k] = self.eval(v)
@@ -1361,12 +1415,17 @@ class Run:
             if name not in blocexpr.FUNCTIONS:
                 raise BlocError(self.current_line, f"there's no function called {name}()")
             return blocexpr.call_builtin(name, args, self)
+        return self.run_function(name, fn, args, {**self.vars})  # it sees the bloc's values; what it sets stays inside
+
+    def run_function(self, name, fn, args, scope, functions=None, modules=None):
         if len(args) != len(fn["params"]):
             raise BlocError(self.current_line, f"{name}() takes {len(fn['params'])} value(s)")
         if self.call_depth >= MAX_CALL_DEPTH:
             raise BlocError(self.current_line, f"functions can call each other at most {MAX_CALL_DEPTH} deep")
-        outer, line = self.vars, self.current_line
-        self.vars = {**outer, **dict(zip(fn["params"], args))}  # what a function sets stays inside it
+        outer, line, outer_fns, outer_mods = self.vars, self.current_line, self.functions, self.modules
+        self.vars = {**scope, **dict(zip(fn["params"], args))}
+        if functions is not None:  # a function of an imported bloc uses that bloc's functions
+            self.functions, self.modules = functions, modules or {}
         self.call_depth += 1
         try:
             self.block(fn["body"])
@@ -1378,6 +1437,104 @@ class Run:
         finally:
             self.call_depth -= 1
             self.vars, self.current_line = outer, line
+            self.functions, self.modules = outer_fns, outer_mods
+
+    # ---- small functions (o => o.price) and imported blocs
+
+    def make_function(self, params, body):
+        return blocexpr.Function(params, body, self.vars)
+
+    def is_function(self, name) -> bool:
+        return name in self.functions or name in blocexpr.FUNCTIONS
+
+    def apply(self, f, args):
+        """Call a function you were given: a small one (o => o.price), or one by its name (double)."""
+        self.applied += 1
+        if self.applied > MAX_APPLY:
+            raise BlocError(self.current_line, f"more than {MAX_APPLY:,} small function calls: is a list too long?")
+        if isinstance(f, blocexpr.Function):
+            outer = self.vars
+            self.vars = {**f.scope, **dict(zip(f.params, args + [None] * (len(f.params) - len(args))))}
+            try:
+                return self.expr(f.body)
+            finally:
+                self.vars = outer
+        if isinstance(f, str) and self.is_function(f):
+            fn = self.functions.get(f)
+            return self.call(f, args[: len(fn["params"])] if fn else args)
+        raise BlocError(self.current_line, f"“{to_text(f)[:40]}” isn't a function (write one like x => x.price)")
+
+    def load_modules(self, imports: dict, chain: tuple, count: list) -> dict:
+        """The blocs a bloc imports: their functions, to call as name.function(…).
+        chain: the blocs importing this one (to catch a loop); count: blocs loaded so far, all levels."""
+        out = {}
+        for alias, st in imports.items():
+            if st["bloc"] in chain or st["bloc"] == self.name:
+                raise BlocError(st["line"], f"{st['bloc']} imports itself (through other blocs)")
+            count[0] += 1
+            if count[0] > MAX_IMPORTS:
+                raise BlocError(st["line"], f"a bloc can import at most {MAX_IMPORTS} blocs, all levels together")
+            text = self.tools.load_bloc(st["bloc"])
+            if text is None:
+                raise BlocError(st["line"], missing_message("bloc", st["bloc"], []))
+            try:
+                program = parse(text)
+            except BlocError as err:
+                raise BlocError(st["line"], f"{st['bloc']} has a mistake on its line {err.line}: {err.message}") from None
+            out[alias] = {
+                "bloc": st["bloc"],
+                "functions": program["functions"],
+                "modules": self.load_modules(program.get("imports") or {}, (*chain, st["bloc"]), count),
+            }
+        return out
+
+    def is_module(self, name) -> bool:
+        return name in self.modules and name not in self.vars
+
+    def call_module(self, alias, name, args):
+        mod = self.modules[alias]
+        fn = mod["functions"].get(name)
+        if fn is None:
+            have = ", ".join(mod["functions"]) or "none"
+            raise BlocError(self.current_line, f"{mod['bloc']} has no function called {name}() (it has: {have})")
+        return self.run_function(f"{alias}.{name}", fn, args, {}, mod["functions"], mod["modules"])
+
+    def put(self, cur, path, val):
+        """A copy of cur with the part at path changed: set offer.price = 3, set items[2] = x."""
+        if not path:
+            return val
+        (kind, key), rest = path[0], path[1:]
+        if isinstance(cur, dict) and isinstance(cur.get("results"), list) and kind == "index":
+            return {**cur, "results": self.put(cur["results"], path, val)}
+        if kind == "key" and isinstance(cur, list) and key.isdigit():
+            kind, key = "index", ("num", int(key))
+        if kind == "key":
+            if cur in (None, ""):
+                cur = {}
+            if not isinstance(cur, dict):
+                raise BlocError(self.current_line, f"“{to_text(cur)[:30]}” isn't a record, so it has no .{key}")
+            return {**cur, key: self.put(cur.get(key), rest, val)}
+        i = self.eval(key)
+        if cur in (None, ""):
+            cur = [] if as_number(i) is not None else {}  # set shop.tags[1] = "used" starts the list
+        if isinstance(cur, dict):
+            k = to_text(i)
+            return {**cur, k: self.put(cur.get(k), rest, val)}
+        if not isinstance(cur, list):
+            raise BlocError(self.current_line, f"“{to_text(cur)[:30]}” isn't a list")
+        n = as_number(i)
+        if n is None or not float(n).is_integer() or n == 0:
+            raise BlocError(self.current_line, f"[{to_text(i)}]: use a number, counting from 1")
+        k = int(n) - 1 if n > 0 else len(cur) + int(n)
+        if k == len(cur):  # one past the end adds it
+            if len(cur) >= blocexpr.MAX_LIST:
+                raise BlocError(self.current_line, f"a list can have at most {blocexpr.MAX_LIST} items")
+            return [*cur, self.put(None, rest, val)]
+        if not 0 <= k < len(cur):
+            raise BlocError(self.current_line, f"[{int(n)}]: the list has {len(cur)} items")
+        out = list(cur)
+        out[k] = self.put(cur[k], rest, val)
+        return out
 
     def text(self, v) -> str:
         return to_text(self.eval(v))
@@ -1459,7 +1616,14 @@ class Run:
         k, n = s["kind"], s["line"]
         try:
             if k == "set":
-                self.vars[s["var"]] = self.eval(s["value"])
+                val = self.eval(s["value"])
+                if s.get("path"):
+                    if s["var"] not in self.vars:
+                        raise BlocError(n, f"I don't know {{{s['var']}}}. Set it first (set {s['var']} = …).")
+                    val = self.put(self.vars[s["var"]], s["path"], val)
+                self.vars[s["var"]] = val
+            elif k == "fail":
+                raise BlocError(n, self.text(s["value"]))
             elif k == "expect":
                 if not self.test(s["cond"]):
                     why = self.text(s["value"]) if s["value"] else f"I expected {s['text']}, and it isn't so"
@@ -2260,12 +2424,20 @@ def path_of(name: str) -> Path:
     return BLOCS / f"{name}.bloc"
 
 
+# More folders to find a bloc in (after data/blocs), for "import": the folder of a .bloc file run with
+# the bloc command, so a file and the libraries next to it work anywhere.
+LIBRARY_DIRS: list[Path] = []
+
+
 def load_text(name: str) -> str | None:
     try:
         p = path_of(name)
     except BlocError:
         return None
-    return p.read_text(encoding="utf-8") if p.is_file() else None
+    for f in (p, *(d / p.name for d in LIBRARY_DIRS)):
+        if f.is_file():
+            return f.read_text(encoding="utf-8")
+    return None
 
 
 def save_text(name: str, text: str) -> dict:
@@ -2474,7 +2646,7 @@ def stop_run(run_id: str) -> bool:
 
 # ====================================================================== for people and the AI
 
-REFERENCE = """lang-bloc — one statement per line. Text goes in "quotes"; {…} puts a value in, even a sum: "{price * 0.9}". Lines ending with ":" have indented lines under them. # starts a comment.
+REFERENCE = """Bloc — one statement per line. Text goes in "quotes"; {…} puts a value in, even a sum: "{price * 0.9}". Lines ending with ":" have indented lines under them. # starts a comment.
 
 bloc "Morning deals"                 the title (optional)
 about "Checks PS5 prices for me"     what it does (optional)
@@ -2484,6 +2656,11 @@ input item = "PS5"                   a value you can change each run
 set price = 3000                     keep a value while the bloc runs
 set total = (price + 50) * 1.2       expressions: + - * / % ( ), and + joins text: "Hi " + name
 set names = ["Ali", "Sara"]          a list; names[1] is the first, names[-1] the last
+set offer = {title: "PS5", price: 300}   a record (names and values); offer.title, offer["title"]
+set offer.price = 250                change one part (a copy is made); set names[2] = "Omar", set items[3] = x adds a 3rd
+set cheap = filter(offers, o => o.price < 300)   o => …: a small function; (a, b) => a + b takes two
+set titles = offers.map(o => o.title)            x.f(…) is f(x, …): name.upper(), offers.sort_by(o => o.price)
+set total = 2 ^ 10                   ^ is power
 tell me "Found {len(offers)} offers, cheapest {offers.cheapest.price}"   message you (dashboard, and Telegram if connected)
 ask me "Order it?" -> ok             wait for your yes/no (Approve = yes, Skip = no, Stop = stop the bloc)
 review "Best anime of 2026" with top -> picked   show a list, table, form values or text to you: you untick
@@ -2507,6 +2684,9 @@ teach "every Monday I email unpaid invoices"   plan a new task to show Walaa in 
 schedule skill find-anime weekdays at 09:00
 wait 10 minutes                      (seconds, minutes, hours; at most 1 hour)
 stop "reason"                        end here
+fail "No stock for {item}"           stop with this error (a try: catches it, {error} is the text)
+import money                         at the top: the functions of the bloc "money", as money.total(3, 4)
+                                     (import "price tools" as prices: another name)
 return summary                       end and give a value back (to the bloc that used this one, or from a function)
 
 if len(offers) > 5 and not sold:     conditions: is, is not, =, !=, >, <, >=, <=, contains, in, not in,
@@ -2537,7 +2717,12 @@ set p = with_tax(100, 20)            use it in any expression; or: call with_tax
 Functions: len count upper lower trim replace(t,a,b) split(t,",") join(list,", ") lines words starts(t,x) ends(t,x)
 short(t,n) text number price(t) round(x,2) floor ceil abs min max sum average random(a,b) list range(a,b) first last
 take(list,n) skip(list,n) sort(list) sort(offers,"price") reverse unique pick(offers,"price") where(offers,"title","slim")
-any(list) today() today(1) now() weekday() hour()
+any(list) today() today(1) now() weekday() hour() add_days(date,n) days_between(a,b)
+With a small function: map(list,f) filter(list,f) reduce(list,(a,x)=>…,start) sort_by(list,f) group_by(list,f)
+first_where(list,f) every(list,f) some(list,f) count_where(list,f) apply(f,x)
+Records: keys(r) values(r) has(r,"k") get(r,"k",default) merge(a,b) without(r,"k") pairs(r)
+More: slice(list or text,from,to) index_of(x,y) flatten(list) title(t) matches(t,pattern) format(n,2) sqrt power(a,b)
+type_of(v) to_json(v) from_json(t) default(v,"if empty") repeat_text(t,n)
 
 agent "deal hunter" -> best:         a small AI agent that decides its own steps
   goal "Find the 3 cheapest PS5 offers in Rabat and explain why"
@@ -2580,7 +2765,7 @@ def tools_reference() -> str:
 REFERENCE += tools_reference()
 
 WRITER_SYSTEM = (
-    """You write lang-bloc scripts for Walaa from a person's description. Use only the statements in this reference:
+    """You write Bloc scripts for Walaa from a person's description. Use only the statements in this reference:
 
 """
     + REFERENCE

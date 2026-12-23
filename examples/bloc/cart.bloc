@@ -1,0 +1,15 @@
+bloc "Cart total"
+about "Records, small functions and an imported library"
+import money
+
+set cart = [{name: "PS5", price: 3900, count: 1}, {name: "Controller", price: 600, count: 2}]
+set cart[2].count = 3
+set cheap = filter(cart, item => item.price < 1000)
+tell me "Items: {join(cart.map(item => item.name))}"
+tell me "Under 1000: {len(cheap)}"
+tell me "Total with tax: {format(money.total(cart), 2)} MAD"
+try:
+  if money.total(cart) > 10000:
+    fail "That is more than the budget"
+if it fails:
+  tell me "Careful: {error}"

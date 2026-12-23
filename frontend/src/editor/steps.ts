@@ -121,6 +121,20 @@ export const STEPS: StepKind[] = [
   },
   { kind: "return", label: "Return", group: "flow", template: "return result", hint: "End and give back a value." },
   {
+    kind: "fail",
+    label: "Fail",
+    group: "flow",
+    template: 'fail "something went wrong"',
+    hint: "Stop with your own error; a Try catches it ({error}).",
+  },
+  {
+    kind: "import",
+    label: "Import",
+    group: "flow",
+    template: "import money",
+    hint: "Use another bloc's functions: money.total(…).",
+  },
+  {
     kind: "define",
     label: "Function",
     group: "flow",

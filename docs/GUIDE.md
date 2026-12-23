@@ -43,7 +43,7 @@ walaa/
   __main__.py      the commands (python -m walaa …)
   core/            data on disk: store, vault (secrets), settings, approvals, review (you check, then it goes on), lists (lists and notes), history
   skills/          skills: build (recording → skill), runner (Playwright), schedules, insights
-  blocs/           lang-bloc: lang (the language), expr (expressions), graph (a bloc as nodes, for the editor)
+  blocs/           the Bloc language (docs/BLOC.md): lang (statements, running), expr (expressions, library), graph (a bloc as nodes, for the editor)
   ai/              AI: core (asking a model), providers (Claude, ChatGPT, Gemini, local), assistant (Ask Walaa), agents (saved agents)
   find/            Find for me: finder, websearch (SearXNG, Brave), pages (Read this page)
   tools/           one file per tool: registry, youtube, web, sheets, titles, opener, keep (lists and notes)
@@ -197,7 +197,7 @@ Claude can see status, skills, runs, schedules and suggestions, run and schedule
 
 ### Blocs (lang-bloc): your own little programs, in plain words
 
-The **Blocs** page lets you extend Walaa without writing Python. A bloc is a text file (`data/blocs/<name>.bloc`), one statement per line:
+The **Blocs** page lets you extend Walaa without writing Python. A bloc is a text file (`data/blocs/<name>.bloc`) in the **Bloc** language, one statement per line. It is a real language when you need one: records (`{title: "PS5", price: 300}`), changing one part (`set offer.price = 250`), small functions (`filter(offers, o => o.price < 300)`, `offers.map(o => o.title)`), your own errors (`fail "…"`, caught by `try`) and libraries (`import money`, then `money.total(cart)`). The whole language is in [docs/BLOC.md](BLOC.md); `bloc run file.bloc` (`bloc.bat` on Windows) runs one from a terminal, and finds the blocs it imports next to it. See `examples/bloc/`.
 
 ```
 bloc "Price watch"
@@ -681,7 +681,7 @@ The release also has `walaa-extension.zip` (unzip, then **Load unpacked** in `ch
 python -m pytest
 ```
 
-721 tests, about a minute and a half. In `frontend/`, `npm run typecheck` checks the app's TypeScript and `npm run test` runs its Vitest tests. They never touch your own `data/` folder (skills, blocs, searches, memory and trash go to a temporary folder).
+733 tests, about a minute and a half. In `frontend/`, `npm run typecheck` checks the app's TypeScript and `npm run test` runs its Vitest tests. They never touch your own `data/` folder (skills, blocs, searches, memory and trash go to a temporary folder).
 
 ## Code style
 

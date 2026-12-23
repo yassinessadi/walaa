@@ -133,7 +133,10 @@ def cmd_bloc(parser, args):
     if not args.target:
         parser.error("give a bloc name or a .bloc file")
     path = Path(args.target)
-    text = path.read_text(encoding="utf-8") if path.suffix == ".bloc" and path.is_file() else bloc.load_text(args.target)
+    is_file = path.suffix == ".bloc" and path.is_file()
+    if is_file:
+        bloc.LIBRARY_DIRS.append(path.resolve().parent)  # import finds the blocs next to it
+    text = path.read_text(encoding="utf-8") if is_file else bloc.load_text(args.target)
     if text is None:
         raise SystemExit(f"✗ No bloc called {args.target}")
     info = bloc.check(text)
@@ -215,7 +218,7 @@ def main(argv=None):
 
     sub.add_parser("mcp", help="the Claude Desktop connector (Claude Desktop starts it)")
 
-    p = sub.add_parser("bloc", help="lang-bloc scripts: run or check one")
+    p = sub.add_parser("bloc", help="Bloc scripts (docs/BLOC.md): run or check one")
     p.add_argument("bloc_command", choices=["run", "check", "list"])
     p.add_argument("target", nargs="?", help="a bloc name, or a path to a .bloc file")
     p.add_argument("-v", "--var", action="append", default=[], metavar="NAME=VALUE", help="set an input")
