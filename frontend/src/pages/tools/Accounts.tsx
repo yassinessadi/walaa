@@ -1,9 +1,27 @@
 import CheckCircleRounded from "@mui/icons-material/CheckCircleRounded";
 import LockOpenRounded from "@mui/icons-material/LockOpenRounded";
-import { Alert, Box, Button, Checkbox, Chip, FormControlLabel, Link, Paper, Stack, TextField, Typography } from "@mui/material";
+import {
+  Alert,
+  Box,
+  Button,
+  Checkbox,
+  Chip,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  FormControlLabel,
+  Link,
+  MenuItem,
+  Paper,
+  Stack,
+  Switch,
+  TextField,
+  Typography,
+} from "@mui/material";
 import { useEffect, useState } from "react";
 import { Link as RouterLink, useSearchParams } from "react-router";
-import { api, type AccountStatus, type ToolAccount } from "../../api";
+import { api, type AccountSpec, type AccountStatus, type ToolAccount } from "../../api";
 import { messageOf, useNotify } from "../../notify";
 import { CopyLine } from "./parts";
 
@@ -86,6 +104,7 @@ export function AccountNeed({ tool, need, onChanged }: { tool: string; need: Too
 export default function Accounts({ onChanged }: { onChanged?: () => void }) {
   const [list, setList] = useState<AccountStatus[] | null>(null);
   const [error, setError] = useState("");
+  const [editing, setEditing] = useState<AccountSpec | null>(null);
   const load = () =>
     api
       .accounts()
@@ -104,8 +123,8 @@ export default function Accounts({ onChanged }: { onChanged?: () => void }) {
     <Stack spacing={2}>
       <Typography variant="body2" color="text.secondary">
         Connect an account once and every tool that needs it uses it: Google Sheets, Gmail, and your own connectors (Calendar,
-        Drive…). Each tool asks only for what it needs, when you press Allow for it. Walaa never sees your password; the sign-in
-        is kept encrypted on this computer.
+        Drive, GitHub…). Each tool asks only for what it needs, when you press Allow for it. Walaa never sees your password; the
+        sign-in is kept encrypted on this computer.
       </Typography>
       {list.map((a) => (
         <AccountCard
@@ -115,18 +134,72 @@ export default function Accounts({ onChanged }: { onChanged?: () => void }) {
             setList(list.map((x) => (x.name === next.name ? next : x)));
             onChanged?.();
           }}
+          onEdit={() => setEditing(a.spec)}
+          onDeleted={() => {
+            setList(list.filter((x) => x.name !== a.name));
+            onChanged?.();
+          }}
         />
       ))}
+      <AddAccount have={list.map((a) => a.name)} onPick={setEditing} />
+      {editing && (
+        <AccountForm
+          start={editing}
+          isNew={!list.some((a) => a.name === editing.name)}
+          onClose={() => setEditing(null)}
+          onSaved={(saved) => {
+            setEditing(null);
+            setList(
+              list.some((a) => a.name === saved.name) ? list.map((x) => (x.name === saved.name ? saved : x)) : [...list, saved],
+            );
+            onChanged?.();
+          }}
+        />
+      )}
     </Stack>
   );
 }
 
-function AccountCard({ account: a, onChanged }: { account: AccountStatus; onChanged: (a: AccountStatus) => void }) {
+function AccountCard({
+  account: a,
+  onChanged,
+  onEdit,
+  onDeleted,
+}: {
+  account: AccountStatus;
+  onChanged: (a: AccountStatus) => void;
+  onEdit: () => void;
+  onDeleted: () => void;
+}) {
   const say = useNotify();
   const [form, setForm] = useState({ id: "", secret: "" });
   const [busy, setBusy] = useState(false);
-  const used = a.permissions.filter((p) => p.tools.length > 0);
-  const [ticked, setTicked] = useState<string[]>(used.map((p) => p.scope));
+  // Google: the permissions a tool here needs. An account you added: every permission in its file.
+  const used = a.builtin ? a.permissions.filter((p) => p.tools.length > 0) : a.permissions;
+  const [ticked, setTicked] = useState<string[]>(a.permissions.filter((p) => p.tools.length > 0).map((p) => p.scope));
+  const remove = async () => {
+    if (!window.confirm(`Delete your ${a.title} account? Walaa disconnects it and forgets its client.`)) return;
+    setBusy(true);
+    try {
+      await api.deleteAccount(a.name);
+      say(`${a.title} deleted.`);
+      onDeleted();
+    } catch (err) {
+      say(messageOf(err), true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const extra = !a.builtin && (
+    <>
+      <Button size="small" disabled={busy} onClick={onEdit}>
+        Change
+      </Button>
+      <Button size="small" color="error" disabled={busy} onClick={remove}>
+        Delete
+      </Button>
+    </>
+  );
   const act = async (job: () => Promise<AccountStatus>, ok: string) => {
     setBusy(true);
     try {
@@ -195,7 +268,7 @@ function AccountCard({ account: a, onChanged }: { account: AccountStatus; onChan
                   </Stack>
                 </Box>
               </Stack>
-              {!p.granted && p.tools.length > 0 && (
+              {!p.granted && (p.tools.length > 0 || !a.builtin) && (
                 <Button size="small" variant="outlined" href={signInLink(a.name, [p.scope])}>
                   Allow
                 </Button>
@@ -209,6 +282,7 @@ function AccountCard({ account: a, onChanged }: { account: AccountStatus; onChan
           ))}
           <Stack direction="row" spacing={1} sx={{ pt: 1 }}>
             <Box sx={{ flex: 1 }} />
+            {extra}
             <Button
               size="small"
               color="error"
@@ -221,13 +295,27 @@ function AccountCard({ account: a, onChanged }: { account: AccountStatus; onChan
         </Stack>
       ) : (
         <Stack spacing={1.5}>
-          <Typography variant="body2" color="text.secondary">
-            1. In{" "}
-            <Link href={a.console} target="_blank" rel="noopener">
-              {a.title} Cloud → Credentials
-            </Link>
-            , make an OAuth client ID of type “Web application” (once, for every tool). Add this as an Authorized redirect URI:
-          </Typography>
+          {a.builtin ? (
+            <Typography variant="body2" color="text.secondary">
+              1. In{" "}
+              <Link href={a.console} target="_blank" rel="noopener">
+                {a.title} Cloud → Credentials
+              </Link>
+              , make an OAuth client ID of type “Web application” (once, for every tool). Add this as an Authorized redirect URI:
+            </Typography>
+          ) : (
+            <Typography variant="body2" color="text.secondary">
+              1. In{" "}
+              {a.console ? (
+                <Link href={a.console} target="_blank" rel="noopener">
+                  {a.title}'s developer settings
+                </Link>
+              ) : (
+                `${a.title}'s developer settings`
+              )}
+              , make an OAuth app (once, for every tool). {a.help} Give it this redirect (callback) address:
+            </Typography>
+          )}
           <CopyLine text={a.redirect} />
           {a.configured ? (
             <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
@@ -253,7 +341,7 @@ function AccountCard({ account: a, onChanged }: { account: AccountStatus; onChan
               <TextField
                 size="small"
                 label="Client ID"
-                placeholder={`…${a.clientSuffix}`}
+                placeholder={a.clientSuffix ? `…${a.clientSuffix}` : ""}
                 value={form.id}
                 onChange={(e) => setForm({ ...form, id: e.target.value })}
               />
@@ -269,7 +357,7 @@ function AccountCard({ account: a, onChanged }: { account: AccountStatus; onChan
                 <Button
                   variant="outlined"
                   size="small"
-                  disabled={busy || form.id.trim().length < 20 || form.secret.trim().length < 10}
+                  disabled={busy || form.id.trim().length < 4 || form.secret.trim().length < 10}
                   onClick={() =>
                     act(() => api.saveAccountClient(a.name, form.id.trim(), form.secret.trim()), "Saved and encrypted.").then(
                       () => setForm({ id: "", secret: "" }),
@@ -283,7 +371,11 @@ function AccountCard({ account: a, onChanged }: { account: AccountStatus; onChan
           )}
           <Box>
             <Typography variant="body2" color="text.secondary">
-              3. Tick what to allow now (you can allow more later, one tool at a time), and turn each one's API on:
+              {a.builtin
+                ? "3. Tick what to allow now (you can allow more later, one tool at a time), and turn each one's API on:"
+                : used.length
+                  ? "3. Tick what to allow now (you can allow more later):"
+                  : "3. It has no permissions to choose: connecting gives what the service gives every app."}
             </Typography>
             {used.map((p) => (
               <Stack key={p.scope} direction="row" spacing={1} sx={{ alignItems: "center" }}>
@@ -295,9 +387,11 @@ function AccountCard({ account: a, onChanged }: { account: AccountStatus; onChan
                   label={
                     <Typography variant="body2">
                       {p.title}{" "}
-                      <Typography component="span" variant="caption" color="text.secondary">
-                        ({p.tools.map((t) => t.title).join(", ")})
-                      </Typography>
+                      {p.tools.length > 0 && (
+                        <Typography component="span" variant="caption" color="text.secondary">
+                          ({p.tools.map((t) => t.title).join(", ")})
+                        </Typography>
+                      )}
                     </Typography>
                   }
                 />
@@ -309,19 +403,20 @@ function AccountCard({ account: a, onChanged }: { account: AccountStatus; onChan
               </Stack>
             ))}
           </Box>
-          <Box>
+          <Stack direction="row" spacing={1} sx={{ alignItems: "center", flexWrap: "wrap", rowGap: 1 }}>
             <Button
               variant="contained"
               size="small"
-              disabled={!a.configured || ticked.length === 0}
+              disabled={!a.configured || (ticked.length === 0 && used.length > 0)}
               href={signInLink(a.name, ticked)}
             >
               Connect {a.title}
             </Button>
-            <Typography variant="caption" color="text.secondary" sx={{ ml: 1 }}>
+            <Typography variant="caption" color="text.secondary" sx={{ flex: 1 }}>
               You say yes on {a.title}'s own page; Walaa never sees your password.
             </Typography>
-          </Box>
+            {extra}
+          </Stack>
           <Alert severity="info">
             Behind a proxy (Dokploy)? Set <code>WALAA_PUBLIC_URL=https://your.domain</code> in .env so the redirect address above
             is right.
@@ -329,5 +424,230 @@ function AccountCard({ account: a, onChanged }: { account: AccountStatus; onChan
         </Stack>
       )}
     </Paper>
+  );
+}
+
+/** The ready accounts not added yet, and "another service" for any that signs in with OAuth 2. */
+function AddAccount({ have, onPick }: { have: string[]; onPick: (spec: AccountSpec) => void }) {
+  const [presets, setPresets] = useState<AccountSpec[]>([]);
+  useEffect(() => {
+    api
+      .accountPresets()
+      .then(setPresets)
+      .catch(() => setPresets([]));
+  }, []);
+  const left = presets.filter((p) => !have.includes(p.name));
+  return (
+    <Paper variant="outlined" sx={{ p: 2, borderStyle: "dashed" }}>
+      <Typography variant="subtitle1" gutterBottom>
+        Add an account
+      </Typography>
+      <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+        Any service that signs in with OAuth 2. You make your own app in its developer settings; Walaa keeps the secret encrypted.
+        Services without a public API (Netflix…) can't be added: there is nothing to sign in to.
+      </Typography>
+      <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap", rowGap: 1 }}>
+        {left.map((p) => (
+          <Button key={p.name} variant="outlined" size="small" onClick={() => onPick(p)}>
+            {p.title}
+          </Button>
+        ))}
+        <Button size="small" onClick={() => onPick({ ...EMPTY })}>
+          Another service…
+        </Button>
+      </Stack>
+    </Paper>
+  );
+}
+
+const EMPTY: AccountSpec = {
+  name: "",
+  title: "",
+  signin: "",
+  token: "",
+  revoke: "",
+  console: "",
+  base: [],
+  params: {},
+  pkce: true,
+  clientAuth: "post",
+  permissions: [],
+  help: "",
+};
+
+/** "repo — Your repositories" per line, and back. */
+const permsText = (perms: AccountSpec["permissions"]) =>
+  perms.map((p) => (p.title && p.title !== p.scope ? `${p.scope} — ${p.title}` : p.scope)).join("\n");
+const permsOf = (text: string) =>
+  text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const [scope, ...title] = line.split(/\s+[—-]\s+/);
+      return { scope: scope.trim(), title: title.join(" - ").trim() || scope.trim() };
+    });
+const paramsText = (params: Record<string, string>) =>
+  Object.entries(params)
+    .map(([k, v]) => `${k}=${v}`)
+    .join("\n");
+const paramsOf = (text: string) =>
+  Object.fromEntries(
+    text
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line.includes("="))
+      .map((line) => [line.slice(0, line.indexOf("=")).trim(), line.slice(line.indexOf("=") + 1).trim()]),
+  );
+const nameOf = (title: string) =>
+  title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^[^a-z]+|_+$/g, "")
+    .slice(0, 30);
+
+/** Add or change an account: its addresses and permissions (never the secret: that goes in the card). */
+function AccountForm({
+  start,
+  isNew,
+  onClose,
+  onSaved,
+}: {
+  start: AccountSpec;
+  isNew: boolean;
+  onClose: () => void;
+  onSaved: (a: AccountStatus) => void;
+}) {
+  const say = useNotify();
+  const [spec, setSpec] = useState<AccountSpec>(start);
+  const [perms, setPerms] = useState(permsText(start.permissions));
+  const [params, setParams] = useState(paramsText(start.params));
+  const [base, setBase] = useState(start.base.join(" "));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const set = (patch: Partial<AccountSpec>) => setSpec({ ...spec, ...patch });
+  const ready = !!(spec.name && spec.title && spec.signin && spec.token);
+  const save = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const { added: _added, ...clean } = spec;
+      const saved = await api.saveAccount({
+        ...clean,
+        base: base.split(/\s+/).filter(Boolean),
+        params: paramsOf(params),
+        permissions: permsOf(perms),
+      });
+      say(`${saved.title} added: paste its client next.`);
+      onSaved(saved);
+    } catch (err) {
+      setError(messageOf(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog open onClose={onClose} fullWidth maxWidth="sm">
+      <DialogTitle>{isNew ? `Add ${start.title || "an account"}` : `Change ${start.title}`}</DialogTitle>
+      <DialogContent>
+        <Stack spacing={2} sx={{ pt: 1 }}>
+          {start.help && <Alert severity="info">{start.help}</Alert>}
+          <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
+            <TextField
+              size="small"
+              label="Name people see"
+              value={spec.title}
+              sx={{ flex: 1 }}
+              onChange={(e) => set({ title: e.target.value, ...(isNew && !start.name ? { name: nameOf(e.target.value) } : {}) })}
+            />
+            <TextField
+              size="small"
+              label="Short name"
+              helperText="small letters, digits, _"
+              value={spec.name}
+              disabled={!isNew}
+              onChange={(e) => set({ name: e.target.value })}
+            />
+          </Stack>
+          <TextField
+            size="small"
+            label="Sign-in address (authorize)"
+            placeholder="https://…/oauth/authorize"
+            value={spec.signin}
+            onChange={(e) => set({ signin: e.target.value })}
+          />
+          <TextField
+            size="small"
+            label="Token address"
+            placeholder="https://…/oauth/token"
+            value={spec.token}
+            onChange={(e) => set({ token: e.target.value })}
+          />
+          <TextField
+            size="small"
+            label="Where to make the app (optional)"
+            value={spec.console}
+            onChange={(e) => set({ console: e.target.value })}
+          />
+          <TextField
+            size="small"
+            multiline
+            minRows={3}
+            label="Permissions (scopes), one per line"
+            placeholder={"repo — Your repositories\nread:user — Your profile"}
+            helperText="The scope, then — and what it lets Walaa do. Tools and connectors can only ask for these."
+            value={perms}
+            onChange={(e) => setPerms(e.target.value)}
+          />
+          <TextField
+            size="small"
+            label="Always asked (optional)"
+            placeholder="openid email offline_access"
+            value={base}
+            onChange={(e) => setBase(e.target.value)}
+          />
+          <TextField
+            size="small"
+            multiline
+            minRows={1}
+            label="More values for the sign-in page (optional)"
+            placeholder="access_type=offline"
+            helperText="One name=value per line."
+            value={params}
+            onChange={(e) => setParams(e.target.value)}
+          />
+          <TextField
+            size="small"
+            label="Revoke address (optional)"
+            value={spec.revoke}
+            onChange={(e) => set({ revoke: e.target.value })}
+          />
+          <Stack direction="row" spacing={2} sx={{ alignItems: "center" }}>
+            <FormControlLabel
+              control={<Switch checked={spec.pkce} onChange={(e) => set({ pkce: e.target.checked })} />}
+              label="PKCE"
+            />
+            <TextField
+              select
+              size="small"
+              label="Client id and secret go"
+              value={spec.clientAuth}
+              sx={{ minWidth: 220 }}
+              onChange={(e) => set({ clientAuth: e.target.value as AccountSpec["clientAuth"] })}
+            >
+              <MenuItem value="post">in the form (most services)</MenuItem>
+              <MenuItem value="basic">as HTTP Basic (Spotify…)</MenuItem>
+            </TextField>
+          </Stack>
+          {error && <Alert severity="error">{error}</Alert>}
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>Cancel</Button>
+        <Button variant="contained" disabled={busy || !ready} onClick={save}>
+          {isNew ? "Add" : "Save"}
+        </Button>
+      </DialogActions>
+    </Dialog>
   );
 }

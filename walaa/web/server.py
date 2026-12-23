@@ -2295,7 +2295,7 @@ def account_status(request: Request, name: str) -> dict:
 
 
 class GoogleClient(BaseModel):
-    clientId: str = Field(min_length=20, max_length=300)
+    clientId: str = Field(min_length=4, max_length=300)
     clientSecret: str = Field(min_length=10, max_length=300)
 
 
@@ -2307,9 +2307,52 @@ def accounts_list(request: Request):
     return [connections.status(n, account_redirect(request, n)) for n in connections.PROVIDERS]
 
 
+@app.get("/accounts/presets")
+def account_presets():
+    """Ready accounts to add (GitHub, Microsoft, Spotify, Dropbox…): you add your own client id and secret."""
+    from walaa.core import connections
+
+    return connections.presets()
+
+
 @app.get("/accounts/{name}")
 def account_get(name: str, request: Request):
     return account_status(request, name)
+
+
+@app.put("/accounts/{name}")
+def account_save(name: str, body: dict, request: Request):
+    """Add or change an account (any service that signs in with OAuth 2). Nothing is called."""
+    from walaa.core import connections
+
+    if (body or {}).get("name") != name:
+        raise HTTPException(400, "the name in the address and in the account must be the same")
+    try:
+        connections.save_spec(body)
+    except connections.AccountError as err:
+        raise HTTPException(400, str(err)) from None
+    reload_connectors()
+    return account_status(request, name)
+
+
+@app.delete("/accounts/{name}")
+def account_delete(name: str):
+    """Disconnect it, forget its client, and delete the account (built-in Google can't be deleted)."""
+    from walaa.core import connections
+
+    try:
+        connections.delete_spec(name)
+    except connections.AccountError as err:
+        raise HTTPException(400, str(err)) from None
+    reload_connectors()
+    return {"deleted": name}
+
+
+def reload_connectors():
+    """Connectors that use an account are checked against the accounts there are now."""
+    from walaa.tools import connectors
+
+    connectors.reload()
 
 
 @app.put("/accounts/{name}/client")

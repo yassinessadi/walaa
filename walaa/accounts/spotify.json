@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "name": "spotify",
+  "title": "Spotify",
+  "signin": "https://accounts.spotify.com/authorize",
+  "token": "https://accounts.spotify.com/api/token",
+  "console": "https://developer.spotify.com/dashboard",
+  "help": "Spotify for Developers → Dashboard → Create app, with the callback address below as its Redirect URI. Its API is https://api.spotify.com/v1.",
+  "clientAuth": "basic",
+  "permissions": [
+    {"scope": "user-read-email", "title": "Your Spotify email"},
+    {"scope": "playlist-read-private", "title": "Read your playlists"},
+    {"scope": "user-read-recently-played", "title": "What you played lately"}
+  ]
+}

@@ -25,7 +25,7 @@ import {
   Typography,
 } from "@mui/material";
 import { useEffect, useState } from "react";
-import { api, type Connector, type ConnectorAction } from "../../api";
+import { api, type AccountStatus, type Connector, type ConnectorAction } from "../../api";
 import { messageOf, useNotify } from "../../notify";
 import { ToolIcon } from "./parts";
 
@@ -86,6 +86,15 @@ export default function Builder(props: {
   const [check, setCheck] = useState<{ ok: boolean; error?: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [importing, setImporting] = useState<string | null>(null);
+  const [accounts, setAccounts] = useState<AccountStatus[]>([]);
+  useEffect(() => {
+    api
+      .accounts()
+      .then(setAccounts)
+      .catch(() => setAccounts([]));
+  }, []);
+  const account = accounts.find((a) => a.name === (form.auth.account || "google"));
+  const accountTitle = account?.title ?? "Google";
   const spec = toSpec(form);
   const json = JSON.stringify(spec, null, 2);
 
@@ -228,13 +237,29 @@ export default function Builder(props: {
               <MenuItem value="bearer">Yes, as a Bearer token</MenuItem>
               <MenuItem value="basic">Yes, a user and password (Basic: paste “user:password”)</MenuItem>
               <MenuItem value="query">Yes, in the address (?api_key=…)</MenuItem>
-              <MenuItem value="account">Your Google account (Tools → Accounts)</MenuItem>
+              <MenuItem value="account">One of your accounts: Google, GitHub… (Tools → Accounts)</MenuItem>
             </TextField>
             {form.auth.type === "account" && (
               <>
                 <TextField
-                  label="Google permissions it needs (one per line)"
-                  placeholder="https://www.googleapis.com/auth/calendar.readonly"
+                  select
+                  label="Which account"
+                  value={form.auth.account || "google"}
+                  onChange={(e) => set({ auth: { ...form.auth, account: e.target.value, scopes: [] } })}
+                >
+                  {(accounts.length ? accounts : [{ name: "google", title: "Google" }]).map((a) => (
+                    <MenuItem key={a.name} value={a.name}>
+                      {a.title}
+                    </MenuItem>
+                  ))}
+                </TextField>
+                <TextField
+                  label={`${accountTitle} permissions it needs (one per line)`}
+                  placeholder={
+                    account && !account.builtin
+                      ? account.permissions.map((p) => p.scope).join("\n") || "none needed"
+                      : "https://www.googleapis.com/auth/calendar.readonly"
+                  }
                   multiline
                   minRows={2}
                   value={(form.auth.scopes ?? []).join("\n")}
@@ -242,7 +267,7 @@ export default function Builder(props: {
                     set({
                       auth: {
                         ...form.auth,
-                        account: "google",
+                        account: form.auth.account || "google",
                         scopes: e.target.value
                           .split("\n")
                           .map((x) => x.trim())
@@ -252,8 +277,9 @@ export default function Builder(props: {
                   }
                 />
                 <Alert severity="info" sx={{ gridColumn: { sm: "1 / -1" } }}>
-                  No key to paste: it uses your Google account. After saving, press Allow in its details and say yes on Google's
-                  own page, for these permissions only. Ask only for what it needs (“readonly” when it only reads).
+                  No key to paste: it uses your {accountTitle} account. After saving, press Allow in its details and say yes on{" "}
+                  {accountTitle}'s own page, for these permissions only. Ask only for what it needs (“read” when it only reads).
+                  Another service? Add it in Tools → Accounts first.
                 </Alert>
               </>
             )}

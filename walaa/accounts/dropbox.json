@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "name": "dropbox",
+  "title": "Dropbox",
+  "signin": "https://www.dropbox.com/oauth2/authorize",
+  "token": "https://api.dropboxapi.com/oauth2/token",
+  "console": "https://www.dropbox.com/developers/apps",
+  "help": "Dropbox App Console → Create app, with the callback address below as its Redirect URI, and the same permissions ticked there. Its API is https://api.dropboxapi.com/2.",
+  "params": {"token_access_type": "offline"},
+  "permissions": [
+    {"scope": "account_info.read", "title": "Your Dropbox account"},
+    {"scope": "files.metadata.read", "title": "The names of your Dropbox files"},
+    {"scope": "files.content.read", "title": "What is in your Dropbox files"}
+  ]
+}

@@ -88,6 +88,8 @@ DEFAULTS = {
     # Your Google account (walaa/core/connections.py): the permissions Google allowed, and who you
     # are (to show "connected as"). scopes None: connected before 0.3.7, so Sheets only.
     "google": {"scopes": None, "email": ""},
+    # The accounts you added (data/accounts/<name>.json): name -> {"scopes", "email", "until"}.
+    "accounts": {},
     # Pictures on this PC (walaa/tools/pictures.py): "auto", "ollama", "onnx" or "ultralytics",
     # and the Ollama model that sees pictures ("" = the first one that can).
     "pictures": {"engine": "auto", "model": ""},

@@ -160,3 +160,177 @@ def test_the_accounts_page(env, google, monkeypatch):
     assert c.get("/accounts/dropbox").status_code == 404
     assert not c.post("/accounts/google/disconnect").json()["connected"]
     assert not c.delete("/accounts/google/client").json()["configured"]
+
+
+# --- accounts you add (any OAuth 2 service) ---
+
+HUB = {
+    "name": "hub",
+    "title": "Hub",
+    "signin": "https://hub.example/login/oauth/authorize",
+    "token": "https://hub.example/login/oauth/access_token",
+    "console": "https://hub.example/settings/developers",
+    "pkce": True,
+    "permissions": [{"scope": "repo", "title": "Your repositories"}, {"scope": "read:user", "title": "Your profile"}],
+}
+HUB_REDIRECT = "http://localhost:4317/oauth/hub/callback"
+
+
+class FakeHub:
+    """A service that gives one token and no refresh token (like GitHub), scopes split by commas."""
+
+    def __init__(self, refresh=False):
+        self.forms, self.refresh = [], refresh
+
+    def post(self, url, data=None, headers=None, auth=None, **kw):
+        self.forms.append({"url": url, "data": dict(data or {}), "auth": auth, "headers": headers})
+        if data.get("code") == "bad":
+            return Reply(200, {"error": "bad_verification_code", "error_description": "The code is wrong."})
+        out = {"access_token": "hub-at", "token_type": "bearer", "scope": "repo,read:user"}
+        if self.refresh:
+            out.update(refresh_token="hub-rt-123456", expires_in=3600)
+        return Reply(200, out)
+
+
+@pytest.fixture
+def hub(monkeypatch):
+    h = FakeHub()
+    monkeypatch.setattr(httpx, "post", h.post)
+    connections._pending.clear()
+    connections._tokens.pop("hub", None)
+    return h
+
+
+def test_checking_an_account_file():
+    ok = connections.check_spec({**HUB, "base": ["openid"], "params": {"audience": "api"}})
+    assert ok["version"] == 1 and ok["clientAuth"] == "post" and ok["revoke"] == "" and ok["params"] == {"audience": "api"}
+    for bad, why in [
+        ([], "JSON object"),
+        ({**HUB, "name": "Hub!"}, "Name"),
+        ({**HUB, "name": "google"}, "is taken"),
+        ({**HUB, "name": "presets"}, "is taken"),
+        ({**HUB, "version": 9}, "newer Walaa"),
+        ({**HUB, "signin": "http://hub.example/login"}, "Sign-in address"),
+        ({**HUB, "token": "https://me:pw@hub.example/t"}, "without a password"),
+        ({**HUB, "clientSecret": "s3cret"}, "Don't put the client secret"),
+        ({**HUB, "permissions": [{"scope": "a b"}]}, "Permission 1"),
+        ({**HUB, "params": {"redirect_uri": "https://evil.example"}}, "can't be set here"),
+        ({**HUB, "clientAuth": "jwt"}, "post or basic"),
+    ]:
+        with pytest.raises(connections.AccountError, match=why):
+            connections.check_spec(bad)
+    assert connections.check_spec({**HUB, "token": "http://localhost:8080/token"})["token"].startswith("http://localhost")
+
+
+def test_ready_accounts_to_start_from():
+    names = [p["name"] for p in connections.presets()]
+    assert {"github", "microsoft", "spotify", "dropbox"} <= set(names)
+    github = next(p for p in connections.presets() if p["name"] == "github")
+    assert not github["added"] and github["permissions"]
+    connections.save_spec(github)
+    assert next(p for p in connections.presets() if p["name"] == "github")["added"]
+    assert "github" in connections.PROVIDERS
+
+
+def test_an_account_you_add(hub):
+    connections.save_spec(HUB)
+    assert (connections.ACCOUNTS / "hub.json").is_file()
+    assert connections.has("hub", ["repo"]) == (False, "set up your Hub account in Tools → Accounts")
+    connections.save_client("hub", "Iv1.short", "hub-secret-123")
+    from walaa.core import vault
+
+    assert vault.get("account:hub:client_secret") == "hub-secret-123"
+    assert vault.env_name("account:hub:client_secret") == "ACCOUNT_HUB_CLIENT_SECRET"
+    assert connections.wanted("hub") == []  # no ticks: added accounts ask only for what you choose
+    url = connections.start("hub", HUB_REDIRECT, ["repo"], "/app/tools/accounts?")
+    assert url.startswith("https://hub.example/login/oauth/authorize?")
+    q = parse_qs(urlparse(url).query)
+    assert q["scope"] == ["repo"] and q["code_challenge_method"] == ["S256"] and "access_type" not in q
+    with pytest.raises(connections.AccountError, match="said no: The code is wrong"):
+        state = parse_qs(urlparse(connections.start("hub", HUB_REDIRECT, ["repo"], "/")).query)["state"][0]
+        connections.finish(state, "bad")
+    assert connections.finish(q["state"][0], "good") == "/app/tools/accounts?"
+    sent = hub.forms[-1]
+    assert sent["data"]["code_verifier"] and sent["data"]["client_secret"] == "hub-secret-123"
+    assert sent["headers"]["Accept"] == "application/json"
+    assert connections.granted("hub") == {"repo", "read:user"}
+    assert vault.get("account:hub:access_token") == "hub-at" and not vault.get("account:hub:refresh_token")
+    connections.forget_token("hub")
+    assert connections.access_token("hub", ["repo"]) == "hub-at"  # kept, no refresh needed
+    # asking for more later asks again for everything it gave too (it doesn't merge like Google)
+    q2 = parse_qs(urlparse(connections.start("hub", HUB_REDIRECT, ["read:user"], "/")).query)
+    assert q2["scope"] == ["read:user repo"]
+    status = connections.status("hub", HUB_REDIRECT)
+    assert not status["builtin"] and status["spec"]["name"] == "hub" and status["connected"]
+    connections.delete_spec("hub")
+    assert "hub" not in connections.PROVIDERS and not (connections.ACCOUNTS / "hub.json").exists()
+    assert not vault.get("account:hub:client_id") and not vault.get("account:hub:access_token")
+    with pytest.raises(connections.AccountError, match="built in"):
+        connections.delete_spec("google")
+
+
+def test_basic_client_auth_and_a_refresh_token(hub):
+    hub.refresh = True
+    connections.save_spec({**HUB, "clientAuth": "basic", "pkce": False})
+    connections.save_client("hub", "abc-123", "hub-secret-123")
+    q = parse_qs(urlparse(connections.start("hub", HUB_REDIRECT, ["repo"], "/")).query)
+    assert "code_challenge" not in q
+    connections.finish(q["state"][0], "good")
+    sent = hub.forms[-1]
+    assert sent["auth"] == ("abc-123", "hub-secret-123") and "client_secret" not in sent["data"]
+    from walaa.core import vault
+
+    assert vault.get("account:hub:refresh_token") == "hub-rt-123456" and not vault.get("account:hub:access_token")
+    connections.forget_token("hub")
+    assert connections.access_token("hub", ["repo"]) == "hub-at"
+    assert hub.forms[-1]["data"]["grant_type"] == "refresh_token"
+
+
+def test_a_token_that_ended(hub, monkeypatch):
+    connections.save_spec(HUB)
+    connections.save_client("hub", "abc-123", "hub-secret-123")
+    real = hub.post
+
+    def ending(url, data=None, **kw):
+        r = real(url, data=data, **kw)
+        r.data["expires_in"] = 30
+        return r
+
+    monkeypatch.setattr(httpx, "post", ending)
+    q = parse_qs(urlparse(connections.start("hub", HUB_REDIRECT, ["repo"], "/")).query)
+    connections.finish(q["state"][0], "good")
+    connections.forget_token("hub")
+    with pytest.raises(connections.AccountError, match="sign-in ended"):
+        connections.access_token("hub", ["repo"])
+
+
+def test_a_connector_uses_an_account_you_add(hub, monkeypatch):
+    base = {"name": "hubapi", "base": "https://api.hub.example", "actions": [{"name": "me", "path": "/user"}]}
+    with pytest.raises(connectors.ConnectorError, match="no account called"):
+        connectors.check({**base, "auth": {"type": "account", "account": "hub"}})
+    connections.save_spec(HUB)
+    ok = connectors.check({**base, "auth": {"type": "account", "account": "hub"}})  # no permission needed
+    assert ok["auth"] == {"type": "account", "account": "hub", "scopes": []} and ok["version"] == 3
+    connectors.save(ok)
+    connectors.reload()
+    tool = toolkit.TOOLS["hubapi"]
+    assert tool.account == ("hub", ()) and tool.status() == (False, "set up your Hub account in Tools → Accounts")
+    need = next(t for t in toolkit.describe() if t["name"] == "hubapi")["account"]
+    assert need["title"] == "Hub" and need["needs"] == []
+
+
+def test_adding_accounts_on_the_page(env, hub):
+    c = env["client"]
+    presets = c.get("/accounts/presets").json()
+    github = next(p for p in presets if p["name"] == "github")
+    assert c.put("/accounts/hub", json={**github, "name": "github"}).status_code == 400  # names must match
+    added = c.put("/accounts/github", json=github).json()
+    assert added["name"] == "github" and not added["builtin"] and not added["configured"]
+    assert c.put("/accounts/bad", json={**HUB, "name": "bad", "signin": "ftp://x"}).status_code == 400
+    assert [a["name"] for a in c.get("/accounts").json()] == ["google", "github"]
+    assert c.put("/accounts/github/client", json={"clientId": "Iv1.abcdef", "clientSecret": "gh-secret-123"}).json()["configured"]
+    go = c.get("/oauth/github/start?scope=repo", follow_redirects=False)
+    assert go.status_code == 303 and go.headers["location"].startswith("https://github.com/login/oauth/authorize?")
+    assert c.delete("/accounts/google").status_code == 400
+    assert c.delete("/accounts/github").json() == {"deleted": "github"}
+    assert c.get("/accounts/github").status_code == 404

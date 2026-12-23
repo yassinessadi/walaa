@@ -125,11 +125,13 @@ def check(spec) -> dict:
         except connections.AccountError as err:
             raise ConnectorError(f"Key: {err}") from None
         scopes = auth.get("scopes") or []
-        if not isinstance(scopes, list) or not 1 <= len(scopes) <= 10:
-            raise ConnectorError(f"Key: say which {p.title} permissions it needs (“scopes”, 1 to 10)")
+        least = 1 if p.builtin else 0  # some services sign in with no permission at all (GitHub's public data)
+        if not isinstance(scopes, list) or not least <= len(scopes) <= 10:
+            raise ConnectorError(f"Key: say which {p.title} permissions it needs (“scopes”, {least} to 10)")
         for sc in scopes:
             if not isinstance(sc, str) or not p.valid.fullmatch(sc):
-                raise ConnectorError(f"Key: “{sc}” isn't a {p.title} permission (like {next(iter(p.known))})")
+                like = f" (like {next(iter(p.known))})" if p.known else ""
+                raise ConnectorError(f"Key: “{sc}” isn't a {p.title} permission{like}")
         clean_auth.update(account=p.name, scopes=list(dict.fromkeys(scopes)))
     elif kind != "none":
         clean_auth["label"] = str(auth.get("label") or "API key").strip()[:60]

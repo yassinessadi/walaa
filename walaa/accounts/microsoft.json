@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "name": "microsoft",
+  "title": "Microsoft",
+  "signin": "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
+  "token": "https://login.microsoftonline.com/common/oauth2/v2.0/token",
+  "console": "https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade",
+  "help": "Microsoft Entra → App registrations → New registration (Web), with the callback address below as its Redirect URI; then Certificates & secrets → New client secret. Its API is Microsoft Graph (https://graph.microsoft.com/v1.0).",
+  "base": ["openid", "email", "offline_access"],
+  "permissions": [
+    {"scope": "User.Read", "title": "Your Microsoft profile"},
+    {"scope": "Mail.Read", "title": "Read your Outlook mail"},
+    {"scope": "Calendars.Read", "title": "Read your Outlook calendar"},
+    {"scope": "Files.Read", "title": "Read your OneDrive files"}
+  ]
+}

@@ -56,6 +56,9 @@ def env_name(name: str) -> str | None:
     m = re.fullmatch(r"connector:([a-z][a-z0-9_]{1,29})", name or "")
     if m:
         return f"CONNECTOR_{m.group(1).upper()}_KEY"
+    m = re.fullmatch(r"account:([a-z][a-z0-9_]{1,29}):(client_id|client_secret|refresh_token|access_token)", name or "")
+    if m:  # an account you added (walaa/core/connections.py): ACCOUNT_GITHUB_CLIENT_ID
+        return f"ACCOUNT_{m.group(1).upper()}_{m.group(2).upper()}"
     m = re.fullmatch(r"webhook(_secret)?:([a-z][a-z0-9_]{0,29})", name or "")  # your web addresses
     return f"WEBHOOK_{m.group(2).upper()}_{'SECRET' if m.group(1) else 'URL'}" if m else None
 
@@ -242,6 +245,9 @@ def move_all(to: str) -> int:
 def connector_names(saved: dict) -> list[str]:
     """The vault names of connector keys and web addresses kept in a .env file."""
     out = [f"connector:{m.group(1).lower()}" for k in saved if (m := re.fullmatch(r"CONNECTOR_([A-Z][A-Z0-9_]{1,29})_KEY", k))]
+    for k in saved:
+        if m := re.fullmatch(r"ACCOUNT_([A-Z][A-Z0-9_]{1,29})_(CLIENT_ID|CLIENT_SECRET|REFRESH_TOKEN|ACCESS_TOKEN)", k):
+            out.append(f"account:{m.group(1).lower()}:{m.group(2).lower()}")
     for k in saved:
         if m := re.fullmatch(r"WEBHOOK_([A-Z][A-Z0-9_]{0,29})_(URL|SECRET)", k):
             out.append(f"webhook{'_secret' if m.group(2) == 'SECRET' else ''}:{m.group(1).lower()}")

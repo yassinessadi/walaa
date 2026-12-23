@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "name": "github",
+  "title": "GitHub",
+  "signin": "https://github.com/login/oauth/authorize",
+  "token": "https://github.com/login/oauth/access_token",
+  "console": "https://github.com/settings/developers",
+  "help": "GitHub → Settings → Developer settings → OAuth Apps → New OAuth App. Paste the callback address below as its Authorization callback URL.",
+  "permissions": [
+    {"scope": "read:user", "title": "Your GitHub profile"},
+    {"scope": "repo", "title": "Your repositories, also private ones (read and write)"},
+    {"scope": "notifications", "title": "Your GitHub notifications"}
+  ]
+}

@@ -106,6 +106,11 @@ def private_settings(tmp_path, monkeypatch):
 
     monkeypatch.setattr(addresses, "mine_file", lambda: tmp_path / "addresses.json")  # never your real changes
     monkeypatch.setattr(connectors, "CONNECTORS", tmp_path / "connectors")
+    from walaa.core import connections
+
+    monkeypatch.setattr(connections, "ACCOUNTS", tmp_path / "accounts")  # never your real accounts
+    connections.reload()
     connectors.reload()  # only the test's own connectors are tools
     yield
+    connections.reload()
     connectors.reload()  # and they go away after it

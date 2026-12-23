@@ -222,7 +222,32 @@ export interface AccountStatus {
   /** Paste this as an "Authorized redirect URI" in the provider's console. */
   redirect: string;
   console: string;
+  /** Built in (Google): it can't be deleted, only disconnected. */
+  builtin: boolean;
+  /** A note from the account's file: where to make the client, what to choose. */
+  help: string;
+  /** The file of an account you added (null for Google). */
+  spec: AccountSpec | null;
   permissions: AccountPermission[];
+}
+
+/** An account you add: any service that signs in with OAuth 2 (data/accounts/<name>.json). */
+export interface AccountSpec {
+  version?: number;
+  name: string;
+  title: string;
+  signin: string;
+  token: string;
+  revoke: string;
+  console: string;
+  base: string[];
+  params: Record<string, string>;
+  pkce: boolean;
+  clientAuth: "post" | "basic";
+  permissions: { scope: string; title: string }[];
+  help: string;
+  /** For a ready one (walaa/accounts): whether you added it already. */
+  added?: boolean;
 }
 
 /** The account a tool uses, and the permissions it needs. */
@@ -1175,6 +1200,9 @@ export const api = {
   saveAccountClient: (name: string, clientId: string, clientSecret: string) =>
     call<AccountStatus>("PUT", `/accounts/${encodeURIComponent(name)}/client`, { clientId, clientSecret }),
   forgetAccount: (name: string) => call<AccountStatus>("DELETE", `/accounts/${encodeURIComponent(name)}/client`),
+  accountPresets: () => call<AccountSpec[]>("GET", "/accounts/presets"),
+  saveAccount: (spec: AccountSpec) => call<AccountStatus>("PUT", `/accounts/${encodeURIComponent(spec.name)}`, spec),
+  deleteAccount: (name: string) => call<{ deleted: string }>("DELETE", `/accounts/${encodeURIComponent(name)}`),
   disconnectAccount: (name: string) => call<AccountStatus>("POST", `/accounts/${encodeURIComponent(name)}/disconnect`),
   webhooks: () => call<{ webhooks: WebAddress[] }>("GET", "/webhooks"),
   saveWebhook: (name: string, url: string, secret?: string | null) =>
