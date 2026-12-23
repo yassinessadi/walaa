@@ -345,7 +345,8 @@ export default function ByPicture() {
   const [past, setPast] = useState<{ id: string; at: string; summary: string; count: number }[]>([]);
   const [drop, setDrop] = useState(false);
   const [mode, setMode] = useState<"live" | "classic">("live");
-  const [liveOwn, setLiveOwn] = useState(""); // a live search shows its own pictures and map in its card
+  const [liveOwn, setLiveOwn] = useState("");
+  const [liveSlot, setLiveSlot] = useState<HTMLDivElement | null>(null); // the live card's full-width row // a live search shows its own pictures and map in its card
   const fileInput = useRef<HTMLInputElement>(null);
 
   const loadPast = useCallback(
@@ -631,6 +632,7 @@ export default function ByPicture() {
                 <LiveSearch
                   id={given.id}
                   box={box}
+                  slot={liveSlot}
                   onDone={(findId) => {
                     setLiveOwn(findId);
                     void loadPast();
@@ -928,6 +930,8 @@ export default function ByPicture() {
           </Box>
         )}
       </Paper>
+
+      {given && mode === "live" && <Box ref={setLiveSlot} sx={{ "&:empty": { display: "none" } }} />}
 
       {job && (
         <Box

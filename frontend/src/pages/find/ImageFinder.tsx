@@ -336,9 +336,9 @@ export default function ImageFinder({
         sx={{ height: 3, opacity: running ? 1 : 0, transition: "opacity .4s" }}
       />
 
-      <Box sx={{ display: "grid", gridTemplateColumns: { xs: "minmax(0,1fr)", md: "minmax(0,1fr) 300px" } }}>
+      <Box sx={{ display: "grid", gridTemplateColumns: { xs: "minmax(0,1fr)", md: "minmax(0,1fr) 360px" } }}>
         {/* the page: the pictures of this search */}
-        <Box sx={{ p: 1.5, minHeight: 260, maxHeight: mapTab ? "none" : 560, overflowY: "auto" }}>
+        <Box sx={{ p: 1.5, minHeight: 260, maxHeight: mapTab ? "none" : 720, overflowY: "auto" }}>
           {mapTab && found && <SimilarityMap found={found} />}
           {allTab && (
             <Box sx={{ display: "grid", gap: 1.25, gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))" }}>
@@ -413,7 +413,7 @@ export default function ImageFinder({
               Searching for pictures…
             </Typography>
           )}
-          <Box sx={{ display: "grid", gap: 1, gridTemplateColumns: "repeat(auto-fill, minmax(112px, 1fr))" }}>
+          <Box sx={{ display: "grid", gap: 1, gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))" }}>
             {(g?.images ?? []).map((p) => (
               <TileView
                 key={tileKey(p)}
@@ -451,7 +451,7 @@ export default function ImageFinder({
                   p: 0.75,
                 }}
               >
-                <Framed src={lt?.check?.image || lens.image} check={lt?.check} maxHeight={220} close={close} />
+                <Framed src={lt?.check?.image || lens.image} check={lt?.check} maxHeight={300} close={close} />
               </Box>
               <Typography
                 variant="body2"

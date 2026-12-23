@@ -24,6 +24,7 @@ import {
   Typography,
 } from "@mui/material";
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   api,
   type ExtensionState,
@@ -131,9 +132,12 @@ function Labelled({ label, children }: { label: string; children: React.ReactNod
 export default function LiveSearch({
   id,
   box = null,
+  slot = null,
   onDone,
 }: {
   id: string;
+  /** where the live card goes (a full-width row of the page); else under the settings */
+  slot?: HTMLElement | null;
   /** the part of the picture you picked: what is described, searched for and compared */
   box?: number[] | null;
   onDone: (findId: string) => void;
@@ -235,7 +239,8 @@ export default function LiveSearch({
 
   async function run() {
     const useWalaa = sources.includes("walaa");
-    if (useWalaa && !searches.length) return say("Describe the picture first, or add a search.", true);
+    if (useWalaa && !searches.length && !think)
+      return say("Choose a model that thinks (it looks at your picture and writes the searches), or add a search.", true);
     if (!sources.length) return say("Choose where to look for pictures.", true);
     stop.current = false;
     setRunning(true);
@@ -327,11 +332,29 @@ export default function LiveSearch({
 
     try {
       // round 1: your searches (and Google, with your yes)
-      await scan(await fetchRound(searches, sources));
+      // your picture first: the model that thinks looks at it and writes searches, added to your words
+      let qs = [...searches];
+      if (useWalaa && think && !described) {
+        setLearned(["Round 1: the model is looking at your picture to write the searches…"]);
+        try {
+          const d = await api.describePicture(id, { think, kind, words, send: CLOUD.has(think), box });
+          setDescribed(d);
+          qs = [...qs, ...d.searches.filter((x) => !qs.some((y) => y.toLowerCase() === x.toLowerCase()))].slice(0, 8);
+          setSearches(qs);
+          setLearned([`Round 1: it sees ${d.summary || "your picture"} → ${d.searches.map((x) => `“${x}”`).join(", ")}`]);
+        } catch (err) {
+          setLearned([]);
+          if (!qs.length) throw err;
+          setNotice(
+            `The model couldn't look at your picture (${friendlyError(messageOf(err))}): searching with your words only.`,
+          );
+        }
+      }
+      await scan(await fetchRound(qs, sources));
       if (!all.length) setNotice("No pictures were found for these searches: change them, or look with another source.");
 
       // more rounds: learn from the kept pictures, search better, look again
-      const tried = [...searches];
+      const tried = [...qs];
       for (let n = 2; n <= rounds && !stop.current && useWalaa; n++) {
         const kept = keptNow();
         if (!kept.length) {
@@ -451,6 +474,39 @@ export default function LiveSearch({
   }
 
   const cloudSee = CLOUD.has(see);
+  const live = (
+    <Stack spacing={1.5}>
+      {learned.length > 0 && (
+        <Stack spacing={0.5}>
+          {learned.map((l, i) => (
+            <Typography key={i} variant="body2" dir="auto" color="text.secondary">
+              {l}
+            </Typography>
+          ))}
+        </Stack>
+      )}
+      {notice && (
+        <Alert severity="info" onClose={() => setNotice("")}>
+          {notice}
+        </Alert>
+      )}
+      {(running || groups.length > 0) && (
+        <ImageFinder
+          groups={groups}
+          tiles={tiles}
+          tab={tab}
+          onTab={setTab}
+          close={close / 100}
+          running={running}
+          checked={checked}
+          total={total}
+          lens={lens}
+          onLens={setLens}
+          found={result}
+        />
+      )}
+    </Stack>
+  );
   return (
     <Stack spacing={2.5}>
       <Step n={1} title={box ? "Understand the part you picked" : "Understand the picture"} done={!!described}>
@@ -675,7 +731,7 @@ export default function LiveSearch({
               variant="contained"
               size="large"
               startIcon={<PlayArrowRounded />}
-              disabled={!sources.length || (sources.includes("walaa") && !searches.length)}
+              disabled={!sources.length || (sources.includes("walaa") && !searches.length && !think)}
               onClick={() => void run()}
               sx={{ px: 4, borderRadius: 6 }}
             >
@@ -687,42 +743,14 @@ export default function LiveSearch({
             </Button>
           )}
           <Typography variant="caption" color="text.secondary">
-            {sources.includes("walaa") && !searches.length
-              ? "Describe the picture first, or add a search."
-              : `${tries} pictures, ${atOnce} at a time${see ? `, segmented by ${(SEE[see] ?? see).split(" (")[0]}` : ""}${cloudSee ? " (the found pictures are sent)" : ""}.`}
+            {sources.includes("walaa") && !searches.length && !think
+              ? "Choose a model that thinks, or add a search."
+              : `${!described && think && sources.includes("walaa") ? "The model looks at your picture first and writes the searches. " : ""}Every picture found is compared with yours by how it looks (CLIP), not by its words: ${tries} pictures, ${atOnce} at a time${see ? `, segmented by ${(SEE[see] ?? see).split(" (")[0]}` : ""}${cloudSee ? " (the found pictures are sent)" : ""}.`}
           </Typography>
         </Stack>
       </Step>
 
-      {learned.length > 0 && (
-        <Stack spacing={0.5}>
-          {learned.map((l, i) => (
-            <Typography key={i} variant="body2" dir="auto" color="text.secondary">
-              {l}
-            </Typography>
-          ))}
-        </Stack>
-      )}
-      {notice && (
-        <Alert severity="info" onClose={() => setNotice("")}>
-          {notice}
-        </Alert>
-      )}
-      {(running || groups.length > 0) && (
-        <ImageFinder
-          groups={groups}
-          tiles={tiles}
-          tab={tab}
-          onTab={setTab}
-          close={close / 100}
-          running={running}
-          checked={checked}
-          total={total}
-          lens={lens}
-          onLens={setLens}
-          found={result}
-        />
-      )}
+      {slot ? createPortal(live, slot) : live}
 
       <Dialog open={!!ask} onClose={() => setAsk(null)}>
         <DialogTitle>
