@@ -58,3 +58,15 @@ def test_from_the_app(env, monkeypatch):
     got = c.post("/desktop/teach/stop").json()
     assert not got["recording"] and 'button = "Save"' in got["bloc"]
     assert c.post("/desktop/teach/forget").json()["steps"] == []
+
+
+def test_a_wrong_step_can_be_taken_out():
+    for name in ("Five", "Five", "Equals"):
+        watch.add_step({"action": "click", "app": "calculator", "name": name})
+    assert [s["name"] for s in watch.remove_step(1)["steps"]] == ["Five", "Equals"]
+    with pytest.raises(ToolError, match="no such step"):
+        watch.remove_step(5)
+    watch.STATE["on"] = True
+    with pytest.raises(ToolError, match="stop recording first"):
+        watch.remove_step(0)
+    watch.STATE["on"] = False

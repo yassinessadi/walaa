@@ -19,6 +19,7 @@ from walaa.tools.registry import ToolError
 MAX_MINUTES = 60
 MAX_STEPS = 500
 MAX_TYPED = 2000
+ECHO_S = 0.25  # the same button reported again this quickly is the same press
 
 STATE: dict = {"on": False, "since": None, "steps": [], "apps": [], "error": None}
 _LOCK = threading.Lock()
@@ -42,6 +43,17 @@ def add_step(step: dict):
         if last and step == last and step["action"] != "click":
             return
         steps.append(step)
+
+
+def remove_step(index: int) -> dict:
+    """Take out a step you didn't mean (a double press, a wrong button) before making the bloc."""
+    with _LOCK:
+        if STATE["on"]:
+            raise ToolError("stop recording first")
+        if not 0 <= index < len(STATE["steps"]):
+            raise ToolError("there's no such step")
+        STATE["steps"].pop(index)
+    return status()
 
 
 def var_name(field: str, used: set) -> str:
@@ -135,6 +147,16 @@ def _watch(apps: dict, stop: threading.Event):
                 add_step({"action": "type", "app": focused["app"], "field": focused["field"], "text": now[:MAX_TYPED]})
             focused.update(el=None, value=None)
 
+        def echo(element, event_id) -> bool:
+            """One press that Windows reports twice (some apps raise Invoked and Selected, or Invoked
+            twice) is one step: the same button again within ECHO_S is the same press."""
+            now = time.monotonic()
+            same = last_press["element"] == element and now - last_press["at"] < ECHO_S
+            last_press.update(element=element, at=now)
+            return same
+
+        last_press = {"element": None, "at": 0.0}
+
         class Pressed(COMObject):
             _com_interfaces_ = [lib.IUIAutomationEventHandler]
 
@@ -147,8 +169,13 @@ def _watch(apps: dict, stop: threading.Event):
                 except Exception:  # noqa: BLE001
                     return
                 if name:
-                    leave_field()
-                    add_step({"action": "click", "app": app, "name": name[:100]})
+                    try:
+                        element = tuple(sender.GetRuntimeId())
+                    except Exception:  # noqa: BLE001
+                        element = (name,)
+                    if not echo(element, event_id):
+                        leave_field()
+                        add_step({"action": "click", "app": app, "name": name[:100]})
 
         class Focus(COMObject):
             _com_interfaces_ = [lib.IUIAutomationFocusChangedEventHandler]

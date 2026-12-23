@@ -1,6 +1,7 @@
 import FiberManualRecord from "@mui/icons-material/FiberManualRecord";
+import CloseRounded from "@mui/icons-material/CloseRounded";
 import StopRounded from "@mui/icons-material/StopRounded";
-import { Alert, Box, Button, Chip, List, ListItem, ListItemText, Paper, Stack, Typography } from "@mui/material";
+import { Alert, Box, Button, Chip, IconButton, List, ListItem, ListItemText, Paper, Stack, Typography } from "@mui/material";
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { api, type DesktopStep, type DesktopTeach } from "../api";
@@ -113,7 +114,23 @@ export default function TeachDesktop() {
             {steps.map((s, i) => {
               const { what, detail } = said(s);
               return (
-                <ListItem key={i} disableGutters>
+                <ListItem
+                  key={i}
+                  disableGutters
+                  secondaryAction={
+                    !state?.recording && (
+                      <IconButton
+                        edge="end"
+                        size="small"
+                        aria-label={`Remove step ${i + 1}`}
+                        disabled={busy}
+                        onClick={() => act(() => api.removeDesktopStep(i))}
+                      >
+                        <CloseRounded fontSize="small" />
+                      </IconButton>
+                    )
+                  }
+                >
                   <ListItemText
                     primary={`${i + 1}. ${what}`}
                     secondary={detail}

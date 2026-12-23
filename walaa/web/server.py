@@ -1098,6 +1098,22 @@ def switch_action(tool: str, action: str, body: ActionOn):
         raise HTTPException(404, str(err)) from None
 
 
+class ChoicesBody(BaseModel):
+    param: str
+    values: dict = {}
+
+
+@app.post("/tools/{tool}/{action}/choices")
+def tool_choices(tool: str, action: str, body: ChoicesBody):
+    """What a value may be, to pick from a list in the editor (only looks: never runs the action)."""
+    from walaa.tools import registry as toolkit
+
+    try:
+        return toolkit.choices(tool, action, body.param, body.values)
+    except toolkit.ToolError as err:
+        raise HTTPException(404, str(err)) from None
+
+
 @app.post("/tools/{tool}/{action}/preview")
 def preview_tool(tool: str, action: str, body: UseTool):
     """What an action would do with these values (the address it would use), without doing it."""
@@ -2226,6 +2242,17 @@ def desktop_teach_stop():
     from walaa.tools import watch
 
     return watch.stop()
+
+
+@app.delete("/desktop/teach/steps/{index}")
+def desktop_teach_remove_step(index: int):
+    """Take out one step you didn't mean (a double press, a wrong button)."""
+    from walaa.tools import watch
+
+    try:
+        return watch.remove_step(index)
+    except watch.ToolError as err:
+        raise HTTPException(400, str(err)) from None
 
 
 @app.post("/desktop/teach/forget")

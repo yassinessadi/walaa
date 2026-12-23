@@ -39,10 +39,9 @@ COPY requirements.txt .
 RUN echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries \
     && apt-get update && apt-get install -y --no-install-recommends openssh-client \
     && rm -rf /var/lib/apt/lists/*
-# The same Playwright as the browsers in the image (a newer one would look for other browsers).
-RUN echo "playwright==${PLAYWRIGHT_VERSION}" > /tmp/constraints.txt \
-    && python3 -m pip install --retries 5 --timeout 60 -c /tmp/constraints.txt -r requirements.txt \
-    && rm /tmp/constraints.txt \
+# requirements.txt holds Playwright to the image's version (a newer one would look for other browsers).
+RUN python3 -m pip install --retries 5 --timeout 60 -r requirements.txt \
+    && python3 -m playwright --version | grep -q " ${PLAYWRIGHT_VERSION}$" \
     && ls -d /ms-playwright/chromium-* >/dev/null
 
 COPY walaa ./walaa

@@ -449,3 +449,23 @@ def test_telegram_tools_and_going_on_after_a_stop(now, env, monkeypatch):
     monkeypatch.setattr(server, "begin_run", lambda *a: begun.append(a) or {"started": True, "skill": a[0]})
     now.handle(button(b["callback_data"]))
     assert begun[0][4] == "telegram" and begun[0][6] == 2 and "Going on with new-order from step 2" in now.api.last()
+
+
+def test_values_to_pick_from_a_list(tmp_path):
+    from walaa.tools import desktop, files
+
+    desktop.set_apps(["notepad", "calculator"])
+    assert toolkit.choices("desktop", "click", "app", {}) == {"choices": [{"value": "calculator"}, {"value": "notepad"}]}
+    assert toolkit.choices("desktop", "click", "button", {"app": "paint"})["hint"] == "choose the app first"
+    assert toolkit.choices("files", "list", "folder", {})["hint"].startswith("allow a folder first")
+    files.add_folder("pictures", str(tmp_path))
+    assert toolkit.choices("files", "list", "folder", {})["choices"][0]["value"] == "pictures"
+    assert next(t for t in toolkit.describe() if t["name"] == "desktop")["choices"] == [
+        "app",
+        "button",
+        "field",
+        "keys",
+        "window",
+    ]
+    with pytest.raises(toolkit.ToolError):
+        toolkit.choices("desktop", "nope", "app", {})

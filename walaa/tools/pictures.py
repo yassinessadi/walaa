@@ -662,6 +662,16 @@ def ready() -> tuple[bool, str]:
     return True, ""
 
 
+def _choices(param: str, values: dict) -> dict:
+    """The editor's lists: the ready engines, or your folders."""
+    from walaa.tools import files
+
+    if param == "engine":
+        ready_ones = [{"value": n, "label": e["title"]} for n, e in ENGINES.items() if engine_ready(n)[0]]
+        return {"choices": [{"value": "auto", "label": "auto (the one chosen in Tools)"}, *ready_ones]}
+    return files.folder_choices()
+
+
 ENGINE = "auto (the one chosen in Tools), ollama, onnx or ultralytics"
 register(
     Tool(
@@ -669,6 +679,8 @@ register(
         "Pictures on this PC",
         "See, read, find, detect and compare pictures with free local models: no API key, nothing leaves this PC.",
         ready,
+        choices=_choices,
+        choice_params=("engine", "folder", "cutouts"),
     )
     .add(
         Action(

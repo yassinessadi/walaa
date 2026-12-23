@@ -8,6 +8,7 @@ import type { StepData, StepNodeType } from "./StepNode";
 import { CanChecklist, ModelPicker, canOptions, modelFromLine, modelToLine } from "./agentParts";
 import type { ValueShape } from "./code/blocLang";
 import ValuePicker, { DragValues, VALUE_TYPE, dropValue } from "./code/ValuePicker";
+import ChoiceButton from "./Choices";
 import { IconTile } from "./QuickAdd";
 import { STEPS, labelOf } from "./steps";
 
@@ -46,6 +47,8 @@ function Pairs(props: {
   valueHint: string;
   fixed?: boolean;
   descriptions?: Record<string, string>;
+  /** ▾ beside a value that has a list to pick from (app, button, folder…). */
+  pick?: (key: string, pairs: Pair[], set: (v: string) => void) => ReactNode;
 }) {
   const set = (i: number, j: 0 | 1, v: string) => {
     const copy = props.pairs.map((p) => [...p] as Pair);
@@ -66,6 +69,7 @@ function Pairs(props: {
             title={props.descriptions?.[p[0]]}
             onChange={(e) => set(i, 1, e.target.value)}
           />
+          {props.pick?.(p[0], props.pairs, (v) => set(i, 1, v))}
           {!props.fixed && (
             <button className="icon" title="Remove" onClick={() => props.onChange(props.pairs.filter((_, k) => k !== i))}>
               ×
@@ -150,6 +154,11 @@ function ToolForm({ f, tools, onChange }: { f: ToolFields; tools: Tool[]; onChan
           keyHint="name"
           valueHint="value"
           descriptions={action?.params}
+          pick={(key, pairs, setValue) =>
+            tool?.choices?.includes(key) ? (
+              <ChoiceButton tool={f.tool} action={f.action} param={key} values={pairs} onPick={setValue} />
+            ) : null
+          }
         />
       </Field>
       <Field label="Name the result" hint="Later steps use it by this name.">

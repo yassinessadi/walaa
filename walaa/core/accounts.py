@@ -477,7 +477,7 @@ OWNER_ONLY = (  # (method or "*", path regex): what only an owner may do
     ("*", r"/oauth/google/(start|callback)"),
     ("PUT|POST|DELETE", r"/files/(folders|open-with)(/.*)?"),
     ("*", r"/files/picture"),  # your pictures, shown as thumbnails while you review
-    ("PUT|POST|DELETE", r"/desktop/(apps|teach/(start|stop|forget))"),
+    ("PUT|POST|DELETE", r"/desktop/(apps|teach/(start|stop|forget|steps/\d+))"),
     (
         "PUT|POST|DELETE",
         r"/pictures/engines(/.*)?",

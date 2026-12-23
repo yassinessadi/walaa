@@ -46,6 +46,10 @@ class Tool:
     status: Callable[[], tuple[bool, str]]  # (ready?, what to do if not)
     actions: dict = field(default_factory=dict)
     key: dict | None = None  # {"name", "label", "help"}: a key you paste in Settings → Tools, kept in the vault
+    # What a value may be, to pick from a list in the editor (the apps you allowed, a window's buttons…):
+    # choices(param, values) -> {"choices": [{"value", "label"?, "risky"?}], "hint"?, "open"?}. Only reads.
+    choices: Callable[[str, dict], dict] | None = None
+    choice_params: tuple = ()
 
     def add(self, action: Action):
         self.actions[action.name] = action
@@ -130,6 +134,20 @@ def call(tool: str, action: str, values: dict, approve: Callable[[str], bool] | 
     return a.run(values)
 
 
+def choices(tool: str, action: str, param: str, values: dict) -> dict:
+    """What a value may be, to pick from a list: never runs the action, never changes anything."""
+    get(tool, action, even_off=True)
+    t = TOOLS[tool]
+    if not t.choices or param not in t.choice_params:
+        return {"choices": []}
+    values = {str(k): v for k, v in (values or {}).items() if v not in (None, "")}
+    try:
+        got = t.choices(param, values) or {}
+    except ToolError as err:
+        return {"choices": [], "hint": str(err)}
+    return {"choices": list(got.get("choices") or [])[:300], **{k: got[k] for k in ("hint", "open") if got.get(k)}}
+
+
 def preview(tool: str, action: str, values: dict) -> dict:
     """What an action would do with these values, without doing it: {"url", "live", "missing"}."""
     a = get(tool, action)
@@ -158,6 +176,7 @@ def describe() -> list:
                 "why": "" if ready else why,
                 "key": key_status(t.key),
                 "kind": "connector" if t.name in mine() else "built-in",
+                "choices": list(t.choice_params),
                 "actions": [
                     {
                         "name": a.name,

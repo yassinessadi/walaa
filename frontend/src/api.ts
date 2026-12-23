@@ -319,6 +319,16 @@ export interface Tool {
   key?: { set: boolean; label: string; hint?: string; help?: string; env?: string | null; fromEnv?: boolean } | null;
   /** Built into Walaa, or a connector you made or installed. */
   kind?: "built-in" | "connector";
+  /** The values that have a list to pick from (app, button, folder…): see toolChoices. */
+  choices?: string[];
+}
+
+/** What a value may be: the apps you allowed, an open window's buttons, your folders… */
+export interface ToolChoices {
+  choices: { value: string; label?: string; risky?: boolean }[];
+  hint?: string;
+  /** The app to open to see more (its buttons and fields). */
+  open?: string;
 }
 
 /** One action of a connector (data/connectors/<name>.json). */
@@ -1120,6 +1130,7 @@ export const api = {
   desktopTeach: () => call<DesktopTeach>("GET", "/desktop/teach"),
   startDesktopTeach: () => call<DesktopTeach>("POST", "/desktop/teach/start"),
   stopDesktopTeach: () => call<DesktopTeach>("POST", "/desktop/teach/stop"),
+  removeDesktopStep: (index: number) => call<DesktopTeach>("DELETE", `/desktop/teach/steps/${index}`),
   forgetDesktopTeach: () => call<DesktopTeach>("POST", "/desktop/teach/forget"),
   openWith: () => call<OpenWith>("GET", "/files/open-with"),
   setOpenWith: (ext: string, app: string) => call<OpenWith>("PUT", `/files/open-with/${encodeURIComponent(ext)}`, { app }),
@@ -1139,6 +1150,8 @@ export const api = {
   testWebhook: (name: string) => call<{ status: number }>("POST", `/webhooks/${encodeURIComponent(name)}/test`),
   saveToolKey: (tool: string, value: string) => call<unknown>("PUT", `/tools/${encodeURIComponent(tool)}/key`, { value }),
   removeToolKey: (tool: string) => call<unknown>("DELETE", `/tools/${encodeURIComponent(tool)}/key`),
+  toolChoices: (tool: string, action: string, param: string, values: Record<string, string>) =>
+    call<ToolChoices>("POST", `/tools/${encodeURIComponent(tool)}/${encodeURIComponent(action)}/choices`, { param, values }),
   tryTool: (tool: string, action: string, values: Record<string, string>) =>
     call<{ result: unknown }>("POST", `/tools/${encodeURIComponent(tool)}/${encodeURIComponent(action)}`, { values }),
   previewTool: (tool: string, action: string, values: Record<string, string>) =>

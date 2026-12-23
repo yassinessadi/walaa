@@ -191,6 +191,44 @@ def text_of(c) -> str:
         return ""
 
 
+# --- what a value may be (the editor's lists): only looks, never focuses or presses ---
+
+
+def choices(param: str, values: dict) -> dict:
+    allowed = apps()
+    if param == "app":
+        return {
+            "choices": [{"value": a} for a in sorted(allowed)],
+            **({} if allowed else {"hint": "allow apps first in Tools → Desktop apps"}),
+        }
+    if param == "keys":
+        return {"choices": [{"value": k} for k in sorted(SAFE_KEYS)]}
+    if not sys.platform.startswith("win"):
+        return {"choices": [], "hint": "this works when Walaa runs on your Windows computer"}
+    app = str(values.get("app") or "").strip().strip('"').lower()
+    if app not in allowed:
+        return {"choices": [], "hint": "choose the app first"}
+    found = windows_of(allowed[app][1], str(values.get("window") or "").strip().strip('"'))
+    if not found:
+        return {"choices": [], "hint": f"open {app} to see its buttons and fields", "open": app}
+    w = found[0]
+    if param == "window":
+        return {"choices": [{"value": x.window_text()} for x in windows_of(allowed[app][1])]}
+    kinds = CLICKABLE if param == "button" else ("Edit", "Document", "ComboBox")
+    seen, out = set(), []
+    for c in controls(w):
+        if kind(c) not in kinds or (param == "field" and is_password(c)):
+            continue
+        try:
+            name = c.window_text().strip()
+        except Exception:  # noqa: BLE001
+            continue
+        if name and name not in seen and len(name) <= 100:
+            seen.add(name)
+            out.append({"value": name, "label": f"{name} ({kind(c)})", **({"risky": True} if RISKY.search(name) else {})})
+    return {"choices": out, **({} if out else {"hint": f"nothing to pick in {w.window_text()}: type the name"})}
+
+
 # --- actions ---
 
 
@@ -341,6 +379,8 @@ register(
         "Desktop apps",
         "Open the apps you allowed on this Windows PC, read them, type in them and press their buttons by name.",
         ready,
+        choices=choices,
+        choice_params=("app", "button", "field", "keys", "window"),
     )
     .add(
         Action(

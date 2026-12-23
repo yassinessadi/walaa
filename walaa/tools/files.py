@@ -154,6 +154,15 @@ def info(path: Path) -> dict:
     }
 
 
+def folder_choices() -> dict:
+    """Your folders, to pick in the editor."""
+    have = folders()
+    return {
+        "choices": [{"value": n, "label": f"{n} ({p})"} for n, p in have.items()],
+        **({} if have else {"hint": "allow a folder first in Tools → Files"}),
+    }
+
+
 # --- actions ---
 
 
@@ -371,6 +380,8 @@ register(
         "Files",
         "List, find, read, write, copy, move and download files, only in the folders you allow. Nothing here deletes.",
         ready,
+        choices=lambda param, values: folder_choices(),
+        choice_params=("folder", "to"),
     )
     .add(
         Action(
