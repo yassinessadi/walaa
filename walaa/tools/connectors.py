@@ -36,6 +36,20 @@ the permissions it names, so a Google API (Calendar, Drive…) needs no key of i
              "scopes": ["https://www.googleapis.com/auth/calendar.readonly"]}
 Only a file that uses it is saved as version 3, so the others still open in an older Walaa.
 
+An action that reads can also answer on the Search page ("search", optional; an older Walaa
+ignores it). When your search has one of its words, the rest of the search becomes its value,
+and the answer shows as a card above the results ("weather Rabat", "wiki Casablanca"):
+    "search": {"words": ["weather", "météo", "طقس"], "value": "name",
+               "first": {"use": "places.find", "with": {"name": "{q}"},
+                         "take": {"latitude": "results.0.latitude", "place": "results.0.name"}},
+               "show": {"title": "Weather in {place}", "text": "…", "image": "{thumbnail.source}",
+                        "url": "…", "facts": {"Now": "{current.temperature_2m} °C"},
+                        "list": {"from": "items", "item": "{date}: {name}", "max": 5}},
+               "titlecase": true}
+{name} is the rest of your search ({q}), a value "first" took, or a part of the answer
+(results.0.name: the first result's name). A line whose part is missing isn't shown. Only an
+action that reads, and isn't risky or switched off, ever answers a search.
+
 Safety, the same rules as every tool:
 - An action that isn't GET (it sends, changes or deletes something) is always risky: it
   runs only after your yes, every time. A GET can be marked risky too, never the other way.
@@ -188,6 +202,7 @@ def check(spec) -> dict:
         kind = str(a.get("kind") or METHOD_KINDS[method]).strip().lower()
         if kind not in KINDS:
             raise ConnectorError(f"Action {an}: its kind is one of {', '.join(KINDS)}")
+        hint = check_search(an, a.get("search"), params, method == "GET" and kind == "read" and not a.get("risky"))
         clean_actions.append(
             {
                 "name": an,
@@ -203,6 +218,7 @@ def check(spec) -> dict:
                 "risky": method != "GET" or kind in ("delete", "send") or bool(a.get("risky")),
                 # "live": false: Try it waits for the button, never calls as you type (for APIs that ask that)
                 **({"live": False} if a.get("live") is False else {}),
+                **({"search": hint} if hint else {}),
             }
         )
     icon = str(spec.get("icon") or "").strip().lower()
@@ -220,6 +236,71 @@ def check(spec) -> dict:
         **({"icon": icon} if icon else {}),
         **({"from": str(spec["from"])[:40]} if spec.get("from") else {}),
     }
+
+
+TEMPLATE = re.compile(r"\{([A-Za-z0-9_.\-]{1,80})\}")
+SHOW_LINES = ("title", "text", "image", "url")
+
+
+def _template(an: str, where: str, v) -> str:
+    if not isinstance(v, str) or len(v) > 300:
+        raise ConnectorError(f"Action {an}: search → {where} is a line of text (at most 300 letters)")
+    return v
+
+
+def check_search(an: str, hint, params: dict, reads: bool) -> dict | None:
+    """An action's "search" (how it answers on the Search page), cleaned; None when it has none."""
+    if hint in (None, {}, ""):
+        return None
+    if not reads:
+        raise ConnectorError(f"Action {an}: only an action that reads (a GET, not risky) can answer a search")
+    if not isinstance(hint, dict):
+        raise ConnectorError(f"Action {an}: search is an object with its words and what to show")
+    words = hint.get("words")
+    if not isinstance(words, list) or not 1 <= len(words) <= 20:
+        raise ConnectorError(f"Action {an}: search → words is a list of 1 to 20 words (like weather, météo)")
+    words = [" ".join(str(w).lower().split())[:40] for w in words if str(w).strip()]
+    value = str(hint.get("value") or "")
+    if value and value not in params:
+        raise ConnectorError(f"Action {an}: search → value is one of its values ({', '.join(params) or 'it has none'})")
+    out: dict = {"words": list(dict.fromkeys(words)), **({"value": value} if value else {})}
+    first = hint.get("first")
+    if first:
+        use = str((first or {}).get("use") or "") if isinstance(first, dict) else ""
+        if not re.fullmatch(r"[a-z][a-z0-9_]{1,29}\.[a-z][a-z0-9_]{0,39}", use):
+            raise ConnectorError(f"Action {an}: search → first → use is a tool and its action, like places.find")
+        given, take = first.get("with") or {}, first.get("take") or {}
+        if not isinstance(given, dict) or not isinstance(take, dict) or not take:
+            raise ConnectorError(f"Action {an}: search → first needs “with” (its values) and “take” (what to keep)")
+        out["first"] = {
+            "use": use,
+            "with": {str(k)[:40]: _template(an, f"first → with → {k}", v) for k, v in list(given.items())[:10]},
+            "take": {str(k)[:40]: _template(an, f"first → take → {k}", v) for k, v in list(take.items())[:10]},
+        }
+    show = hint.get("show") or {}
+    if not isinstance(show, dict):
+        raise ConnectorError(f"Action {an}: search → show says what the card shows (title, text, facts…)")
+    clean_show: dict = {k: _template(an, f"show → {k}", show[k]) for k in SHOW_LINES if show.get(k)}
+    facts = show.get("facts") or {}
+    if not isinstance(facts, dict) or len(facts) > 12:
+        raise ConnectorError(f"Action {an}: search → show → facts is at most 12 “label”: “{{value}}” lines")
+    if facts:
+        clean_show["facts"] = {str(k)[:40]: _template(an, f"facts → {k}", v) for k, v in facts.items()}
+    listed = show.get("list")
+    if listed:
+        if not isinstance(listed, dict) or not listed.get("item"):
+            raise ConnectorError(f"Action {an}: search → show → list needs “item”, the line for each one")
+        clean_show["list"] = {
+            "from": str(listed.get("from") or "")[:80],
+            "item": _template(an, "list → item", listed["item"]),
+            "max": max(1, min(int(listed.get("max") or 5), 20)) if str(listed.get("max", 5)).isdigit() else 5,
+        }
+    if not clean_show:
+        raise ConnectorError(f"Action {an}: search → show needs at least a title or a text")
+    out["show"] = clean_show
+    if hint.get("titlecase"):
+        out["titlecase"] = True
+    return out
 
 
 # ------------------------------------------------------------------ calling an action
@@ -363,6 +444,7 @@ def to_tool(spec: dict) -> Tool:
                 preview=lambda values, a=a: request_of(spec, a, values, None)["shown"],
                 kind=a.get("kind", ""),
                 options=a.get("options") or {},
+                search=a.get("search"),
                 live=a["method"] == "GET" and not a["risky"] and a.get("live", True),
             )
         )
@@ -384,7 +466,7 @@ def load_all() -> list[dict]:
                 from walaa.core.store import write_json
 
                 write_json(f, clean)  # moved over to the new version, once
-            out.append({"ok": True, **clean})
+            out.append({"ok": True, **with_gallery_search(clean)})
         except (ValueError, ConnectorError) as err:
             out.append({"ok": False, "name": f.stem, "title": f.stem, "error": str(err)})
     return out
@@ -453,6 +535,29 @@ def gallery() -> list[dict]:
         spec["logo"] = {"kind": "brand", **logo} if logo else None
         out.append(spec)
     return out
+
+
+def with_gallery_search(spec: dict) -> dict:
+    """A connector installed from the gallery before its actions could answer a search gets the
+    gallery's "search" for the actions that have none (only in memory: its file stays yours)."""
+    f = GALLERY / f"{spec['name']}.json"
+    if spec.get("from") != "gallery" or not f.is_file():
+        return spec
+    try:
+        theirs = {a["name"]: a.get("search") for a in check(json.loads(f.read_text(encoding="utf-8")))["actions"]}
+    except (ValueError, ConnectorError):
+        return spec
+    actions = [
+        {**a, "search": theirs[a["name"]]}
+        if not a.get("search") and theirs.get(a["name"]) and a["params"].keys() >= set(_needs(theirs[a["name"]]))
+        else a
+        for a in spec["actions"]
+    ]
+    return {**spec, "actions": actions}
+
+
+def _needs(hint: dict) -> list:
+    return [hint["value"]] if hint.get("value") else []
 
 
 def install(name: str) -> dict:

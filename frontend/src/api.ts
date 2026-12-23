@@ -1095,6 +1095,26 @@ export interface SearchAnswer {
   sources: { n: number; title: string; url: string }[];
 }
 
+/** What one of your tools answered for a search ("weather Rabat"): its card above the results. */
+export interface ToolCard {
+  tool: string;
+  action: string;
+  from: string;
+  icon?: Icon | null;
+  title?: string;
+  text?: string;
+  image?: string;
+  url?: string;
+  facts?: { label: string; value: string }[];
+  list?: string[];
+}
+
+/** The cards for a search, and the tools that can answer one (with the words that call them). */
+export interface SearchTools {
+  answers: ToolCard[];
+  tools: { tool: string; title: string; icon?: Icon | null; words: string[] }[];
+}
+
 /** A picture Walaa Images found for a search. */
 export interface PictureImage {
   image: string;
@@ -1572,6 +1592,10 @@ export const api = {
   search: (q: string, tab: SearchTab, page = 1, time = "", lang = "") =>
     call<SearchPage>("GET", `/search/web?${new URLSearchParams({ q, tab, page: String(page), time, lang })}`),
   searchSuggest: (q: string) => call<string[]>("GET", `/search/suggest?${new URLSearchParams({ q })}`),
+  searchTools: (q: string) => call<SearchTools>("GET", `/search/tools?${new URLSearchParams({ q })}`),
+  /** Use a tool action with any values (lists and tables too): never a risky one, those need your yes. */
+  useTool: (tool: string, action: string, values: Record<string, unknown>) =>
+    call<{ result: unknown }>("POST", `/tools/${encodeURIComponent(tool)}/${encodeURIComponent(action)}`, { values }),
   searchAnswer: (q: string, results: SearchHit[], read = true) =>
     call<SearchAnswer>("POST", "/search/answer", {
       q,

@@ -19,7 +19,26 @@
       },
       "required": [
         "title"
-      ]
+      ],
+      "search": {
+        "words": [
+          "wikipedia",
+          "wiki",
+          "wikipédia",
+          "ويكيبيديا"
+        ],
+        "value": "title",
+        "titlecase": true,
+        "show": {
+          "title": "{title}",
+          "text": "{extract}",
+          "image": "{thumbnail.source}",
+          "url": "{content_urls.desktop.page}",
+          "facts": {
+            "About": "{description}"
+          }
+        }
+      }
     }
   ]
 }

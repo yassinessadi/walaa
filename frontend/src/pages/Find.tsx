@@ -34,6 +34,7 @@ import { Link as RouterLink, useLocation, useNavigate, useParams, useSearchParam
 import { api, type Find as FindData, type FindJob, type FindRequest, type GivenPage, type Health } from "../api";
 import { messageOf, useNotify } from "../notify";
 import { friendlyError, plural, when } from "../words";
+import SaveResults from "../components/SaveResults";
 import ByPicture from "./find/ByPicture";
 import Result, { KIND_ICON } from "./find/Result";
 
@@ -591,6 +592,20 @@ function ByWords() {
                         >
                           JSON
                         </Button>
+                        <SaveResults
+                          query={found.request.query || "search"}
+                          rows={items.map((r) => ({
+                            title: r.title,
+                            url: r.url ?? "",
+                            kind: r.kind,
+                            price: r.price,
+                            currency: r.currency,
+                            location: r.location,
+                            rating: r.rating,
+                            seller: r.seller,
+                            snippet: r.description,
+                          }))}
+                        />
                       </>
                     )}
                     <Button

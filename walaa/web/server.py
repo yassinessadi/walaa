@@ -670,6 +670,14 @@ def search_suggest(q: str = ""):
     return searchengine.suggest(q)
 
 
+@app.get("/search/tools")
+def search_tools(q: str = Query("", max_length=300)):
+    """Cards from your tools for this search ("weather Rabat"), and which tools can answer one."""
+    from walaa.find import toolanswers
+
+    return toolanswers.answers(q)
+
+
 class SearchAnswerIn(BaseModel):
     q: str = Field(..., max_length=300)
     results: list[dict] = Field(default_factory=list, max_length=20)

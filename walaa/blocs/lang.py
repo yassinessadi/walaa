@@ -2789,7 +2789,9 @@ def tools_reference() -> str:
             if a.any_values:
                 values += f"{', ' if values else ''}any other name = value ({a.any_values})"
             lines.append(f"  {t.name}.{a.name}: {a.about}. Values: {values or 'none'}." + (" Asks you first." if a.risky else ""))
-    lines.append("  A youtube.search result: rank, title, url, channel, duration, image. web.search: rank, title, url, snippet.")
+    lines.append(
+        "  A youtube.search result: rank, title, url, channel, duration, image. web.search: rank, title, url, snippet (and image, date, source with tab = images, news or videos). web.answer: answer, sources."
+    )
     lines.append(
         "  A titles.top result: rank, title, original_title, year, score (out of 10), votes, genres, episodes, verdict, url, "
         'reviews, image, about, source. Save any list as a table: use tool sheet.save with sheet = "name", rows = top'

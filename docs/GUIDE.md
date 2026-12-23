@@ -162,7 +162,7 @@ These suggestions come **only from what Walaa already keeps**: your skills, runs
 
 ### Walaa search (a search engine of your own)
 
-**Search** (in the menu, `/app/search`, and Chrome's new tab with the extension 0.9.0) is a full search page on your own search engine of Settings → AI: SearXNG (free, private) or the Brave Search API with your key. Only your words go to the engine.
+**Search** (in the menu, `/app/search`, and Chrome's new tab with the extension 0.9.0) is a full search page on your own search engine of Settings → AI: SearXNG (free, private) or the Brave Search API with your key. Only your words go to the engine. It has two tabs: **Search the web** (this page) and **Find for me** (below, `/app/find`); old links to either still open the right tab.
 
 - **Tabs**: **All**, **Images**, **News**, **Videos**. **More results** brings the next page (up to 10 pages). **Any time** (past day, week, month, year) and **Any language** (English, العربية, Français, Español, Deutsch) narrow it.
 - **Suggestions while you type** (SearXNG's autocompleter, when it has one set, or Brave's Suggest API), **Did you mean…** for a misspelled search, **Related searches** at the end.
@@ -170,6 +170,9 @@ These suggestions come **only from what Walaa already keeps**: your skills, runs
 - **Answer with AI** (when you press **Answer**, or on every search if you tick it): the AI of Settings reads the first results and opens the first 3 pages in a fresh hidden browser (no cookies, not your profile; never this computer or the home network), then writes a short answer in the language of your question. Each claim has its source number; a number that isn't one of the sources is removed. With Claude, ChatGPT or Gemini in Settings, your question and those pages' text go to that company.
 - **Images**: a wall of pictures; click one to see it big, **Visit the page**, or **Find look-alikes** (Find by picture with that picture).
 - **Search by picture** (📷 in the box) opens Find by picture.
+- **Your tools answer too**: a tool you installed can answer a search with a card above the results, saying which tool it comes from. From the Store: **Weather** (`weather Rabat`, `météo Paris`, `طقس Rabat`; it finds the place with **Places**, so install both), **Wikipedia** (`wiki Casablanca`) and **Public holidays** (`holidays MA`). Only when your search has one of the tool's words: its words (the rest of the search, like `Rabat`) then go to that tool's own service (Open-Meteo, Wikipedia, Nager.Date), as when a bloc uses it, and nothing is asked for any other search. Only actions that read answer; one you switch off in Tools never does. The start page lists the tools that answer; any connector can, with a `search` part in its file (see *Connectors*). `GET /search/tools?q=`.
+- **Save** (beside the tabs, also on Find for me's results): the results **to a list** (Lists & notes; a result already in it isn't added twice), **as a spreadsheet** (`data/sheets`, opens in Excel; a sheet with that name is replaced only after you say so), **in a note** (numbered links, added at the end) or **Download CSV**. It uses the `lists`, `sheet` and `notes` tools.
+- **In blocs, agents and the editor**: `use tool web.search with query = "cats", tab = "images", page = 2, time = "week" -> found` (tab `all`, `images`, `news` or `videos`; each result has rank, title, url, snippet, and image, date, source when it has them), `use tool web.answer with query = "…" -> a` (the AI's answer with its sources: `a.answer`, `a.sources`) and `use tool web.ask_tools with query = "weather Rabat" -> cards` (what your tools answer, as on the page).
 - **Keys**: <kbd>/</kbd> to search, <kbd>↓</kbd> <kbd>↑</kbd> (or <kbd>j</kbd> <kbd>k</kbd>) through the results, <kbd>Enter</kbd> to open one.
 - **Safe search** is always on (moderate; strict for Brave's pictures).
 - When your SearXNG's own web engines give nothing (SearXNG pauses an engine for a while after it refuses or limits it), the **All** tab asks it again with other web engines it has, by name, even turned off: Bing, DuckDuckGo web, Yahoo, Brave, Mojeek, Startpage, Qwant, Wikipedia, Wikidata (never Google). The page says so.
@@ -436,7 +439,7 @@ Walaa has a list of tools that blocs, the small agent, Telegram and Claude Deskt
 | Tool | Actions | Needs |
 |---|---|---|
 | `youtube` | `search` (query, count, order, via): rank, title, url, channel, duration, picture; with the API also views, likes and date. `video` (a link or id): one video's details and description | your SearXNG (its YouTube engine), **or** a YouTube Data API key (Tools → YouTube, or `YOUTUBE_API_KEY` in `.env`): then the official API is used by itself, sorts by `date`, `viewCount` or `rating`, and says when the daily quota is used up. No YouTube page is opened or clicked either way |
-| `web` | `search` (query), `read` (url: a public page) | a search engine in Settings → AI |
+| `web` | `search` (query, tab: all/images/news/videos, page, time, lang), `answer` (query: the AI's short answer with numbered sources), `ask_tools` (query: what your tools answer, like `weather Rabat`), `read` (url: a public page) | a search engine in Settings → AI (`answer` also an AI) |
 | `browser` | `open` (site: “youtube lofi”, “maps café Rabat”, https://…) | nothing |
 | `sheet` | `add_row` (sheet, and every other value becomes a column), `save` (sheet, rows: replaces the whole table), `read`, `list` | nothing: `data/sheets/<name>.csv`, opens in Excel with Arabic |
 | `lists` / `notes` | `lists.add`, `lists.read`, `lists.mark`; `notes.write`, `notes.read` (see *You in the loop*) | nothing: `data/lists`, `data/notes` |
@@ -481,6 +484,23 @@ The file is `data/connectors/<name>.json`:
 ```
 
 `params` are the values a bloc gives (name → a hint), `fixed` the ones always sent. `kind` is `read`, `create`, `update`, `delete` or `send`; without it, it follows the method (`GET` read, `POST` create, `PUT`/`PATCH` update, `DELETE` delete), and `send` or `delete` always asks first, even on a `GET`. Version 2 added `kind`: a version 1 file is moved over by itself the first time it loads. `auth.type` is `none`, `header` or `query` (with `name`, the header or `?name` the API wants, like `X-Api-Key`), `bearer`, or `basic` (the key is `user:password`, sent as HTTP Basic: WooCommerce's `ck_…:cs_…`). `options` on an action (`{"status": ["new", "paid"]}`) gives the ▾ list for that value in the editor and **Try it**. `auth` `{"type": "account", "account": "google", "scopes": ["https://www.googleapis.com/auth/calendar.readonly"]}` makes a connector use your Google account (no key to paste; press **Allow** in its details); a file that uses it is version 3, the others stay version 2 so an older Walaa still opens them, and an OpenAPI file that signs in at Google gets it by itself. `"icon": "github"` names its logo (a Simple Icons short name; a connector whose name is a logo's, like `github` or `shopify`, gets it by itself), chosen with the icon in **Make a connector**. `"live": false` on an action makes **Try it** wait for its button instead of calling as you type (OpenStreetMap's rules forbid search-as-you-type). A `{name}` in a path is filled from the value of that name. Then in a bloc: `use tool weather.now with latitude = 24.7, longitude = 46.7 -> w`.
+
+An action that reads can also answer on the **Search** page, with `search` (optional; an older Walaa ignores it, so the version stays the same):
+
+```json
+"search": {
+  "words": ["weather", "météo", "طقس"],
+  "value": "name",
+  "first": {"use": "places.find", "with": {"name": "{q}", "count": "1"},
+            "take": {"latitude": "results.0.latitude", "longitude": "results.0.longitude", "place": "results.0.name"}},
+  "show": {"title": "Weather in {place}", "text": "…", "image": "{thumbnail.source}", "url": "{content_urls.desktop.page}",
+           "facts": {"Now": "{current.temperature_2m} {current_units.temperature_2m}"},
+           "list": {"from": "", "item": "{date}: {localName}", "max": 6}},
+  "titlecase": true
+}
+```
+
+When the search has one of the `words` (a whole word), the rest of it (`{q}`) goes into `value`. `first` asks another tool's action before (it must only read too) and keeps parts of its answer by their path (`results.0.latitude`: the first result's latitude); the ones the action takes become its values. `show` says what the card shows: every `{…}` is `q`, a part `first` kept, or a part of the answer by its path; a line with a missing part isn't shown, and a card with nothing in it isn't either. `list` shows a line per item of a list in the answer (`from` its path, `""` for the answer itself). `titlecase` tries again with Capital Letters when nothing was found (Wikipedia's titles). Only a `GET` that reads, isn't risky and isn't switched off may have one; pictures show only from `https://`. A connector installed from the Store before it had a `search` gets the Store's in memory; your file stays as it was.
 
 The safety rules: the address must be `https://` (or `http://` on this computer only: `localhost`, `127.0.0.1`, or `host.docker.internal` when Walaa runs in Docker); the key is never in the file, it goes in the vault and is sent only to that address; an action that isn't `GET` always asks you first, like any risky tool action (so never from Claude Desktop or the HTTP API); redirects are not followed, answers stop at 2 MB, and errors name the host, never the key. Every call says who it is (`User-Agent: Walaa/<version> (personal desktop assistant; +http://localhost:4317)`), as Wikipedia and other open APIs ask: a nameless client gets a 403. The endpoints: `GET /connectors`, `GET /connectors/gallery`, `POST /connectors/gallery/{name}`, `POST /connectors/check`, `PUT /connectors/{name}`, `PATCH /connectors/{name}` (`{"on": false}`), `DELETE /connectors/{name}`.
 

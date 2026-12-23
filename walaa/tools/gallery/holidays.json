@@ -33,7 +33,26 @@
       },
       "required": [
         "country"
-      ]
+      ],
+      "search": {
+        "words": [
+          "public holidays",
+          "holidays",
+          "jours fériés",
+          "العطل",
+          "عطل"
+        ],
+        "value": "country",
+        "show": {
+          "title": "Next public holidays",
+          "text": "{0.countryCode}",
+          "list": {
+            "from": "",
+            "item": "{date}: {localName} ({name})",
+            "max": 6
+          }
+        }
+      }
     }
   ]
 }

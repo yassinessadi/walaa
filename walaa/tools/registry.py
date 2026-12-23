@@ -37,6 +37,8 @@ class Action:
     owner_only: bool = False  # only an owner may answer (SSH commands)
     kind: str = ""  # read, create, update, delete or send ("" = worked out from the name, see kind_of)
     options: dict = field(default_factory=dict)  # value -> the words it takes (a connector's, from its file)
+    # When it answers a search on the Search page (a connector's "search", walaa/find/toolanswers.py).
+    search: dict | None = None
 
 
 @dataclass

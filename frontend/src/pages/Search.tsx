@@ -28,10 +28,12 @@ import {
   Typography,
 } from "@mui/material";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router";
-import { api, type SearchAnswer, type SearchHit, type SearchPage, type SearchTab } from "../api";
+import { Link as RouterLink, useNavigate, useSearchParams } from "react-router";
+import { api, type SearchAnswer, type SearchHit, type SearchPage, type SearchTab, type SearchTools, type ToolCard } from "../api";
+import SaveResults, { type SavedRow } from "../components/SaveResults";
 import { messageOf } from "../notify";
 import { friendlyError } from "../words";
+import { ToolIcon } from "./tools/parts";
 
 const TABS: { value: SearchTab; label: string }[] = [
   { value: "all", label: "All" },
@@ -105,6 +107,86 @@ function Cited({ text, sources }: { text: string; sources: SearchAnswer["sources
       })}
     </Typography>
   );
+}
+
+/** What one of your tools answered ("weather Rabat"): a card above the results, saying which tool. */
+function ToolAnswer({ c }: { c: ToolCard }) {
+  return (
+    <Paper variant="outlined" sx={{ p: 2, mb: 1.5, borderRadius: 3 }}>
+      <Stack direction="row" sx={{ gap: 2 }}>
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Stack direction="row" sx={{ gap: 1, alignItems: "center", mb: 0.75 }}>
+            <ToolIcon name={c.tool} icon={c.icon} size={24} />
+            <Typography variant="caption" color="text.secondary">
+              From your tool {c.from}
+            </Typography>
+          </Stack>
+          {c.title && (
+            <Typography variant="h6" sx={{ fontWeight: 650, lineHeight: 1.3 }} dir="auto">
+              {c.title}
+            </Typography>
+          )}
+          {c.text && (
+            <Typography variant="body2" color="text.secondary" dir="auto" sx={{ mt: 0.5 }}>
+              {c.text}
+            </Typography>
+          )}
+          {!!c.facts?.length && (
+            <Box
+              sx={{
+                mt: 1.5,
+                display: "grid",
+                gap: 1,
+                gridTemplateColumns: "repeat(auto-fill, minmax(120px, 1fr))",
+              }}
+            >
+              {c.facts.map((f) => (
+                <Box key={f.label}>
+                  <Typography variant="caption" color="text.secondary" component="div">
+                    {f.label}
+                  </Typography>
+                  <Typography sx={{ fontSize: 20, fontWeight: 650 }} dir="auto">
+                    {f.value}
+                  </Typography>
+                </Box>
+              ))}
+            </Box>
+          )}
+          {!!c.list?.length && (
+            <Box component="ul" sx={{ m: 0, mt: 1, pl: 2.5 }}>
+              {c.list.map((l, i) => (
+                <Typography key={i} component="li" variant="body2" dir="auto">
+                  {l}
+                </Typography>
+              ))}
+            </Box>
+          )}
+          {c.url && (
+            <Link href={c.url} target="_blank" rel="noopener noreferrer" variant="body2" sx={{ display: "inline-block", mt: 1 }}>
+              Open {c.from} <OpenInNewRounded sx={{ fontSize: 14, verticalAlign: "-2px" }} />
+            </Link>
+          )}
+        </Box>
+        {c.image && (
+          <Box
+            component="img"
+            src={c.image}
+            alt=""
+            referrerPolicy="no-referrer"
+            onError={(e) => ((e.target as HTMLImageElement).style.display = "none")}
+            sx={{ width: 120, height: 120, objectFit: "cover", borderRadius: 2, flex: "none" }}
+          />
+        )}
+      </Stack>
+    </Paper>
+  );
+}
+
+/** A result as a row to save (to a list, a sheet, a note or a CSV file). */
+function rowOf(r: SearchHit): SavedRow {
+  const row: SavedRow = { title: r.title, url: r.url };
+  for (const k of ["snippet", "source", "date", "duration", "image"] as const) if (r[k]) row[k] = r[k];
+  return row;
 }
 
 function WebHit({ r, active }: { r: SearchHit; active: boolean }) {
@@ -259,6 +341,8 @@ export default function Search() {
   const [answering, setAnswering] = useState(false);
   const [answerError, setAnswerError] = useState("");
   const [autoAnswer, setAutoAnswer] = useState(() => localStorage.getItem(AUTO_ANSWER) === "1");
+  const [cards, setCards] = useState<ToolCard[]>([]);
+  const [helpers, setHelpers] = useState<SearchTools["tools"]>([]);
   const box = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
 
@@ -317,6 +401,20 @@ export default function Search() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- autoAnswer is read, not followed
   }, [q, tab, time, lang, ask]);
+
+  // your tools' cards ("weather Rabat"), beside the engine's results; and which tools can answer
+  useEffect(() => {
+    setCards([]);
+    if (q && tab !== "all") return;
+    let gone = false;
+    api
+      .searchTools(q)
+      .then((r) => !gone && (setCards(r.answers), setHelpers(r.tools)))
+      .catch(() => !gone && setCards([]));
+    return () => {
+      gone = true;
+    };
+  }, [q, tab]);
 
   // suggestions while you type
   useEffect(() => {
@@ -448,6 +546,29 @@ export default function Search() {
           Your own search engine (Settings → AI). Press <kbd>/</kbd> to search, <kbd>↓</kbd> <kbd>↑</kbd> to move through the
           results. Safe search is on.
         </Typography>
+        <Stack direction="row" sx={{ gap: 1, flexWrap: "wrap", justifyContent: "center", alignItems: "center" }}>
+          {helpers.length > 0 && (
+            <Typography variant="body2" color="text.secondary">
+              Your tools answer too:
+            </Typography>
+          )}
+          {helpers.map((h) => (
+            <Chip
+              key={h.tool}
+              variant="outlined"
+              icon={<ToolIcon name={h.tool} icon={h.icon} size={20} />}
+              label={`${h.words[0]} …`}
+              title={`${h.title}: ${h.words.join(", ")}`}
+              onClick={() => {
+                setText(`${h.words[0]} `);
+                box.current?.focus();
+              }}
+            />
+          ))}
+          <Link component={RouterLink} to="/tools/gallery" variant="body2">
+            {helpers.length ? "More tools" : "Add tools that answer searches (weather, Wikipedia…)"}
+          </Link>
+        </Stack>
       </Stack>
     );
 
@@ -471,6 +592,7 @@ export default function Search() {
           ))}
         </Tabs>
         <Box sx={{ flex: 1 }} />
+        {!loading && hits.length > 0 && <SaveResults query={q} rows={hits.map(rowOf)} />}
         <TextField
           select
           size="small"
@@ -543,6 +665,7 @@ export default function Search() {
         }}
       >
         <Box ref={list} sx={{ minWidth: 0 }}>
+          {tab === "all" && cards.map((c) => <ToolAnswer key={`${c.tool}.${c.action}`} c={c} />)}
           {tab === "all" && hits.length > 0 && (
             <Paper variant="outlined" sx={{ p: 2, mb: 1.5, borderRadius: 3, borderColor: answer ? "primary.main" : "divider" }}>
               <Stack direction="row" sx={{ alignItems: "center", gap: 1, flexWrap: "wrap" }}>

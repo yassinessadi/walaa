@@ -15,7 +15,6 @@ import SettingsBrightnessOutlined from "@mui/icons-material/SettingsBrightnessOu
 import SettingsOutlined from "@mui/icons-material/SettingsOutlined";
 import GroupOutlined from "@mui/icons-material/GroupOutlined";
 import DnsOutlined from "@mui/icons-material/DnsOutlined";
-import TravelExploreOutlined from "@mui/icons-material/TravelExploreOutlined";
 import SearchOutlined from "@mui/icons-material/SearchOutlined";
 import {
   AppBar,
@@ -89,7 +88,6 @@ const GROUPS: [string, Item[]][] = [
     [
       { to: "/automations", label: "Automations", icon: <AutoModeOutlined /> },
       { to: "/search", label: "Search", icon: <SearchOutlined /> },
-      { to: "/find", label: "Find for me", icon: <TravelExploreOutlined /> },
       { to: "/history", label: "History", icon: <HistoryOutlined /> },
     ],
   ],
@@ -239,7 +237,8 @@ export default function Shell() {
   const { pathname } = useLocation();
   const full = pathname === "/editor"; // the editor uses the whole area, edge to edge
 
-  const here = pathname.startsWith("/notes/") ? "/lists" : pathname; // a note shows in Lists & notes
+  // a note shows in Lists & notes, Find for me in Search (its second tab)
+  const here = pathname.startsWith("/notes/") ? "/lists" : pathname.startsWith("/find") ? "/search" : pathname;
   const page = PAGES.filter((p) => (p.to === "/" ? here === "/" : here.startsWith(p.to))).pop();
   const nav = (
     <Box sx={{ width: WIDTH, display: "flex", flexDirection: "column", height: "100%" }}>

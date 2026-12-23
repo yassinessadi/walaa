@@ -25,6 +25,39 @@
       "fixed": {
         "current": "temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code",
         "timezone": "auto"
+      },
+      "search": {
+        "words": [
+          "weather",
+          "météo",
+          "meteo",
+          "طقس",
+          "الطقس",
+          "clima",
+          "wetter"
+        ],
+        "first": {
+          "use": "places.find",
+          "with": {
+            "name": "{q}",
+            "count": "1"
+          },
+          "take": {
+            "latitude": "results.0.latitude",
+            "longitude": "results.0.longitude",
+            "place": "results.0.name",
+            "country": "results.0.country"
+          }
+        },
+        "show": {
+          "title": "Weather in {place}",
+          "text": "{country}",
+          "facts": {
+            "Now": "{current.temperature_2m} {current_units.temperature_2m}",
+            "Humidity": "{current.relative_humidity_2m} {current_units.relative_humidity_2m}",
+            "Wind": "{current.wind_speed_10m} {current_units.wind_speed_10m}"
+          }
+        }
       }
     },
     {
