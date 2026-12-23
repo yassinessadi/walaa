@@ -1,7 +1,7 @@
 fastapi>=0.115
 uvicorn>=0.32
 playwright==1.66.1  # the same as PLAYWRIGHT_VERSION in the Dockerfile (its image has these browsers)
-apscheduler>=3.10,<4
+apscheduler>=3.11.3,<4
 anthropic>=2.23
 python-dotenv>=1.0
 pytest>=8
