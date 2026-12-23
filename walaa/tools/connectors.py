@@ -157,6 +157,10 @@ def check(spec) -> dict:
         if not isinstance(fixed, dict) or any(not PARAM_RE.match(str(k)) for k in fixed):
             raise ConnectorError(f"Action {an}: fixed values are name → value")
         fixed = {str(k): v for k, v in fixed.items() if isinstance(v, str | int | float | bool)}
+        options = a.get("options") or {}
+        if not isinstance(options, dict) or any(k not in params or not isinstance(v, list) for k, v in options.items()):
+            raise ConnectorError(f"Action {an}: options are value name → a list of the words it takes")
+        options = {k: [str(x)[:100] for x in v if isinstance(x, str | int | float)][:100] for k, v in options.items() if v}
         kind = str(a.get("kind") or METHOD_KINDS[method]).strip().lower()
         if kind not in KINDS:
             raise ConnectorError(f"Action {an}: its kind is one of {', '.join(KINDS)}")
@@ -169,6 +173,7 @@ def check(spec) -> dict:
                 "params": params,
                 "required": required,
                 "fixed": fixed,
+                **({"options": options} if options else {}),
                 "kind": kind,
                 # anything that isn't a GET, or says it deletes or sends, always asks you first
                 "risky": method != "GET" or kind in ("delete", "send") or bool(a.get("risky")),
@@ -298,6 +303,7 @@ def to_tool(spec: dict) -> Tool:
                 a["risky"],
                 preview=lambda values, a=a: request_of(spec, a, values, None)["shown"],
                 kind=a.get("kind", ""),
+                options=a.get("options") or {},
                 live=a["method"] == "GET" and not a["risky"] and a.get("live", True),
             )
         )
@@ -523,7 +529,7 @@ def from_openapi(doc: dict, source: str = "") -> dict:
             while name in names:
                 name = f"{name[:36]}_{len(names)}"
             names.add(name)
-            params, required = {}, []
+            params, required, options = {}, [], {}
             for p in shared + [_ref(doc, p) for p in op.get("parameters") or []]:
                 pname, where = str(p.get("name") or ""), p.get("in")
                 if where not in ("path", "query") or not PARAM_RE.match(pname):
@@ -533,6 +539,9 @@ def from_openapi(doc: dict, source: str = "") -> dict:
                                 params[k] = str(_ref(doc, v).get("description") or "")[:200]
                     continue
                 params[pname] = str(p.get("description") or "")[:200]
+                enum = _ref(doc, p.get("schema") or {}).get("enum") or p.get("enum")
+                if isinstance(enum, list) and enum:
+                    options[pname] = [str(x) for x in enum]
                 if p.get("required") or where == "path":
                     required.append(pname)
             body = ((op.get("requestBody") and _ref(doc, op["requestBody"]).get("content")) or {}).get("application/json") or {}
@@ -540,6 +549,8 @@ def from_openapi(doc: dict, source: str = "") -> dict:
             for k, v in (schema.get("properties") or {}).items():
                 if PARAM_RE.match(k):
                     params.setdefault(k, str(_ref(doc, v).get("description") or "")[:200])
+                    if isinstance(_ref(doc, v).get("enum"), list) and _ref(doc, v)["enum"]:
+                        options[k] = [str(x) for x in _ref(doc, v)["enum"]]
                     if k in (schema.get("required") or []):
                         required.append(k)
             for p in re.findall(r"\{([^}]*)\}", path):
@@ -553,6 +564,7 @@ def from_openapi(doc: dict, source: str = "") -> dict:
                     "path": path if path.startswith("/") else "/" + path,
                     "params": params,
                     "required": list(dict.fromkeys(required)),
+                    **({"options": options} if options else {}),
                     "kind": METHOD_KINDS[method.upper()],
                 }
             )

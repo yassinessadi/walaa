@@ -763,3 +763,27 @@
 .drag-values {
   margin-bottom: 10px;
 }
+
+/* The faint "then" / "repeat" lines: where the work goes after a branch. Only drawn, never clicked. */
+.then-line {
+  stroke: var(--mui-palette-text-disabled, #9aa0a6) !important;
+  stroke-width: 1.2 !important;
+  stroke-dasharray: 2 5;
+  opacity: 0.7;
+  pointer-events: none;
+}
+.then-line.repeat {
+  stroke: var(--mui-palette-primary-main, #7c6cf0) !important;
+  opacity: 0.45;
+}
+.then-label {
+  position: absolute;
+  pointer-events: none;
+  font-size: 10px;
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: 6px;
+  color: var(--mui-palette-text-secondary, #888);
+  background: var(--mui-palette-background-default, #fff);
+  opacity: 0.85;
+}

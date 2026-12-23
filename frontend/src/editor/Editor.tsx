@@ -73,12 +73,14 @@ import { COL, ROW, autoLayout } from "./layout";
 import Palette from "./Palette";
 import QuickAdd from "./QuickAdd";
 import StepEdge from "./StepEdge";
+import ThenEdge from "./ThenEdge";
+import { thenLines } from "./thenLines";
 import StepNode, { type StepData, type StepNodeType } from "./StepNode";
 import { colorOf, handlesOf } from "./steps";
 import { itemsOf, type Item, type Template } from "./templates";
 
 const nodeTypes = { step: StepNode };
-const edgeTypes = { step: StepEdge };
+const edgeTypes = { step: StepEdge, then: ThenEdge };
 const EMPTY_START: StartFields = { name: "", about: "", when: "", inputs: [] };
 let counter = 0;
 const newId = () => `n${Date.now().toString(36)}${(counter++).toString(36)}`;
@@ -94,6 +96,25 @@ function edgeOf(e: { id: string; source: string; sourceHandle?: string | null; t
     className: `edge-${h}`,
     markerEnd: { type: MarkerType.ArrowClosed, width: 18, height: 18 },
   };
+}
+
+/** The real arrows, and the faint "then" / "repeat" lines worked out from them (only drawn, never saved). */
+function withThenLines(nodes: StepNodeType[], edges: Edge[]): Edge[] {
+  const lines = thenLines(nodes, edges).map((l): Edge => ({
+    id: l.id,
+    source: l.source,
+    sourceHandle: "next",
+    target: l.target,
+    type: "then",
+    data: { kind: l.kind },
+    selectable: false,
+    deletable: false,
+    focusable: false,
+    reconnectable: false,
+    zIndex: -1,
+    markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14 },
+  }));
+  return lines.length ? [...edges, ...lines] : edges;
 }
 
 function toFlow(graph: Graph): { nodes: StepNodeType[]; edges: Edge[] } {
@@ -476,6 +497,7 @@ export default function Editor() {
       return same ? n : { ...n, data: { ...n.data, risky: r, run: mark, free } };
     });
   }, [nodes, edges, risky, marks]);
+  const drawn = useMemo(() => withThenLines(nodes, edges), [nodes, edges]);
 
   // ------------------------------------------------------------------ editing
 
@@ -930,7 +952,7 @@ export default function Editor() {
             <ReactFlow
               forceColorMode={dark ? "dark" : "light"}
               nodes={shown}
-              edges={edges}
+              edges={drawn}
               nodeTypes={nodeTypes}
               edgeTypes={edgeTypes}
               onNodesChange={(c) => {

@@ -155,7 +155,7 @@ function ToolForm({ f, tools, onChange }: { f: ToolFields; tools: Tool[]; onChan
           valueHint="value"
           descriptions={action?.params}
           pick={(key, pairs, setValue) =>
-            tool?.choices?.includes(key) ? (
+            action?.choices?.includes(key) ? (
               <ChoiceButton tool={f.tool} action={f.action} param={key} values={pairs} onPick={setValue} />
             ) : null
           }

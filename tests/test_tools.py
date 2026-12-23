@@ -460,12 +460,43 @@ def test_values_to_pick_from_a_list(tmp_path):
     assert toolkit.choices("files", "list", "folder", {})["hint"].startswith("allow a folder first")
     files.add_folder("pictures", str(tmp_path))
     assert toolkit.choices("files", "list", "folder", {})["choices"][0]["value"] == "pictures"
-    assert next(t for t in toolkit.describe() if t["name"] == "desktop")["choices"] == [
-        "app",
-        "button",
-        "field",
-        "keys",
-        "window",
-    ]
+    desk = {a["name"]: a["choices"] for a in next(t for t in toolkit.describe() if t["name"] == "desktop")["actions"]}
+    assert desk["click"] == ["app", "button", "window"] and desk["open"] == ["app", "file"]
     with pytest.raises(toolkit.ToolError):
         toolkit.choices("desktop", "nope", "app", {})
+
+
+def test_every_list_points_at_a_real_value():
+    from walaa.tools import choices as catalogue
+
+    for key in [*catalogue.OPTIONS, *catalogue.LISTS]:
+        tool, action, param = key.split(".")
+        assert tool in toolkit.TOOLS, key
+        acts = toolkit.TOOLS[tool].actions.values() if action == "*" else [toolkit.get(tool, action)]
+        assert any(param in a.params for a in acts), key
+
+
+def test_lists_of_your_own_things(tmp_path):
+    from walaa.core import lists
+    from walaa.tools import files
+
+    assert toolkit.choices("youtube", "search", "order", {})["choices"][0] == {"value": "relevance"}
+    assert toolkit.choices("lists", "add", "list", {})["hint"] == "no lists yet"
+    lists.make("my-anime", "My anime", statuses=["to watch", "watched"])
+    lists.add("my-anime", [{"title": "Frieren"}])
+    assert toolkit.choices("lists", "read", "list", {})["choices"] == [{"value": "my-anime", "label": "My anime (1)"}]
+    assert [c["value"] for c in toolkit.choices("lists", "mark", "status", {"list": "my-anime"})["choices"]] == [
+        "to watch",
+        "watched",
+    ]
+    assert toolkit.choices("lists", "mark", "item", {"list": "my-anime"})["choices"] == [{"value": "Frieren"}]
+    pics = tmp_path / "pics"
+    (pics / "2026").mkdir(parents=True)
+    (pics / "2026" / "cat.png").write_bytes(b"x")
+    (pics / "report.docx").write_bytes(b"x")
+    files.add_folder("pictures", str(pics))
+    assert [c["value"] for c in toolkit.choices("files", "copy", "to", {})["choices"]] == ["pictures", "pictures/2026"]
+    assert [c["value"] for c in toolkit.choices("pictures", "describe", "path", {})["choices"]] == ["pictures/2026/cat.png"]
+    assert [c["value"] for c in toolkit.choices("docs", "read", "path", {})["choices"]] == ["pictures/report.docx"]
+    assert len(toolkit.choices("files", "read", "path", {})["choices"]) == 2
+    assert toolkit.choices("gmail", "send", "to", {}) == {"choices": []}  # an email address: typed, not picked

@@ -300,7 +300,11 @@ SHOP_API = {
     },
     "paths": {
         "/orders": {
-            "get": {"operationId": "listOrders", "summary": "list orders", "parameters": [{"name": "status", "in": "query"}]},
+            "get": {
+                "operationId": "listOrders",
+                "summary": "list orders",
+                "parameters": [{"name": "status", "in": "query", "schema": {"enum": ["new", "paid", "sent"]}}],
+            },
             "post": {
                 "operationId": "createOrder",
                 "requestBody": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Order"}}}},
@@ -328,6 +332,7 @@ def test_a_company_api_becomes_a_connector_to_review(env):  # noqa: F811
     assert list(acts) == ["list_orders", "create_order", "put_orders_by_id", "cancel_order"]
     assert [a["kind"] for a in acts.values()] == ["read", "create", "update", "delete"]
     assert acts["list_orders"]["params"] == {"status": ""} and acts["create_order"]["required"] == ["item"]
+    assert acts["list_orders"]["options"] == {"status": ["new", "paid", "sent"]}
     assert acts["put_orders_by_id"]["required"] == ["id"] and "X-Trace" not in acts["cancel_order"]["params"]
     saved = connectors.check(spec)  # it is a valid connector as it is
     assert [a["risky"] for a in saved["actions"]] == [False, True, True, True]
@@ -363,3 +368,17 @@ def test_swagger_2_and_many_actions():
     assert len(got["spec"]["actions"]) == 40 and any("10 more were left out" in n for n in got["notes"])
     assert got["spec"]["actions"][1]["params"] == {"name": ""}
     connectors.check(got["spec"])
+
+
+def test_a_connectors_options_are_a_list_to_pick_from(api):
+    base, _ = api
+    spec = shop(base)
+    spec["actions"][0]["options"] = {"lang": ["ar", "fr", "en"]}
+    connectors.save(spec)
+    assert toolkit.choices("shop", "item", "lang", {})["choices"] == [{"value": "ar"}, {"value": "fr"}, {"value": "en"}]
+    item = next(a for a in next(t for t in toolkit.describe() if t["name"] == "shop")["actions"] if a["name"] == "item")
+    assert item["choices"] == ["lang"]
+    bad = shop(base)
+    bad["actions"][0]["options"] = {"nope": ["x"]}
+    with pytest.raises(connectors.ConnectorError, match="options are"):
+        connectors.check(bad)

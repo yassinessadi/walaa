@@ -203,11 +203,11 @@ def choices(param: str, values: dict) -> dict:
         }
     if param == "keys":
         return {"choices": [{"value": k} for k in sorted(SAFE_KEYS)]}
-    if not sys.platform.startswith("win"):
-        return {"choices": [], "hint": "this works when Walaa runs on your Windows computer"}
     app = str(values.get("app") or "").strip().strip('"').lower()
     if app not in allowed:
         return {"choices": [], "hint": "choose the app first"}
+    if not sys.platform.startswith("win"):
+        return {"choices": [], "hint": "this works when Walaa runs on your Windows computer"}
     found = windows_of(allowed[app][1], str(values.get("window") or "").strip().strip('"'))
     if not found:
         return {"choices": [], "hint": f"open {app} to see its buttons and fields", "open": app}

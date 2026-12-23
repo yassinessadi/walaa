@@ -293,6 +293,8 @@ export interface ToolAction {
   kind: "read" | "create" | "update" | "delete" | "send";
   /** Off: switched off in Tools, nothing may use it. */
   on: boolean;
+  /** The values that have a list to pick from (app, button, folder, sheet…): see toolChoices. */
+  choices?: string[];
   anyValues: boolean;
   example: string;
   /** Only reads and is quick: may run as you type. */
@@ -319,8 +321,6 @@ export interface Tool {
   key?: { set: boolean; label: string; hint?: string; help?: string; env?: string | null; fromEnv?: boolean } | null;
   /** Built into Walaa, or a connector you made or installed. */
   kind?: "built-in" | "connector";
-  /** The values that have a list to pick from (app, button, folder…): see toolChoices. */
-  choices?: string[];
 }
 
 /** What a value may be: the apps you allowed, an open window's buttons, your folders… */

@@ -36,6 +36,7 @@ class Action:
     question: Callable[[dict], str] | None = None  # what to ask, in place of the action's "about"
     owner_only: bool = False  # only an owner may answer (SSH commands)
     kind: str = ""  # read, create, update, delete or send ("" = worked out from the name, see kind_of)
+    options: dict = field(default_factory=dict)  # value -> the words it takes (a connector's, from its file)
 
 
 @dataclass
@@ -134,17 +135,35 @@ def call(tool: str, action: str, values: dict, approve: Callable[[str], bool] | 
     return a.run(values)
 
 
+def _list_of(t: Tool, a: Action, param: str):
+    """Where a value's list comes from: the tool's own, walaa/tools/choices.py, or the connector's file."""
+    from walaa.tools import choices as catalogue
+
+    if t.choices and param in t.choice_params:
+        return lambda values: t.choices(param, values)
+    found = catalogue.find(t.name, a.name, param)
+    if found is None and a.options.get(param):
+        found = list(a.options[param])
+    return found
+
+
+def choice_params(t: Tool, a: Action) -> list:
+    return [p for p in a.params if _list_of(t, a, p) is not None]
+
+
 def choices(tool: str, action: str, param: str, values: dict) -> dict:
     """What a value may be, to pick from a list: never runs the action, never changes anything."""
-    get(tool, action, even_off=True)
-    t = TOOLS[tool]
-    if not t.choices or param not in t.choice_params:
+    a = get(tool, action, even_off=True)
+    found = _list_of(TOOLS[tool], a, param)
+    if found is None:
         return {"choices": []}
+    if isinstance(found, list):
+        return {"choices": [{"value": str(v)} for v in found]}
     values = {str(k): v for k, v in (values or {}).items() if v not in (None, "")}
     try:
-        got = t.choices(param, values) or {}
-    except ToolError as err:
-        return {"choices": [], "hint": str(err)}
+        got = found(values) or {}
+    except Exception as err:  # noqa: BLE001 - a list that can't be made is only a hint
+        return {"choices": [], "hint": str(err) if isinstance(err, ToolError) else "couldn't make this list"}
     return {"choices": list(got.get("choices") or [])[:300], **{k: got[k] for k in ("hint", "open") if got.get(k)}}
 
 
@@ -176,7 +195,6 @@ def describe() -> list:
                 "why": "" if ready else why,
                 "key": key_status(t.key),
                 "kind": "connector" if t.name in mine() else "built-in",
-                "choices": list(t.choice_params),
                 "actions": [
                     {
                         "name": a.name,
@@ -185,6 +203,7 @@ def describe() -> list:
                         "required": list(a.required),
                         "risky": a.risky,
                         "kind": kind_of(a),
+                        "choices": choice_params(t, a),
                         "on": f"{t.name}.{a.name}" not in stopped,
                         "anyValues": a.any_values,
                         "live": a.live and not a.risky,

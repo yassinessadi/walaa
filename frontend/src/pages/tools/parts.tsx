@@ -25,6 +25,7 @@ import {
 import { useCallback, useEffect, useRef, useState, type ComponentType } from "react";
 import { api, type ToolAction } from "../../api";
 import { messageOf, useNotify } from "../../notify";
+import ChoiceButton from "../../editor/Choices";
 
 const ICONS: Record<string, ComponentType<{ sx?: object }>> = {
   youtube: YouTube,
@@ -198,7 +199,22 @@ export function TryAction({ tool, action }: { tool: string; action: ToolAction }
               value={values[n] ?? ""}
               onChange={(e) => setValues((v) => ({ ...v, [n]: e.target.value }))}
               onKeyDown={(e) => e.key === "Enter" && !action.risky && ready && run(filled)}
-              slotProps={{ htmlInput: { dir: "auto" } }}
+              slotProps={{
+                htmlInput: { dir: "auto" },
+                input: action.choices?.includes(n)
+                  ? {
+                      endAdornment: (
+                        <ChoiceButton
+                          tool={tool}
+                          action={action.name}
+                          param={n}
+                          values={Object.entries(values).map(([k, v]) => [k, `"${v}"`])}
+                          onPick={(v) => setValues((old) => ({ ...old, [n]: JSON.parse(v) as string }))}
+                        />
+                      ),
+                    }
+                  : undefined,
+              }}
             />
           ))}
         </Box>
