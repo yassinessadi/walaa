@@ -6,6 +6,7 @@ import DownloadOutlined from "@mui/icons-material/DownloadOutlined";
 import EditOutlined from "@mui/icons-material/EditOutlined";
 import ExtensionOutlined from "@mui/icons-material/ExtensionOutlined";
 import KeyOutlined from "@mui/icons-material/KeyOutlined";
+import ManageAccountsOutlined from "@mui/icons-material/ManageAccountsOutlined";
 import LinkRounded from "@mui/icons-material/LinkRounded";
 import SearchRounded from "@mui/icons-material/SearchRounded";
 import ShieldOutlined from "@mui/icons-material/ShieldOutlined";
@@ -47,7 +48,7 @@ import PictureEnginesPanel from "./tools/PictureEngines";
 import Addresses from "./tools/Addresses";
 import Folders from "./tools/Folders";
 import OpenWithPanel from "./tools/OpenWith";
-import GoogleSheets from "./tools/GoogleSheets";
+import Accounts, { AccountNeed } from "./tools/Accounts";
 import WebAddresses from "./tools/WebAddresses";
 
 type Show = "all" | "built-in" | "connector" | "setup";
@@ -236,7 +237,7 @@ function Details(props: { t: Tool; spec?: Connector; onClose: () => void; onChan
             </Paper>
           )}
           {t.name === "webhook" && <WebAddresses onChanged={props.onChanged} />}
-          {t.name === "gsheets" && <GoogleSheets onChanged={props.onChanged} />}
+          {t.account && <AccountNeed tool={t.name} need={t.account} onChanged={props.onChanged} />}
           {t.name === "files" && <Folders onChanged={props.onChanged} />}
           {t.name === "files" && <OpenWithPanel />}
           {t.name === "desktop" && <DesktopAppsPanel onChanged={props.onChanged} />}
@@ -487,7 +488,13 @@ function Gallery(props: { items: GalleryConnector[] | null; onInstalled: (name: 
               {g.actions.map((a) => (
                 <Chip key={a.name} size="small" variant="outlined" label={a.name} color={a.risky ? "warning" : "default"} />
               ))}
-              {g.needsKey ? (
+              {g.account ? (
+                <Chip
+                  size="small"
+                  icon={<ManageAccountsOutlined />}
+                  label={`your ${g.account[0].toUpperCase()}${g.account.slice(1)} account`}
+                />
+              ) : g.needsKey ? (
                 <Chip size="small" icon={<KeyOutlined />} label={g.auth.label || "needs a key"} />
               ) : (
                 <Chip size="small" color="success" variant="outlined" label="no key" />
@@ -637,6 +644,7 @@ export default function Tools() {
           label={`Installed${tools ? ` · ${tools.length}` : ""}`}
         />
         <Tab value="gallery" icon={<StorefrontOutlined />} iconPosition="start" label="Store" />
+        <Tab value="accounts" icon={<ManageAccountsOutlined />} iconPosition="start" label="Accounts" />
         <Tab value="addresses" icon={<LinkRounded />} iconPosition="start" label="Addresses" />
         <Tab
           value="new"
@@ -705,6 +713,8 @@ export default function Tools() {
           </Typography>
         </Stack>
       )}
+
+      {view === "accounts" && <Accounts onChanged={() => void load()} />}
 
       {view === "addresses" && <Addresses />}
 

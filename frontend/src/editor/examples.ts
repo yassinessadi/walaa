@@ -440,7 +440,7 @@ when weekdays at 09:30
 input orders = "https://docs.google.com/spreadsheets/d/..."
 input shop = "My shop"
 # The orders sheet has the columns order, name, email, product, total, status (new for new orders),
-# and a second tab called Confirmed. Connect Google (Sheets and Gmail) in Tools → Google Sheets.
+# and a second tab called Confirmed. Connect your Google account (Sheets and Gmail) in Tools → Accounts.
 
 use tool gsheets.read with spreadsheet = orders -> book
 set todo = where(book.rows, "status", "new")

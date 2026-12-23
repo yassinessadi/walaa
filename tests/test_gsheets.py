@@ -9,7 +9,7 @@ import pytest
 from tests.test_outputs import BLOC
 from tests.test_remote import env  # noqa: F401 (fixture)
 from walaa.blocs import lang as bloc
-from walaa.core import vault
+from walaa.core import connections, vault
 from walaa.core.addresses import url as address
 from walaa.tools import gsheets, sheets
 from walaa.tools import registry as toolkit
@@ -74,29 +74,30 @@ def google(monkeypatch):
     return g
 
 
-def connect(redirect="http://localhost:4317/oauth/google/callback"):
-    gsheets.save_client(CLIENT, "GOCSPX-secret")
-    url = gsheets.start(redirect)
+def connect(redirect="http://localhost:4317/oauth/google/callback", scopes=(gsheets.SCOPE,)):
+    connections.save_client("google", CLIENT, "GOCSPX-secret")
+    url = connections.start("google", redirect, list(scopes), "/app/tools/accounts?")
     q = parse_qs(urlparse(url).query)
-    gsheets.finish(q["state"][0], "good-code")
+    connections.finish(q["state"][0], "good-code")
     return q
 
 
 def test_connecting_asks_google_for_spreadsheets_only(google):
-    assert gsheets.ready() == (False, "paste your Google OAuth client id and secret in Tools → Google Sheets")
-    with pytest.raises(toolkit.ToolError, match="isn't a Google OAuth client id"):
-        gsheets.save_client("abc", "GOCSPX-secret")
+    assert gsheets.ready() == (False, "set up your Google account in Tools → Accounts")
+    with pytest.raises(connections.AccountError, match="isn't a Google OAuth client id"):
+        connections.save_client("google", "abc", "GOCSPX-secret")
     q = connect()
-    assert q["scope"] == [" ".join(gsheets.SCOPES)] and q["access_type"] == ["offline"] and q["client_id"] == [CLIENT]
+    assert q["scope"] == [f"openid email {gsheets.SCOPE}"] and q["access_type"] == ["offline"] and q["client_id"] == [CLIENT]
+    assert q["include_granted_scopes"] == ["true"]
     assert vault.get(gsheets.REFRESH) == "rt-secret-123456" and gsheets.ready() == (True, "")
-    with pytest.raises(toolkit.ToolError, match="old or wasn't started here"):
-        gsheets.finish(q["state"][0], "good-code")  # a state works once
-    with pytest.raises(toolkit.ToolError, match="old or wasn't started here"):
-        gsheets.finish("made-up", "good-code")
-    url = gsheets.start("http://localhost:4317/oauth/google/callback")
-    with pytest.raises(toolkit.ToolError, match="Google said no: Bad Request"):
-        gsheets.finish(parse_qs(urlparse(url).query)["state"][0], "bad")
-    gsheets.disconnect()
+    with pytest.raises(connections.AccountError, match="old or wasn't started here"):
+        connections.finish(q["state"][0], "good-code")  # a state works once
+    with pytest.raises(connections.AccountError, match="old or wasn't started here"):
+        connections.finish("made-up", "good-code")
+    url = connections.start("google", "http://localhost:4317/oauth/google/callback", [gsheets.SCOPE], "/")
+    with pytest.raises(connections.AccountError, match="Google said no: Bad Request"):
+        connections.finish(parse_qs(urlparse(url).query)["state"][0], "bad")
+    connections.disconnect("google")
     assert vault.get(gsheets.REFRESH) is None and google.forms[-1] == (address("google.revoke"), {"token": "rt-secret-123456"})
 
 
@@ -135,7 +136,7 @@ def test_connect_and_export_from_the_app(env, google, monkeypatch, tmp_path):
     no = c.get("/oauth/google/callback?error=access_denied", follow_redirects=False)
     assert "access_denied" in no.headers["location"]
     back = c.get(f"/oauth/google/callback?state={state}&code=good-code", follow_redirects=False)
-    assert back.headers["location"] == "/app/tools?open=gsheets&google=connected"
+    assert back.headers["location"] == "/app/tools/accounts?account=connected"
     status = c.get("/google").json()
     assert status["connected"] and "rt-secret" not in json.dumps(status) and "GOCSPX" not in json.dumps(status)
     c.put("/blocs/deals", json={"text": BLOC})
@@ -164,7 +165,7 @@ def test_gmail_sends_only_with_a_yes(google, monkeypatch, tmp_path):
 
     monkeypatch.setattr(httpx, "post", post)
     connect()
-    with pytest.raises(toolkit.ToolError, match="allow sending email"):  # Google gave Sheets only
+    with pytest.raises(toolkit.ToolError, match="hasn't allowed sending email"):  # Google gave Sheets only
         toolkit.call("gmail", "send", {"to": "sara@example.com", "subject": "Hi"}, lambda q, owner_only=False: True)
     from walaa.core import settings
 

@@ -474,7 +474,8 @@ OWNER_ONLY = (  # (method or "*", path regex): what only an owner may do
     # where data may go and what Walaa may touch: web addresses, Google, your folders and desktop apps
     ("PUT|POST|DELETE", r"/webhooks/[^/]+(/test)?"),
     ("PUT|POST|DELETE", r"/google(/.*)?"),
-    ("*", r"/oauth/google/(start|callback)"),
+    ("PUT|POST|DELETE", r"/accounts/[^/]+(/.*)?"),  # your Google… account, used by every tool that needs it
+    ("*", r"/oauth/[^/]+/(start|callback)"),
     ("PUT|POST|DELETE", r"/files/(folders|open-with)(/.*)?"),
     ("*", r"/files/picture"),  # your pictures, shown as thumbnails while you review
     ("PUT|POST|DELETE", r"/desktop/(apps|teach/(start|stop|forget|steps/\d+))"),

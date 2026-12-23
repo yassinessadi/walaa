@@ -1,6 +1,6 @@
 """Send an email from your Gmail, through Google's official Gmail API: always with your yes.
 
-It uses the Google connection of Tools → Google Sheets, with one more permission, gmail.send:
+It uses your Google account (Tools → Accounts), with one permission only, gmail.send:
 Walaa can send mail as you but can't read your mailbox. Every email shows you who it goes to,
 its subject, its text and its attachment, and waits for your yes; with nobody to answer it waits.
 An attachment must be a file in one of your folders (Tools → Files), at most 20 MB."""
@@ -13,8 +13,8 @@ from email.utils import getaddresses
 
 import httpx
 
+from walaa.core import connections
 from walaa.core.addresses import url as address  # web addresses: walaa/addresses.json, changed in Tools → Addresses
-from walaa.tools import gsheets
 from walaa.tools.registry import Action, Tool, ToolError, register
 
 EMAIL = re.compile(r"[^@\s<>,;\"]+@[^@\s<>,;\"]+\.[A-Za-z]{2,}")
@@ -24,12 +24,7 @@ TIMEOUT = httpx.Timeout(60.0, connect=10.0)
 
 
 def ready() -> tuple[bool, str]:
-    ok, why = gsheets.ready()
-    if not gsheets.connected():
-        return False, why.replace("Google Sheets", "Google Sheets (Connect Google)")
-    if gsheets.GMAIL_SCOPE not in gsheets.granted():
-        return False, "press Connect Google again in Tools → Google Sheets and allow sending email"
-    return True, ""
+    return connections.has("google", (connections.GMAIL_SEND,))
 
 
 def addresses(value) -> list[str]:
@@ -84,12 +79,16 @@ def message(values: dict) -> EmailMessage:
 
 def send(values: dict) -> dict:
     msg = message(values)
+    try:
+        token = connections.access_token("google", (connections.GMAIL_SEND,))
+    except connections.AccountError as e:
+        raise ToolError(str(e)) from None
     raw = base64.urlsafe_b64encode(msg.as_bytes()).decode("ascii")
     try:
         r = httpx.post(
             address("google.gmail_send"),
             json={"raw": raw},
-            headers={"Authorization": f"Bearer {gsheets.access_token()}"},
+            headers={"Authorization": f"Bearer {token}"},
             timeout=TIMEOUT,
         )
         data = r.json()
@@ -107,6 +106,7 @@ register(
         "Gmail",
         "Send an email from your Gmail (official API, send only: it can't read your mail). Every email waits for your yes.",
         ready,
+        account=("google", (connections.GMAIL_SEND,)),
     ).add(
         Action(
             "send",

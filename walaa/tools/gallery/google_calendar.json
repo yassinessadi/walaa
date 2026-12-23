@@ -1,0 +1,38 @@
+{
+  "version": 3,
+  "name": "google_calendar",
+  "title": "Google Calendar",
+  "category": "Everyday",
+  "about": "Your Google Calendar events (read only), with your Google account: no key to paste",
+  "base": "https://www.googleapis.com/calendar/v3",
+  "auth": {
+    "type": "account",
+    "account": "google",
+    "scopes": ["https://www.googleapis.com/auth/calendar.readonly"]
+  },
+  "actions": [
+    {
+      "name": "events",
+      "about": "the events of a calendar, soonest first",
+      "method": "GET",
+      "path": "/calendars/{calendar}/events",
+      "params": {
+        "calendar": "primary (your own), or a calendar's id",
+        "timeMin": "from when, like 2026-12-24T00:00:00Z",
+        "timeMax": "optional: until when",
+        "q": "optional: words in the event",
+        "maxResults": "optional: at most this many (250)"
+      },
+      "required": ["calendar", "timeMin"],
+      "fixed": {"singleEvents": "true", "orderBy": "startTime"},
+      "options": {"calendar": ["primary"]}
+    },
+    {
+      "name": "calendars",
+      "about": "the calendars you can see",
+      "method": "GET",
+      "path": "/users/me/calendarList",
+      "params": {}
+    }
+  ]
+}

@@ -67,7 +67,7 @@ def shop(base, **more):
 
 def test_checking_says_what_is_wrong():
     ok = connectors.check(shop("https://api.shop.example/v1/"))
-    assert ok["base"] == "https://api.shop.example/v1" and ok["version"] == connectors.VERSION
+    assert ok["base"] == "https://api.shop.example/v1" and ok["version"] == 2  # 3 only with auth "account"
     assert ok["actions"][0]["required"] == ["id"]  # a value in the path is always needed
     assert [a["risky"] for a in ok["actions"]] == [False, True, False]  # anything but GET asks you first
     marked = shop("https://x.example", actions=[{"name": "a", "method": "POST", "path": "/", "risky": False}])
@@ -284,7 +284,7 @@ def test_version_1_files_move_to_version_2_by_themselves(api):
     assert now["version"] == 2 and [a["kind"] for a in now["actions"]] == ["read", "create", "read"]
     assert [a["path"] for a in now["actions"]] == [a["path"] for a in old["actions"]]
     with pytest.raises(connectors.ConnectorError, match="newer Walaa"):
-        connectors.check({**old, "version": 3})
+        connectors.check({**old, "version": 4})
 
 
 SHOP_API = {

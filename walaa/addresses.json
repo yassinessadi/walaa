@@ -6,7 +6,7 @@
     "ai.gemini": {"group": "AI", "about": "Gemini answers ({model} is the model's name)", "url": "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent", "sendsKey": true},
     "search.brave": {"group": "Web search", "about": "Brave Search API", "url": "https://api.search.brave.com/res/v1/web/search", "sendsKey": true},
     "telegram.api": {"group": "Telegram", "about": "Telegram's Bot API (your bot and channels)", "url": "https://api.telegram.org", "sendsKey": true},
-    "google.signin": {"group": "Google", "about": "Google sign-in page (connect Sheets and Gmail)", "url": "https://accounts.google.com/o/oauth2/v2/auth"},
+    "google.signin": {"group": "Google", "about": "Google sign-in page (your Google account)", "url": "https://accounts.google.com/o/oauth2/v2/auth"},
     "google.token": {"group": "Google", "about": "Google sign-in tokens", "url": "https://oauth2.googleapis.com/token", "sendsKey": true},
     "google.revoke": {"group": "Google", "about": "Disconnect from Google", "url": "https://oauth2.googleapis.com/revoke", "sendsKey": true},
     "google.sheets": {"group": "Google", "about": "Google Sheets API", "url": "https://sheets.googleapis.com/v4/spreadsheets", "sendsKey": true},

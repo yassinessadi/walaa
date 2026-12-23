@@ -1,0 +1,26 @@
+{
+  "version": 3,
+  "name": "google_drive",
+  "title": "Google Drive",
+  "category": "Everyday",
+  "about": "Find files in your Google Drive by name or type (names and links only, not what is in them)",
+  "base": "https://www.googleapis.com/drive/v3",
+  "auth": {
+    "type": "account",
+    "account": "google",
+    "scopes": ["https://www.googleapis.com/auth/drive.metadata.readonly"]
+  },
+  "actions": [
+    {
+      "name": "find",
+      "about": "your files, newest first",
+      "method": "GET",
+      "path": "/files",
+      "params": {
+        "q": "optional: a Drive search, like name contains 'invoice'",
+        "pageSize": "optional: at most this many (100)"
+      },
+      "fixed": {"fields": "files(id,name,mimeType,modifiedTime,webViewLink)", "orderBy": "modifiedTime desc"}
+    }
+  ]
+}

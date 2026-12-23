@@ -26,7 +26,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
@@ -2265,22 +2265,33 @@ def desktop_teach_forget():
     return watch.status()
 
 
-# ------------------------------------------------------------------ Google Sheets (OAuth)
+# ------------------------------------------------------------------ accounts (Google…, OAuth)
 
 
-def google_redirect(request: Request) -> str:
-    """The address Google sends you back to: WALAA_PUBLIC_URL when set (behind a proxy), else this one."""
+def account_redirect(request: Request, name: str = "google") -> str:
+    """The address the provider sends you back to: WALAA_PUBLIC_URL when set (behind a proxy), else this one."""
     import os
 
-    from walaa.core import settings
-    from walaa.tools import gsheets
+    from walaa.core import connections, settings
 
     settings.load_env()
     base = (os.environ.get("WALAA_PUBLIC_URL") or "").strip().rstrip("/")
     if not base:
         scheme = "https" if secure(request) else request.url.scheme
         base = f"{scheme}://{request.headers.get('host') or request.url.netloc}"
-    return base + gsheets.CALLBACK
+    return base + connections.provider(name).callback
+
+
+google_redirect = account_redirect  # the older name
+
+
+def account_status(request: Request, name: str) -> dict:
+    from walaa.core import connections
+
+    try:
+        return connections.status(name, account_redirect(request, name))
+    except connections.AccountError as err:
+        raise HTTPException(404, str(err)) from None
 
 
 class GoogleClient(BaseModel):
@@ -2288,73 +2299,111 @@ class GoogleClient(BaseModel):
     clientSecret: str = Field(min_length=10, max_length=300)
 
 
+@app.get("/accounts")
+def accounts_list(request: Request):
+    """Your accounts (Google…): connected or not, what each allowed and which tools use it."""
+    from walaa.core import connections
+
+    return [connections.status(n, account_redirect(request, n)) for n in connections.PROVIDERS]
+
+
+@app.get("/accounts/{name}")
+def account_get(name: str, request: Request):
+    return account_status(request, name)
+
+
+@app.put("/accounts/{name}/client")
+def account_save_client(name: str, body: GoogleClient, request: Request):
+    from walaa.core import connections
+
+    try:
+        connections.save_client(name, body.clientId, body.clientSecret)
+    except connections.AccountError as err:
+        raise HTTPException(400, str(err)) from None
+    return account_status(request, name)
+
+
+@app.delete("/accounts/{name}/client")
+def account_forget(name: str, request: Request):
+    """Disconnect (revoked at the provider) and forget the OAuth client too."""
+    from walaa.core import connections
+
+    try:
+        connections.forget_client(name)
+    except connections.AccountError as err:
+        raise HTTPException(404, str(err)) from None
+    return account_status(request, name)
+
+
+@app.post("/accounts/{name}/disconnect")
+def account_disconnect(name: str, request: Request):
+    from walaa.core import connections
+
+    try:
+        connections.disconnect(name)
+    except connections.AccountError as err:
+        raise HTTPException(404, str(err)) from None
+    return account_status(request, name)
+
+
+# The older Google addresses (Tools → Google Sheets), kept for links and scripts that use them.
 @app.get("/google")
 def google_status(request: Request):
-    from walaa.tools import gsheets
-
-    return gsheets.status(google_redirect(request))
+    return account_status(request, "google")
 
 
 @app.put("/google/client")
 def google_save_client(body: GoogleClient, request: Request):
-    from walaa.tools import gsheets
-
-    try:
-        gsheets.save_client(body.clientId, body.clientSecret)
-    except gsheets.ToolError as err:
-        raise HTTPException(400, str(err)) from None
-    return gsheets.status(google_redirect(request))
+    return account_save_client("google", body, request)
 
 
 @app.delete("/google/client")
 def google_forget(request: Request):
-    """Disconnect (revoked at Google) and forget the OAuth client too."""
-    from walaa.core import vault
-    from walaa.tools import gsheets
-
-    gsheets.disconnect()
-    vault.delete(gsheets.CLIENT_ID)
-    vault.delete(gsheets.CLIENT_SECRET)
-    return gsheets.status(google_redirect(request))
+    return account_forget("google", request)
 
 
 @app.post("/google/disconnect")
 def google_disconnect(request: Request):
-    from walaa.tools import gsheets
-
-    gsheets.disconnect()
-    return gsheets.status(google_redirect(request))
+    return account_disconnect("google", request)
 
 
-@app.get("/oauth/google/start")
-def google_start(request: Request):
-    from fastapi.responses import RedirectResponse
-
-    from walaa.tools import gsheets
-
-    try:
-        return RedirectResponse(gsheets.start(google_redirect(request)), status_code=303)
-    except gsheets.ToolError as err:
-        raise HTTPException(400, str(err)) from None
-
-
-@app.get("/oauth/google/callback")
-def google_callback(state: str = "", code: str = "", error: str = ""):
-    """Google sent you back here after you said yes (or no) on its page."""
+@app.get("/oauth/{name}/start")
+def account_start(name: str, request: Request, scope: list[str] = Query(default=[]), tool: str = Query("", alias="for")):
+    """To the provider's own page: asks for the permissions named, or the ones a tool needs."""
     from urllib.parse import quote
 
     from fastapi.responses import RedirectResponse
 
-    from walaa.tools import gsheets
+    from walaa.core import connections
 
-    back = "/app/tools?open=gsheets&google="
-    if error or not code:
-        return RedirectResponse(back + quote(f"Google said: {error or 'no code'}"), status_code=303)
+    back = f"/app/tools?open={quote(tool)}" if tool else "/app/tools/accounts?"
     try:
-        gsheets.finish(state, code)
-    except gsheets.ToolError as err:
-        return RedirectResponse(back + quote(str(err)), status_code=303)
-    return RedirectResponse(back + "connected", status_code=303)
+        scopes = connections.wanted(name, scope, tool)
+        return RedirectResponse(connections.start(name, account_redirect(request, name), scopes, back), status_code=303)
+    except connections.AccountError as err:
+        raise HTTPException(400, str(err)) from None
+
+
+@app.get("/oauth/{name}/callback")
+def account_callback(name: str, state: str = "", code: str = "", error: str = ""):
+    """The provider sent you back here after you said yes (or no) on its page."""
+    from urllib.parse import quote
+
+    from fastapi.responses import RedirectResponse
+
+    from walaa.core import connections
+
+    back = connections.back_of(state) or "/app/tools/accounts?"
+    sep = "" if back.endswith("?") else "&"
+    if error or not code:
+        connections._pending.pop(state, None)
+        said = f"{name.title()} said: {error or 'no code'}"
+        return RedirectResponse(f"{back}{sep}account={quote(said)}", status_code=303)
+    try:
+        connections.finish(state, code)
+    except connections.AccountError as err:
+        return RedirectResponse(f"{back}{sep}account={quote(str(err))}", status_code=303)
+    return RedirectResponse(f"{back}{sep}account=connected", status_code=303)
 
 
 # ------------------------------------------------------------------ sheets

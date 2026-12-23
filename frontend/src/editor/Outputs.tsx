@@ -236,8 +236,8 @@ export function Values({ run, onOutput }: { run: RunState; onOutput: (o: RunOutp
             {send === "gsheet" && (
               <Typography variant="caption" color="text.secondary">
                 Not connected yet?{" "}
-                <Link component={RouterLink} to="/tools?open=gsheets">
-                  Connect Google in Tools
+                <Link component={RouterLink} to="/tools/accounts">
+                  Connect your Google account in Tools
                 </Link>
                 . Rows are added at the end, as plain text.
               </Typography>

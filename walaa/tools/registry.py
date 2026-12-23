@@ -51,6 +51,8 @@ class Tool:
     # choices(param, values) -> {"choices": [{"value", "label"?, "risky"?}], "hint"?, "open"?}. Only reads.
     choices: Callable[[str, dict], dict] | None = None
     choice_params: tuple = ()
+    # The account it uses and the permissions it needs: ("google", (scope, …)), walaa/core/connections.py
+    account: tuple | None = None
 
     def add(self, action: Action):
         self.actions[action.name] = action
@@ -194,6 +196,7 @@ def describe() -> list:
                 "ready": ready,
                 "why": "" if ready else why,
                 "key": key_status(t.key),
+                "account": account_of(t),
                 "kind": "connector" if t.name in mine() else "built-in",
                 "actions": [
                     {
@@ -215,6 +218,12 @@ def describe() -> list:
             }
         )
     return out
+
+
+def account_of(t: Tool) -> dict | None:
+    from walaa.core import connections
+
+    return connections.need_of(t)
 
 
 def mine() -> set:

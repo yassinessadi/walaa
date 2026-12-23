@@ -85,9 +85,9 @@ DEFAULTS = {
     "files": {"folders": [], "openWith": {}},
     # Desktop apps blocs and agents may use (walaa/tools/desktop.py): "notepad", "word"… or "app.exe".
     "desktop": {"apps": []},
-    # What Google allowed when you connected (walaa/tools/gsheets.py): Sheets, Gmail sending.
-    # None: connected before Gmail was added, so Sheets only.
-    "google": {"scopes": None},
+    # Your Google account (walaa/core/connections.py): the permissions Google allowed, and who you
+    # are (to show "connected as"). scopes None: connected before 0.3.7, so Sheets only.
+    "google": {"scopes": None, "email": ""},
     # Pictures on this PC (walaa/tools/pictures.py): "auto", "ollama", "onnx" or "ultralytics",
     # and the Ollama model that sees pictures ("" = the first one that can).
     "pictures": {"engine": "auto", "model": ""},

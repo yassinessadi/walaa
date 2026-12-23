@@ -198,17 +198,40 @@ export interface AllowedFolder {
   fromEnv: boolean;
 }
 
-/** Google Sheets: your OAuth client is set, and you connected (only spreadsheets access). */
-export interface GoogleStatus {
+/** One permission of an account: what it lets Walaa do, and the tools that need it. */
+export interface AccountPermission {
+  scope: string;
+  title: string;
+  granted: boolean;
+  /** Where to turn its API on in the provider's console ("" = nothing to turn on). */
+  api: string;
+  tools: { name: string; title: string }[];
+}
+
+/** One of your accounts (Google…): set up once, every tool that needs it uses it. */
+export interface AccountStatus {
+  name: string;
+  title: string;
   configured: boolean;
   connected: boolean;
-  /** What Google allowed: adding to Sheets, sending email from Gmail. */
-  sheets: boolean;
-  gmail: boolean;
+  /** Who you connected as. */
+  email: string;
   clientHint: string;
+  clientSuffix: string;
   fromEnv: boolean;
-  /** Paste this as an "Authorized redirect URI" in Google Cloud. */
+  /** Paste this as an "Authorized redirect URI" in the provider's console. */
   redirect: string;
+  console: string;
+  permissions: AccountPermission[];
+}
+
+/** The account a tool uses, and the permissions it needs. */
+export interface ToolAccount {
+  account: string;
+  title: string;
+  configured: boolean;
+  connected: boolean;
+  needs: { scope: string; title: string; granted: boolean }[];
 }
 
 /** One of your web addresses (webhooks): only its host is ever shown, the path may hold a token. */
@@ -321,6 +344,8 @@ export interface Tool {
   key?: { set: boolean; label: string; hint?: string; help?: string; env?: string | null; fromEnv?: boolean } | null;
   /** Built into Walaa, or a connector you made or installed. */
   kind?: "built-in" | "connector";
+  /** The account it uses (Google…), when it uses one. */
+  account?: ToolAccount | null;
 }
 
 /** What a value may be: the apps you allowed, an open window's buttons, your folders… */
@@ -352,7 +377,15 @@ export interface Connector {
   title: string;
   about: string;
   base: string;
-  auth: { type: "none" | "header" | "query" | "bearer" | "basic"; name?: string; label?: string; help?: string };
+  auth: {
+    type: "none" | "header" | "query" | "bearer" | "basic" | "account";
+    name?: string;
+    label?: string;
+    help?: string;
+    /** type "account": which of your accounts, and the permissions it needs. */
+    account?: string;
+    scopes?: string[];
+  };
   actions: ConnectorAction[];
   on?: boolean;
   from?: string;
@@ -361,7 +394,7 @@ export interface Connector {
 /** GET /connectors: a broken file is listed with what's wrong. */
 export type ConnectorFile = (Connector & { ok: true }) | { ok: false; name: string; title: string; error: string };
 
-export type GalleryConnector = Connector & { installed: boolean; needsKey: boolean; category?: string };
+export type GalleryConnector = Connector & { installed: boolean; needsKey: boolean; account?: string; category?: string };
 
 export interface BlocInfo {
   name: string;
@@ -1138,11 +1171,11 @@ export const api = {
   addFolder: (name: string, path: string) =>
     call<{ folders: AllowedFolder[] }>("PUT", `/files/folders/${encodeURIComponent(name)}`, { path }),
   removeFolder: (name: string) => call<{ folders: AllowedFolder[] }>("DELETE", `/files/folders/${encodeURIComponent(name)}`),
-  google: () => call<GoogleStatus>("GET", "/google"),
-  saveGoogleClient: (clientId: string, clientSecret: string) =>
-    call<GoogleStatus>("PUT", "/google/client", { clientId, clientSecret }),
-  forgetGoogle: () => call<GoogleStatus>("DELETE", "/google/client"),
-  disconnectGoogle: () => call<GoogleStatus>("POST", "/google/disconnect"),
+  accounts: () => call<AccountStatus[]>("GET", "/accounts"),
+  saveAccountClient: (name: string, clientId: string, clientSecret: string) =>
+    call<AccountStatus>("PUT", `/accounts/${encodeURIComponent(name)}/client`, { clientId, clientSecret }),
+  forgetAccount: (name: string) => call<AccountStatus>("DELETE", `/accounts/${encodeURIComponent(name)}/client`),
+  disconnectAccount: (name: string) => call<AccountStatus>("POST", `/accounts/${encodeURIComponent(name)}/disconnect`),
   webhooks: () => call<{ webhooks: WebAddress[] }>("GET", "/webhooks"),
   saveWebhook: (name: string, url: string, secret?: string | null) =>
     call<{ webhooks: WebAddress[] }>("PUT", `/webhooks/${encodeURIComponent(name)}`, { url, secret: secret ?? null }),

@@ -228,7 +228,35 @@ export default function Builder(props: {
               <MenuItem value="bearer">Yes, as a Bearer token</MenuItem>
               <MenuItem value="basic">Yes, a user and password (Basic: paste “user:password”)</MenuItem>
               <MenuItem value="query">Yes, in the address (?api_key=…)</MenuItem>
+              <MenuItem value="account">Your Google account (Tools → Accounts)</MenuItem>
             </TextField>
+            {form.auth.type === "account" && (
+              <>
+                <TextField
+                  label="Google permissions it needs (one per line)"
+                  placeholder="https://www.googleapis.com/auth/calendar.readonly"
+                  multiline
+                  minRows={2}
+                  value={(form.auth.scopes ?? []).join("\n")}
+                  onChange={(e) =>
+                    set({
+                      auth: {
+                        ...form.auth,
+                        account: "google",
+                        scopes: e.target.value
+                          .split("\n")
+                          .map((x) => x.trim())
+                          .filter(Boolean),
+                      },
+                    })
+                  }
+                />
+                <Alert severity="info" sx={{ gridColumn: { sm: "1 / -1" } }}>
+                  No key to paste: it uses your Google account. After saving, press Allow in its details and say yes on Google's
+                  own page, for these permissions only. Ask only for what it needs (“readonly” when it only reads).
+                </Alert>
+              </>
+            )}
             {(form.auth.type === "header" || form.auth.type === "query") && (
               <TextField
                 label={form.auth.type === "header" ? "Header name" : "Name in the address"}
@@ -237,7 +265,7 @@ export default function Builder(props: {
                 onChange={(e) => set({ auth: { ...form.auth, name: e.target.value.trim() } })}
               />
             )}
-            {form.auth.type !== "none" && (
+            {form.auth.type !== "none" && form.auth.type !== "account" && (
               <>
                 <TextField
                   label="What to call it"

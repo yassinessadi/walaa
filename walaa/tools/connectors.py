@@ -30,11 +30,18 @@ that sends something to people. You can switch each action on or off in Tools.
 Version 2 added the kind. A version 1 file is moved over by itself the first time it loads
 (its actions get the kind of their method; nothing else changes).
 
+Version 3 added auth "account": the connector uses one of your accounts (Tools → Accounts) and
+the permissions it names, so a Google API (Calendar, Drive…) needs no key of its own:
+    "auth": {"type": "account", "account": "google",
+             "scopes": ["https://www.googleapis.com/auth/calendar.readonly"]}
+Only a file that uses it is saved as version 3, so the others still open in an older Walaa.
+
 Safety, the same rules as every tool:
 - An action that isn't GET (it sends, changes or deletes something) is always risky: it
   runs only after your yes, every time. A GET can be marked risky too, never the other way.
 - A key (auth "header", "query", "bearer" or "basic", "user:password") is kept in the vault, set in
-  Tools; it is never in the file, never shown again and never in an error message.
+  Tools; it is never in the file, never shown again and never in an error message. An "account"
+  connector holds no key at all: it borrows a short-lived token from your account for each call.
 - Only https:// addresses, or http:// on this computer (a local service).
 - Nothing is called when you install or save a connector: only when a bloc, an agent,
   Telegram, Claude Desktop or "Try it" on the Tools page uses one of its actions.
@@ -51,14 +58,15 @@ from walaa.tools.registry import KINDS, TOOLS, Action, Tool, ToolError, register
 
 CONNECTORS = DATA / "connectors"
 GALLERY = ROOT / "walaa" / "tools" / "gallery"
-VERSION = 2
+VERSION = 3
+ACCOUNT_VERSION = 3  # the first version with auth "account"
 METHOD_KINDS = {"GET": "read", "POST": "create", "PUT": "update", "PATCH": "update", "DELETE": "delete"}
 
 NAME_RE = re.compile(r"^[a-z][a-z0-9_]{1,29}$")
 ACTION_RE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 PARAM_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,39}$")
 METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
-AUTH_TYPES = ("none", "header", "query", "bearer", "basic")
+AUTH_TYPES = ("none", "header", "query", "bearer", "basic", "account")
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "[::1]", "::1", "host.docker.internal")  # the last: this computer, from Docker
 MAX_ANSWER = 2_000_000  # bytes read from an answer
 TIMEOUT = 20
@@ -109,7 +117,21 @@ def check(spec) -> dict:
         if not re.fullmatch(r"[A-Za-z0-9_\-]{1,60}", field):
             raise ConnectorError("Key: say the header or the ?name the API wants the key in (like X-Api-Key or api_key)")
         clean_auth["name"] = field
-    if kind != "none":
+    if kind == "account":
+        from walaa.core import connections
+
+        try:
+            p = connections.provider(str(auth.get("account") or "google"))
+        except connections.AccountError as err:
+            raise ConnectorError(f"Key: {err}") from None
+        scopes = auth.get("scopes") or []
+        if not isinstance(scopes, list) or not 1 <= len(scopes) <= 10:
+            raise ConnectorError(f"Key: say which {p.title} permissions it needs (“scopes”, 1 to 10)")
+        for sc in scopes:
+            if not isinstance(sc, str) or not p.valid.fullmatch(sc):
+                raise ConnectorError(f"Key: “{sc}” isn't a {p.title} permission (like {next(iter(p.known))})")
+        clean_auth.update(account=p.name, scopes=list(dict.fromkeys(scopes)))
+    elif kind != "none":
         clean_auth["label"] = str(auth.get("label") or "API key").strip()[:60]
         clean_auth["help"] = str(auth.get("help") or "").strip()[:300]
         if any(k in auth for k in ("value", "key", "token", "secret")):
@@ -182,7 +204,7 @@ def check(spec) -> dict:
             }
         )
     return {
-        "version": VERSION,
+        "version": ACCOUNT_VERSION if clean_auth["type"] == "account" else 2,
         "name": name,
         "title": title,
         "about": about,
@@ -214,7 +236,7 @@ def request_of(spec: dict, action: dict, values: dict, secret: str | None) -> di
     auth = spec["auth"]
     if auth["type"] == "header":
         headers[auth["name"]] = secret or ""
-    elif auth["type"] == "bearer":
+    elif auth["type"] in ("bearer", "account"):
         headers["Authorization"] = f"Bearer {secret or ''}"
     elif auth["type"] == "basic":  # the key is "user:password" (WooCommerce: consumer key:consumer secret)
         headers["Authorization"] = "Basic " + base64.b64encode((secret or "").encode("utf-8")).decode("ascii")
@@ -239,7 +261,14 @@ def call_api(spec: dict, action: dict, values: dict):
 
     auth = spec["auth"]
     secret = None
-    if auth["type"] != "none":
+    if auth["type"] == "account":
+        from walaa.core import connections
+
+        try:
+            secret = connections.access_token(auth["account"], auth["scopes"])
+        except connections.AccountError as err:
+            raise ToolError(f"{spec['title']}: {err}") from None
+    elif auth["type"] != "none":
         secret = vault.get(key_name(spec["name"]))
         if not secret:
             raise ToolError(f"{spec['title']} needs its {auth.get('label', 'key')}: paste it in Tools")
@@ -258,6 +287,10 @@ def call_api(spec: dict, action: dict, values: dict):
         # the error names the host, never the address with a key in it
         raise ToolError(f"couldn't reach {urlsplit(url).hostname}: {type(err).__name__}") from None
     text = raw.decode("utf-8", errors="replace")
+    if status == 401 and auth["type"] == "account":
+        from walaa.core import connections
+
+        connections.forget_token(auth["account"])
     if status >= 400:
         raise ToolError(f"{spec['title']} said {status}: {text[:300].strip() or 'no details'}")
     if "json" in kind or text[:1] in "[{":
@@ -277,21 +310,37 @@ def path_of(name: str) -> Path:
     return CONNECTORS / f"{name}.json"
 
 
+def status_of(spec: dict):
+    """Ready when it is on, and (for an "account" connector) when the account allowed what it needs."""
+
+    def status() -> tuple[bool, str]:
+        if not spec.get("on", True):
+            return False, "it is turned off in Tools"
+        if spec["auth"]["type"] == "account":
+            from walaa.core import connections
+
+            return connections.has(spec["auth"]["account"], spec["auth"]["scopes"])
+        return True, ""
+
+    return status
+
+
 def to_tool(spec: dict) -> Tool:
-    on = spec.get("on", True)
     tool = Tool(
         spec["name"],
         spec["title"],
         spec["about"] or f"Your connector to {urlsplit(spec['base']).hostname}",
-        (lambda: (True, "")) if on else (lambda: (False, "it is turned off in Tools")),
+        status_of(spec),
         key=None
-        if spec["auth"]["type"] == "none"
+        if spec["auth"]["type"] in ("none", "account")
         else {
             "name": key_name(spec["name"]),
             "label": spec["auth"].get("label", "API key"),
             "help": spec["auth"].get("help", ""),
         },
     )
+    if spec["auth"]["type"] == "account":
+        tool.account = (spec["auth"]["account"], tuple(spec["auth"]["scopes"]))
     for a in spec["actions"]:
         tool.add(
             Action(
@@ -321,7 +370,7 @@ def load_all() -> list[dict]:
             if spec.get("name") != f.stem:
                 raise ConnectorError(f"the file is {f.name} but its name says “{spec.get('name')}”")
             clean = check(spec)
-            if spec.get("version", 1) < VERSION:
+            if spec.get("version", 1) < clean["version"]:
                 from walaa.core.store import write_json
 
                 write_json(f, clean)  # moved over to the new version, once
@@ -386,7 +435,8 @@ def gallery() -> list[dict]:
         spec = check(raw)
         spec["category"] = str(raw.get("category") or "More")  # its shelf in the store
         spec["installed"] = spec["name"] in installed
-        spec["needsKey"] = spec["auth"]["type"] != "none"
+        spec["needsKey"] = spec["auth"]["type"] not in ("none", "account")
+        spec["account"] = spec["auth"].get("account", "")
         out.append(spec)
     return out
 
@@ -471,6 +521,18 @@ def _ref(doc: dict, item):
     return item if isinstance(item, dict) else {}
 
 
+def google_scopes(scheme: dict) -> list:
+    """The Google permissions an OAuth 2 scheme lists, when it signs in at Google (at most 10)."""
+    from walaa.core import connections
+
+    out = []
+    for flow in (scheme.get("flows") or {}).values() if "flows" in scheme else [scheme]:
+        if not isinstance(flow, dict) or "accounts.google.com" not in str(flow.get("authorizationUrl") or ""):
+            continue
+        out += [sc for sc in flow.get("scopes") or {} if connections.GOOGLE.valid.fullmatch(str(sc))]
+    return list(dict.fromkeys(out))[:10]
+
+
 def from_openapi(doc: dict, source: str = "") -> dict:
     """A draft connector from an OpenAPI 3 or Swagger 2 file: {"spec", "notes"}. Nothing is saved or called."""
     notes = []
@@ -507,6 +569,11 @@ def from_openapi(doc: dict, source: str = "") -> dict:
                 "type": str(s["scheme"]).lower(),
                 "label": f"{title} {'token' if s['scheme'].lower() == 'bearer' else 'user:password'}",
             }
+        elif kind == "oauth2" and google_scopes(s):
+            auth = {"type": "account", "account": "google", "scopes": google_scopes(s)}
+            notes.append(
+                "It signs in with Google: it uses your Google account (Tools → Accounts). Keep only the permissions you need."
+            )
         elif kind in ("oauth2", "openIdConnect"):
             auth = {"type": "bearer", "label": f"{title} access token"}
             notes.append("It signs in with OAuth: paste an access token as its key (Walaa doesn't do that sign-in for you).")
@@ -576,7 +643,7 @@ def from_openapi(doc: dict, source: str = "") -> dict:
         "Check each action's kind: say “send” for one that sends something to people. Nothing is saved until you press Save."
     )
     spec = {
-        "version": VERSION,
+        "version": ACCOUNT_VERSION if auth["type"] == "account" else 2,
         "name": _snake(title, 30) if NAME_RE.match(_snake(title, 30) or "") else "my_api",
         "title": title,
         "about": str(info.get("description") or "").strip().split("\n")[0][:300],

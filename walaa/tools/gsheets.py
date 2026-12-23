@@ -1,194 +1,55 @@
 """Google Sheets through Google's official API: add a run's rows to your sheet, read one, make one.
 
-You connect once: make an OAuth client in Google Cloud (a "Web application", with the redirect
-address the Tools page shows), paste its id and secret, press Connect Google and say yes on
-Google's own page. Walaa never sees your Google password; it keeps only the refresh token Google
-gives it, in the vault, and asks for nothing but spreadsheets. Disconnect revokes it at Google.
+It uses your Google account (Tools → Accounts, walaa/core/connections.py), with the Sheets
+permission only. Walaa never sees your Google password.
 
 Values are written as RAW, so a cell that starts with = stays text and can never run as a formula."""
 
 import re
-import secrets
-import time
-from urllib.parse import quote, urlencode
+from urllib.parse import quote
 
 import httpx
 
+from walaa.core import connections
 from walaa.core.addresses import url as address  # web addresses: walaa/addresses.json, changed in Tools → Addresses
 from walaa.tools.registry import Action, Tool, ToolError, number, register
 
-CLIENT_ID = "google_client_id"
-CLIENT_SECRET = "google_client_secret"
-REFRESH = "google_refresh_token"
-SCOPE = "https://www.googleapis.com/auth/spreadsheets"
-GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.send"  # send only: it can't read your mail
+# The Google account itself lives in walaa/core/connections.py; these names stay for older code.
+ACCOUNT = connections.GOOGLE
+CLIENT_ID, CLIENT_SECRET, REFRESH = ACCOUNT.client_id, ACCOUNT.client_secret, ACCOUNT.refresh
+SCOPE = connections.SHEETS
+GMAIL_SCOPE = connections.GMAIL_SEND
 SCOPES = (SCOPE, GMAIL_SCOPE)
-CALLBACK = "/oauth/google/callback"
+CALLBACK = ACCOUNT.callback
 SHEET_ID = re.compile(r"[A-Za-z0-9_-]{20,100}")
 TIMEOUT = httpx.Timeout(20.0, connect=10.0)
 MAX_ROWS = 5000
 
-_token = {"value": "", "until": 0.0}
-_pending: dict[str, tuple[float, str]] = {}  # state -> (until, redirect address)
-
-
-def _get(name: str) -> str:
-    from walaa.core import vault
-
-    return (vault.get(name) or "").strip()
+_token = connections._tokens["google"]
+_pending = connections._pending
 
 
 def configured() -> bool:
-    return bool(_get(CLIENT_ID) and _get(CLIENT_SECRET))
+    return connections.configured("google")
 
 
 def connected() -> bool:
-    return configured() and bool(_get(REFRESH))
-
-
-def ready() -> tuple[bool, str]:
-    if not configured():
-        return False, "paste your Google OAuth client id and secret in Tools → Google Sheets"
-    if not _get(REFRESH):
-        return False, "press Connect Google in Tools → Google Sheets"
-    if SCOPE not in granted():
-        return False, "Google didn't allow Sheets: press Connect Google again and tick it"
-    return True, ""
+    return connections.connected("google")
 
 
 def granted() -> set:
-    """What Google allowed: Sheets, and Gmail sending if you connected since it was added."""
-    from walaa.core import settings
-
-    if not connected():
-        return set()
-    scopes = settings.load()["google"].get("scopes")
-    return {SCOPE} if scopes is None else set(scopes)
+    return connections.granted("google")
 
 
-def status(redirect: str) -> dict:
-    from walaa.core import vault
-
-    info = vault.info(CLIENT_ID) or {}
-    have = granted()
-    return {
-        "configured": configured(),
-        "connected": connected(),
-        "sheets": SCOPE in have,
-        "gmail": GMAIL_SCOPE in have,
-        "clientHint": _get(CLIENT_ID)[:12] + "…" if _get(CLIENT_ID) else "",
-        "fromEnv": info.get("from") not in (None, "vault"),
-        "redirect": redirect,
-    }
-
-
-def save_client(client_id: str, client_secret: str):
-    from walaa.core import vault
-
-    client_id, client_secret = client_id.strip(), client_secret.strip()
-    if not client_id.endswith(".apps.googleusercontent.com"):
-        raise ToolError("that isn't a Google OAuth client id (it ends with .apps.googleusercontent.com)")
-    if len(client_secret) < 10:
-        raise ToolError("paste the client secret too")
-    vault.put(CLIENT_ID, client_id)
-    vault.put(CLIENT_SECRET, client_secret)
-
-
-# --- connecting (OAuth) ---
-
-
-def start(redirect: str) -> str:
-    """Google's sign-in page for this client; it comes back to redirect with a code."""
-    if not configured():
-        raise ToolError("paste your Google OAuth client id and secret first")
-    now = time.time()
-    for s, (until, _) in list(_pending.items()):
-        if until < now:
-            _pending.pop(s, None)
-    state = secrets.token_urlsafe(24)
-    _pending[state] = (now + 600, redirect)
-    query = {
-        "client_id": _get(CLIENT_ID),
-        "redirect_uri": redirect,
-        "response_type": "code",
-        "scope": " ".join(SCOPES),
-        "access_type": "offline",
-        "prompt": "consent",
-        "include_granted_scopes": "false",
-        "state": state,
-    }
-    return f"{address('google.signin')}?{urlencode(query)}"
-
-
-def finish(state: str, code: str):
-    """Google sent you back: swap the code for a refresh token and keep it in the vault."""
-    from walaa.core import vault
-
-    until, redirect = _pending.pop(state or "", (0.0, ""))
-    if until < time.time():
-        raise ToolError("that sign-in link is old or wasn't started here: press Connect Google again")
-    data = _post_token(
-        {
-            "code": code,
-            "client_id": _get(CLIENT_ID),
-            "client_secret": _get(CLIENT_SECRET),
-            "redirect_uri": redirect,
-            "grant_type": "authorization_code",
-        }
-    )
-    from walaa.core import settings
-
-    allowed = set(str(data.get("scope") or " ".join(SCOPES)).split()) & set(SCOPES)
-    if not allowed:
-        raise ToolError("Google gave neither Sheets nor Gmail: connect again and tick the boxes")
-    if not data.get("refresh_token"):
-        raise ToolError("Google gave no refresh token: remove Walaa at myaccount.google.com/permissions and connect again")
-    vault.put(REFRESH, data["refresh_token"])
-    settings.update("google", scopes=sorted(allowed))
-    _token.update(value=data.get("access_token") or "", until=time.time() + int(data.get("expires_in") or 0) - 60)
-
-
-def disconnect():
-    from walaa.core import vault
-
-    refresh = _get(REFRESH)
-    if refresh:
-        try:
-            httpx.post(address("google.revoke"), data={"token": refresh}, timeout=TIMEOUT)
-        except httpx.HTTPError:
-            pass  # forgotten here either way
-    vault.delete(REFRESH)
-    from walaa.core import settings
-
-    settings.update("google", scopes=None)
-    _token.update(value="", until=0.0)
-
-
-def _post_token(form: dict) -> dict:
-    try:
-        r = httpx.post(address("google.token"), data=form, timeout=TIMEOUT)
-        data = r.json()
-    except (httpx.HTTPError, ValueError) as e:
-        raise ToolError(f"Google didn't answer: {type(e).__name__}") from e
-    if r.status_code >= 300:
-        why = data.get("error_description") or data.get("error") or r.status_code
-        raise ToolError(f"Google said no: {why}")
-    return data
+def ready() -> tuple[bool, str]:
+    return connections.has("google", (SCOPE,))
 
 
 def access_token() -> str:
-    if _token["value"] and _token["until"] > time.time():
-        return _token["value"]
-    data = _post_token(
-        {
-            "client_id": _get(CLIENT_ID),
-            "client_secret": _get(CLIENT_SECRET),
-            "refresh_token": _get(REFRESH),
-            "grant_type": "refresh_token",
-        }
-    )
-    _token.update(value=data["access_token"], until=time.time() + int(data.get("expires_in") or 3600) - 60)
-    return _token["value"]
+    try:
+        return connections.access_token("google", (SCOPE,))
+    except connections.AccountError as e:
+        raise ToolError(str(e)) from None
 
 
 # --- the API ---
@@ -204,7 +65,7 @@ def _api(method: str, url: str, **kw) -> dict:
     except ValueError:
         data = {}
     if r.status_code == 401:
-        _token.update(value="", until=0.0)
+        connections.forget_token("google")
     if r.status_code >= 300:
         why = (data.get("error") or {}).get("message") if isinstance(data.get("error"), dict) else ""
         if r.status_code == 404:
@@ -328,6 +189,7 @@ register(
         "Google Sheets",
         "Add rows to your Google Sheet, read one or make a new one, through Google's official API (you connect once).",
         ready,
+        account=("google", (SCOPE,)),
     )
     .add(
         Action(
