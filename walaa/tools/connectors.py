@@ -45,7 +45,7 @@ and the answer shows as a card above the results ("weather Rabat", "wiki Casabla
                "show": {"title": "Weather in {place}", "text": "…", "image": "{thumbnail.source}",
                         "url": "…", "facts": {"Now": "{current.temperature_2m} °C"},
                         "list": {"from": "items", "item": "{date}: {name}", "max": 5}},
-               "titlecase": true}
+               "titlecase": true, "example": "weather Rabat"}
 {name} is the rest of your search ({q}), a value "first" took, or a part of the answer
 (results.0.name: the first result's name). A line whose part is missing isn't shown. Only an
 action that reads, and isn't risky or switched off, ever answers a search.
@@ -300,6 +300,9 @@ def check_search(an: str, hint, params: dict, reads: bool) -> dict | None:
     out["show"] = clean_show
     if hint.get("titlecase"):
         out["titlecase"] = True
+    example = " ".join(str(hint.get("example") or "").split())[:60]
+    if example:
+        out["example"] = example  # shown on the Search page: "weather Rabat"
     return out
 
 

@@ -35,7 +35,16 @@ def hints() -> list[dict]:
             except Exception:  # noqa: BLE001 - a tool that can't say is left out
                 ready = False
             if ready:
-                out.append({"tool": t.name, "action": a.name, "title": t.title, "icon": _icon(t), "words": a.search["words"]})
+                out.append(
+                    {
+                        "tool": t.name,
+                        "action": a.name,
+                        "title": t.title,
+                        "icon": _icon(t),
+                        "words": a.search["words"],
+                        "example": a.search.get("example") or f"{a.search['words'][0]} …",
+                    }
+                )
     return out
 
 
@@ -196,4 +205,4 @@ def answers(q: str, call=None) -> dict:
         for job in jobs:
             if job.done() and not job.cancelled() and job.exception() is None and job.result():
                 cards.append(job.result())
-    return {"answers": cards, "tools": [{k: h[k] for k in ("tool", "title", "icon", "words")} for h in can]}
+    return {"answers": cards, "tools": [{k: h[k] for k in ("tool", "title", "icon", "words", "example")} for h in can]}

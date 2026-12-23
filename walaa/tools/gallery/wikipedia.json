@@ -37,7 +37,8 @@
           "facts": {
             "About": "{description}"
           }
-        }
+        },
+        "example": "wiki Casablanca"
       }
     }
   ]

@@ -51,7 +51,8 @@
             "item": "{date}: {localName} ({name})",
             "max": 6
           }
-        }
+        },
+        "example": "holidays MA"
       }
     }
   ]

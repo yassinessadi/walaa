@@ -8,6 +8,15 @@ import OpenInBrowserOutlined from "@mui/icons-material/OpenInBrowserOutlined";
 import PlayArrowRounded from "@mui/icons-material/PlayArrowRounded";
 import TableChartOutlined from "@mui/icons-material/TableChartOutlined";
 import YouTube from "@mui/icons-material/YouTube";
+import WbSunnyOutlined from "@mui/icons-material/WbSunnyOutlined";
+import PlaceOutlined from "@mui/icons-material/PlaceOutlined";
+import EventOutlined from "@mui/icons-material/EventOutlined";
+import CurrencyExchangeOutlined from "@mui/icons-material/CurrencyExchangeOutlined";
+import NewspaperOutlined from "@mui/icons-material/NewspaperOutlined";
+import MapOutlined from "@mui/icons-material/MapOutlined";
+import ChecklistOutlined from "@mui/icons-material/ChecklistOutlined";
+import NoteAltOutlined from "@mui/icons-material/NoteAltOutlined";
+import RestaurantOutlined from "@mui/icons-material/RestaurantOutlined";
 import {
   Alert,
   Box,
@@ -35,6 +44,26 @@ const ICONS: Record<string, ComponentType<{ sx?: object }>> = {
   sheet: TableChartOutlined,
   titles: MovieOutlined,
   desktop: DesktopWindowsOutlined,
+  // store tools that have no brand logo
+  weather: WbSunnyOutlined,
+  places: PlaceOutlined,
+  holidays: EventOutlined,
+  money: CurrencyExchangeOutlined,
+  news: NewspaperOutlined,
+  maps: MapOutlined,
+  lists: ChecklistOutlined,
+  notes: NoteAltOutlined,
+  food_products: RestaurantOutlined,
+};
+/** The color of a drawn icon that has a natural one (the sun is yellow). */
+const TINTS: Record<string, string> = {
+  youtube: "#ef4444",
+  weather: "#f59e0b",
+  places: "#16a34a",
+  maps: "#16a34a",
+  holidays: "#ef4444",
+  money: "#16a34a",
+  news: "#0ea5e9",
 };
 
 /** The icon drawn for a built-in tool without a logo (desktop, web…), if there is one. */
@@ -82,7 +111,7 @@ export function ToolIcon({ name, size = 44, icon }: { name: string; size?: numbe
   const brand = icon?.kind === "brand" ? icon : null;
   // near-black logos (GitHub, X…) take the text color, so they show in dark mode too
   const dark = brand ? lightness(brand.hex) < 0.2 : false;
-  const c = brand && !dark ? `#${brand.hex}` : icon || dark ? "#64748b" : name === "youtube" ? "#ef4444" : hueOf(name);
+  const c = brand && !dark ? `#${brand.hex}` : icon || dark ? "#64748b" : (TINTS[name] ?? hueOf(name));
   const Drawn = ICONS[name] ?? ApiOutlined;
   return (
     <Box

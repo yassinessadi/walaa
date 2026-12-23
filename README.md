@@ -65,6 +65,14 @@ Not there? **Make a connector**: add any web API with a key in a form, without c
 
 ![Accounts: Google and an added GitHub account, with Add an account below](docs/images/accounts.png)
 
+### Walaa search
+
+A search engine of your own on SearXNG or Brave, with **Find for me** as its second tab. Your installed tools answer too, and suggest themselves as you type:
+
+![Walaa search: the box, and the tools that answer searches](docs/images/search.png)
+
+![A search answered by the Weather tool, above the AI answer and the results](docs/images/search-tools.png)
+
 ### And more
 
 - **Ask Walaa:** say what you want in any language ("every morning check PS5 prices and tell me the cheapest"). Walaa proposes one action, and nothing happens until you press the button.

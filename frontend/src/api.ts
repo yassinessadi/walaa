@@ -1112,7 +1112,7 @@ export interface ToolCard {
 /** The cards for a search, and the tools that can answer one (with the words that call them). */
 export interface SearchTools {
   answers: ToolCard[];
-  tools: { tool: string; title: string; icon?: Icon | null; words: string[] }[];
+  tools: { tool: string; title: string; icon?: Icon | null; words: string[]; example: string }[];
 }
 
 /** A picture Walaa Images found for a search. */

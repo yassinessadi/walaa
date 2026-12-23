@@ -1,3 +1,4 @@
+import AddRounded from "@mui/icons-material/AddRounded";
 import AutoAwesomeOutlined from "@mui/icons-material/AutoAwesomeOutlined";
 import CloseRounded from "@mui/icons-material/CloseRounded";
 import ImageSearchOutlined from "@mui/icons-material/ImageSearchOutlined";
@@ -182,6 +183,59 @@ function ToolAnswer({ c }: { c: ToolCard }) {
   );
 }
 
+type Helper = SearchTools["tools"][number];
+/** A suggestion in the box: words to search, or one of your tools with what you typed after its word. */
+type Option = string | { helper: Helper; word: string; rest: string };
+
+/** The tool whose word starts the search ("weather Rabat" -> Weather), when there is one. */
+export function toolOf(text: string, helpers: Helper[]): { helper: Helper; word: string; rest: string } | null {
+  const low = text.trimStart().toLowerCase();
+  for (const helper of helpers)
+    for (const word of [...helper.words].sort((a, b) => b.length - a.length))
+      if (low.startsWith(`${word} `)) return { helper, word, rest: text.trimStart().slice(word.length).trim() };
+  return null;
+}
+
+/** Your tools to suggest for what you type: the one you are using, or those whose word starts like it. */
+export function toolOptions(text: string, helpers: Helper[]): Option[] {
+  const using = toolOf(text, helpers);
+  if (using) return [using];
+  const low = text.trim().toLowerCase();
+  if (!low) return helpers.slice(0, 6).map((helper) => ({ helper, word: helper.words[0], rest: "" }));
+  if (low.includes(" ")) return [];
+  const out: Option[] = [];
+  for (const helper of helpers) {
+    const word = helper.words.find((w) => w.startsWith(low) || helper.title.toLowerCase().startsWith(low));
+    if (word) out.push({ helper, word, rest: "" });
+  }
+  return out.slice(0, 4);
+}
+
+const labelOf = (o: Option) => (typeof o === "string" ? o : o.rest ? `${o.word} ${o.rest}` : `${o.word} `);
+
+/** A key, drawn like one. */
+function Key({ children }: { children: string }) {
+  return (
+    <Box
+      component="kbd"
+      sx={{
+        px: 0.75,
+        py: 0.1,
+        mx: 0.25,
+        borderRadius: 1,
+        border: 1,
+        borderColor: "divider",
+        borderBottomWidth: 2,
+        fontFamily: "inherit",
+        fontSize: 12,
+        bgcolor: "background.paper",
+      }}
+    >
+      {children}
+    </Box>
+  );
+}
+
 /** A result as a row to save (to a list, a sheet, a note or a CSV file). */
 function rowOf(r: SearchHit): SavedRow {
   const row: SavedRow = { title: r.title, url: r.url };
@@ -330,6 +384,7 @@ export default function Search() {
   const lang = params.get("lang") ?? "";
   const [text, setText] = useState(q);
   const [options, setOptions] = useState<string[]>([]);
+  const [focused, setFocused] = useState(false);
   const [page, setPage] = useState<SearchPage | null>(null);
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [loading, setLoading] = useState(false);
@@ -476,6 +531,7 @@ export default function Search() {
     }
   }
 
+  const using = toolOf(text, helpers);
   const searchBox = (big: boolean) => (
     <Box
       component="form"
@@ -485,13 +541,56 @@ export default function Search() {
       }}
       sx={{ width: 1, maxWidth: big ? 680 : 760 }}
     >
-      <Autocomplete
+      <Autocomplete<Option, false, false, true>
         freeSolo
-        options={options}
+        options={[...toolOptions(text, helpers), ...options.filter((o) => !toolOf(o, helpers) || !toolOf(text, helpers))]}
         filterOptions={(x) => x}
+        getOptionLabel={labelOf}
+        isOptionEqualToValue={(a, b) => labelOf(a) === labelOf(b)}
+        open={focused && (options.length > 0 || toolOptions(text, helpers).length > 0)}
+        onOpen={() => setFocused(true)}
+        onClose={(_, why) => why !== "selectOption" && setFocused(false)}
         inputValue={text}
-        onInputChange={(_, v) => setText(v)}
-        onChange={(_, v) => typeof v === "string" && v.trim() && go({ q: v })}
+        onInputChange={(_, v, why) => why !== "reset" && setText(v)}
+        onChange={(_, v) => {
+          if (v == null) return;
+          if (typeof v !== "string" && !v.rest) {
+            setText(`${v.word} `); // the tool's word: now say what (a place, a title…)
+            box.current?.focus();
+            return;
+          }
+          const words = labelOf(v).trim();
+          setText(words);
+          setFocused(false);
+          if (words) go({ q: words });
+        }}
+        renderOption={({ key, ...props }, o) => (
+          <Box component="li" key={key} {...props} sx={{ gap: 1.5 }}>
+            {typeof o === "string" ? (
+              <>
+                <SearchRounded fontSize="small" color="action" />
+                <Typography dir="auto">{o}</Typography>
+              </>
+            ) : (
+              <>
+                <ToolIcon name={o.helper.tool} icon={o.helper.icon} size={28} />
+                <Box sx={{ minWidth: 0 }}>
+                  <Typography dir="auto">
+                    <b>{o.word}</b>{" "}
+                    {o.rest || (
+                      <Box component="span" sx={{ color: "text.secondary" }}>
+                        {o.helper.example.slice(o.word.length).trim() || "…"}
+                      </Box>
+                    )}
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    {o.rest ? `Ask your tool ${o.helper.title}` : `Your tool ${o.helper.title}: type what after “${o.word}”`}
+                  </Typography>
+                </Box>
+              </>
+            )}
+          </Box>
+        )}
         renderInput={(p) => (
           <TextField
             {...p}
@@ -506,7 +605,15 @@ export default function Search() {
                 sx: { borderRadius: 7, pl: 2, py: big ? 0.75 : 0.25, fontSize: big ? 18 : 16, boxShadow: big ? 3 : 0 },
                 startAdornment: (
                   <InputAdornment position="start">
-                    <SearchRounded color="action" />
+                    {using ? (
+                      <Tooltip title={`Your tool ${using.helper.title} answers this search`}>
+                        <Box sx={{ display: "flex" }}>
+                          <ToolIcon name={using.helper.tool} icon={using.helper.icon} size={26} />
+                        </Box>
+                      </Tooltip>
+                    ) : (
+                      <SearchRounded color="action" />
+                    )}
                   </InputAdornment>
                 ),
                 endAdornment: (
@@ -542,33 +649,85 @@ export default function Search() {
           search
         </Typography>
         {searchBox(true)}
-        <Typography variant="body2" color="text.secondary" sx={{ textAlign: "center", maxWidth: 560 }}>
-          Your own search engine (Settings → AI). Press <kbd>/</kbd> to search, <kbd>↓</kbd> <kbd>↑</kbd> to move through the
-          results. Safe search is on.
-        </Typography>
-        <Stack direction="row" sx={{ gap: 1, flexWrap: "wrap", justifyContent: "center", alignItems: "center" }}>
-          {helpers.length > 0 && (
-            <Typography variant="body2" color="text.secondary">
-              Your tools answer too:
-            </Typography>
-          )}
-          {helpers.map((h) => (
-            <Chip
-              key={h.tool}
+        <Box sx={{ width: 1, maxWidth: 680 }}>
+          <Typography variant="overline" color="text.secondary" sx={{ display: "block", textAlign: "center", mb: 1 }}>
+            {helpers.length ? "Your tools answer too" : "Tools can answer searches too"}
+          </Typography>
+          <Box sx={{ display: "grid", gap: 1.5, gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))" }}>
+            {helpers.map((h) => (
+              <Paper
+                key={h.tool}
+                variant="outlined"
+                component="button"
+                type="button"
+                title={`${h.title}: ${h.words.join(", ")}`}
+                onClick={() => {
+                  setText(`${h.words[0]} `);
+                  setFocused(true);
+                  box.current?.focus();
+                }}
+                sx={{
+                  p: 1.5,
+                  borderRadius: 3,
+                  cursor: "pointer",
+                  textAlign: "start",
+                  font: "inherit",
+                  color: "inherit",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 1.25,
+                  bgcolor: "background.paper",
+                  transition: "border-color .15s, transform .15s",
+                  "&:hover": { borderColor: "primary.main", transform: "translateY(-1px)" },
+                }}
+              >
+                <ToolIcon name={h.tool} icon={h.icon} size={36} />
+                <Box sx={{ minWidth: 0 }}>
+                  <Typography variant="body2" sx={{ fontWeight: 650 }} noWrap>
+                    {h.title}
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary" noWrap component="div" dir="auto">
+                    {h.example}
+                  </Typography>
+                </Box>
+              </Paper>
+            ))}
+            <Paper
               variant="outlined"
-              icon={<ToolIcon name={h.tool} icon={h.icon} size={20} />}
-              label={`${h.words[0]} …`}
-              title={`${h.title}: ${h.words.join(", ")}`}
-              onClick={() => {
-                setText(`${h.words[0]} `);
-                box.current?.focus();
+              component={RouterLink}
+              to="/tools/gallery"
+              sx={{
+                p: 1.5,
+                borderRadius: 3,
+                borderStyle: "dashed",
+                display: "flex",
+                alignItems: "center",
+                gap: 1.25,
+                color: "text.secondary",
+                textDecoration: "none",
+                "&:hover": { borderColor: "primary.main", color: "primary.main" },
               }}
-            />
-          ))}
-          <Link component={RouterLink} to="/tools/gallery" variant="body2">
-            {helpers.length ? "More tools" : "Add tools that answer searches (weather, Wikipedia…)"}
-          </Link>
-        </Stack>
+            >
+              <Box
+                sx={{ width: 36, height: 36, borderRadius: 2.5, display: "grid", placeItems: "center", bgcolor: "action.hover" }}
+              >
+                <AddRounded />
+              </Box>
+              <Box sx={{ minWidth: 0 }}>
+                <Typography variant="body2" sx={{ fontWeight: 650 }}>
+                  {helpers.length ? "More tools" : "Add tools"}
+                </Typography>
+                <Typography variant="caption" noWrap component="div">
+                  weather, Wikipedia…
+                </Typography>
+              </Box>
+            </Paper>
+          </Box>
+        </Box>
+        <Typography variant="caption" color="text.secondary" sx={{ textAlign: "center" }}>
+          <Key>/</Key> search · <Key>↓</Key>
+          <Key>↑</Key> move · <Key>Enter</Key> open · your own engine (Settings → AI) · safe search on
+        </Typography>
       </Stack>
     );
 
@@ -597,6 +756,7 @@ export default function Search() {
           select
           size="small"
           variant="standard"
+          slotProps={{ select: { displayEmpty: true } }}
           value={time}
           onChange={(e) => go({ time: e.target.value })}
           sx={{ minWidth: 110 }}
@@ -611,6 +771,7 @@ export default function Search() {
           select
           size="small"
           variant="standard"
+          slotProps={{ select: { displayEmpty: true } }}
           value={lang}
           onChange={(e) => go({ lang: e.target.value })}
           sx={{ minWidth: 120 }}

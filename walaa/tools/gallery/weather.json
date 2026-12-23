@@ -57,7 +57,8 @@
             "Humidity": "{current.relative_humidity_2m} {current_units.relative_humidity_2m}",
             "Wind": "{current.wind_speed_10m} {current_units.wind_speed_10m}"
           }
-        }
+        },
+        "example": "weather Rabat"
       }
     },
     {
