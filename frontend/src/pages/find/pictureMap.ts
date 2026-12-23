@@ -99,3 +99,39 @@ export function layoutMap(nodes: MapNode[], links: { a: string; b: string; w: nu
 
 /** A colour for each group of look-alikes (the same thing, or nearly). */
 export const GROUP_COLORS = ["#6d5dfc", "#e8590c", "#0ca678", "#d6336c", "#1c7ed6", "#f59f00", "#7048e8", "#2b8a3e"];
+
+export type Spot = { x: number; y: number };
+
+/**
+ * Drag one picture of the map by (dx, dy): the pictures linked to it follow part of the way (more
+ * for a stronger link), so a group moves together. Your picture only moves when it is the one dragged.
+ * Everything stays inside the map.
+ */
+export function dragBy(
+  placed: Placed[],
+  pos: Record<string, Spot>,
+  links: { a: string; b: string; w: number }[],
+  id: string,
+  dx: number,
+  dy: number,
+  width = 900,
+  height = 560,
+): Record<string, Spot> {
+  const r = new Map(placed.map((p) => [p.id, p.r]));
+  const next = { ...pos };
+  const move = (key: string, f: number) => {
+    const p = next[key];
+    const rad = (r.get(key) ?? 20) + 3;
+    if (!p) return;
+    next[key] = {
+      x: Math.min(width - rad, Math.max(rad, p.x + dx * f)),
+      y: Math.min(height - rad, Math.max(rad, p.y + dy * f)),
+    };
+  };
+  move(id, 1);
+  for (const l of links) {
+    const other = l.a === id ? l.b : l.b === id ? l.a : null;
+    if (other && other !== "you") move(other, Math.min(0.7, Math.max(0.2, (l.w - 0.6) * 2 + 0.3)));
+  }
+  return next;
+}

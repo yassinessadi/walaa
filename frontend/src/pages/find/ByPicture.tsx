@@ -21,6 +21,7 @@ import {
   Link,
   MenuItem,
   Paper,
+  Slider,
   Stack,
   Switch,
   TextField,
@@ -29,7 +30,7 @@ import {
   Tooltip,
   Typography,
 } from "@mui/material";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link as RouterLink, useSearchParams } from "react-router";
 import {
   api,
@@ -42,8 +43,10 @@ import {
 } from "../../api";
 import { messageOf, useNotify } from "../../notify";
 import { friendlyError, plural, when } from "../../words";
-import { GROUP_COLORS, layoutMap } from "./pictureMap";
 import Rounds from "./Rounds";
+import Screens from "./Screens";
+import SimilarityMap from "./SimilarityMap";
+import Things from "./Things";
 
 const MAX_BYTES = 10_000_000;
 const MATCH: Record<string, string> = {
@@ -55,6 +58,12 @@ const MATCH: Record<string, string> = {
   "web picture": "web picture",
 };
 type Box4 = [number, number, number, number];
+const FINDERS: Record<string, string> = {
+  onnx: "ONNX (fast, exact boxes)",
+  ultralytics: "YOLO (Ultralytics)",
+  ollama: "Local model (Ollama: names each thing)",
+  claude: "Claude (the picture goes to Anthropic)",
+};
 
 const host = (u: string) => {
   try {
@@ -208,7 +217,7 @@ const money = (h: PictureHit) =>
     ? `${h.price.toLocaleString(undefined, { maximumFractionDigits: 2 })}${h.currency ? ` ${h.currency}` : ""}`
     : "";
 
-function Hit({ h }: { h: PictureHit }) {
+function Hit({ h, close = 0.83 }: { h: PictureHit; close?: number }) {
   const [broken, setBroken] = useState(false);
   useEffect(() => setBroken(false), [h.image]); // the page's real photo replaced the thumbnail
   const pic = !broken && shown(h.image);
@@ -251,7 +260,7 @@ function Hit({ h }: { h: PictureHit }) {
           <Chip
             size="small"
             label={`${Math.round(Math.max(0, Math.min(1, h.score)) * 100)}% alike`}
-            color={h.score >= 0.85 ? "success" : h.score >= 0.7 ? "primary" : "default"}
+            color={h.score >= close ? "success" : h.score >= close - 0.12 ? "primary" : "default"}
             sx={{ position: "absolute", top: 8, right: 8, fontWeight: 600, backdropFilter: "blur(4px)" }}
           />
         )}
@@ -295,93 +304,6 @@ function Hit({ h }: { h: PictureHit }) {
   );
 }
 
-/** The similarity map: your picture in the middle, look-alikes close, linked pictures together. */
-function SimilarityMap({ found }: { found: PictureFind }) {
-  const placed = useMemo(() => layoutMap(found.map.nodes, found.map.links), [found]);
-  const at = useMemo(() => new Map(placed.map((p) => [p.id, p])), [placed]);
-  const [over, setOver] = useState<string | null>(null);
-  if (placed.length < 2)
-    return <Alert severity="info">The map needs results with pictures that Walaa could compare with yours.</Alert>;
-  const near = (id: string) =>
-    !over || id === over || found.map.links.some((l) => (l.a === over && l.b === id) || (l.b === over && l.a === id));
-  return (
-    <Paper variant="outlined" sx={{ p: 1, bgcolor: "background.default" }}>
-      <Box component="svg" viewBox="0 0 900 560" sx={{ width: "100%", height: "auto", display: "block" }}>
-        <defs>
-          {placed.map((p) => (
-            <clipPath key={p.id} id={`clip-${found.id}-${p.id}`}>
-              <circle cx={p.x} cy={p.y} r={p.r} />
-            </clipPath>
-          ))}
-        </defs>
-        {found.map.links.map((l, i) => {
-          const a = at.get(l.a);
-          const b = at.get(l.b);
-          if (!a || !b) return null;
-          const lit = !over || l.a === over || l.b === over;
-          return (
-            <line
-              key={i}
-              x1={a.x}
-              y1={a.y}
-              x2={b.x}
-              y2={b.y}
-              stroke={GROUP_COLORS[a.group % GROUP_COLORS.length]}
-              strokeWidth={1 + (l.w - 0.6) * 10}
-              strokeOpacity={lit ? 0.25 + (l.w - 0.6) * 1.5 : 0.06}
-            />
-          );
-        })}
-        {placed.map((p) => {
-          const link = p.url?.startsWith("http") ? p.url : p.kind === "folder" ? p.image : "";
-          const color = GROUP_COLORS[p.group % GROUP_COLORS.length];
-          const img = shown(p.image);
-          return (
-            <g
-              key={p.id}
-              opacity={near(p.id) ? 1 : 0.3}
-              style={{ cursor: link ? "pointer" : "default", transition: "opacity .15s" }}
-              onMouseEnter={() => setOver(p.id)}
-              onMouseLeave={() => setOver(null)}
-              onClick={() => link && window.open(link, "_blank", "noopener,noreferrer")}
-            >
-              <title>
-                {`${p.kind === "you" ? "Your picture" : p.title || host(p.url ?? "")}${
-                  typeof p.score === "number" && p.kind !== "you" ? ` · ${Math.round(p.score * 100)}% alike` : ""
-                }`}
-              </title>
-              <circle cx={p.x} cy={p.y} r={p.r + 3} fill={color} fillOpacity={p.kind === "you" ? 1 : 0.85} />
-              {img ? (
-                <image
-                  href={img}
-                  x={p.x - p.r}
-                  y={p.y - p.r}
-                  width={p.r * 2}
-                  height={p.r * 2}
-                  preserveAspectRatio="xMidYMid slice"
-                  clipPath={`url(#clip-${found.id}-${p.id})`}
-                  {...({ referrerPolicy: "no-referrer" } as object)}
-                />
-              ) : (
-                <circle cx={p.x} cy={p.y} r={p.r} fill="#ddd" />
-              )}
-              {p.kind === "you" && (
-                <text x={p.x} y={p.y + p.r + 20} textAnchor="middle" fontSize="13" fontWeight="600" fill="currentColor">
-                  You
-                </text>
-              )}
-            </g>
-          );
-        })}
-      </Box>
-      <Typography variant="caption" color="text.secondary" sx={{ display: "block", px: 1, pb: 0.5 }}>
-        Closer to the middle = looks more like yours. Lines join pictures that look alike; one colour = one group of look-alikes
-        (the same thing, or nearly). Point at a picture to see its links; click it to open it.
-      </Typography>
-    </Paper>
-  );
-}
-
 export default function ByPicture() {
   const say = useNotify();
   const [params, setParams] = useSearchParams();
@@ -401,13 +323,21 @@ export default function ByPicture() {
   const [deep, setDeep] = useState(true);
   const [rounds, setRounds] = useState(2);
   const [only, setOnly] = useState<string | null>(null);
+  const [everything, setEverything] = useState(false);
+  const [onlyThing, setOnlyThing] = useState<number | null>(null);
   const [read, setRead] = useState(true);
   const [readCount, setReadCount] = useState(6);
-  const [watch, setWatch] = useState(false);
+  const [watch, setWatch] = useState(true);
+  const [inWindow, setInWindow] = useState(false);
   const [order, setOrder] = useState<"alike" | "price">("alike");
   const [inStock, setInStock] = useState(false);
   const [engine, setEngine] = useState("auto");
   const [askGoogle, setAskGoogle] = useState(false);
+  const [finder, setFinder] = useState("auto");
+  const [askClaude, setAskClaude] = useState<"finder" | "see" | null>(null);
+  const [seeWith, setSeeWith] = useState("auto");
+  const [closeAt, setCloseAt] = useState(83);
+  const [onlyClose, setOnlyClose] = useState(false);
   const [job, setJob] = useState<FindJob | null>(null);
   const [found, setFound] = useState<PictureFind | null>(null);
   const [view, setView] = useState<"grid" | "map">("grid");
@@ -450,6 +380,8 @@ export default function ByPicture() {
       .then((f) => {
         setFound(f);
         setOnly(null);
+        setOnlyThing(null);
+        setEverything(!!f.request.everything);
         setGiven({
           id: f.id,
           width: f.picture.width,
@@ -460,6 +392,10 @@ export default function ByPicture() {
         });
         setBox((f.request.box as Box4 | null) ?? null);
         setWords(f.request.words ?? "");
+        setFinder("auto");
+        setSeeWith("auto");
+        setOnlyClose(false);
+        if (f.request.close) setCloseAt(f.request.close);
       })
       .catch((err) => say(friendlyError(messageOf(err)), true));
   }, [openId, say]);
@@ -489,6 +425,7 @@ export default function ByPicture() {
       const g = await api.takePicture(body);
       setGiven(g);
       setObjects([]);
+      setFinder("auto"); // Claude is asked again for each picture
       setBox(null);
       setFound(null);
       if (openId) setParams({ by: "picture" });
@@ -523,7 +460,7 @@ export default function ByPicture() {
     if (!given) return;
     setFinding(true);
     try {
-      const got = await api.pictureObjects(given.id);
+      const got = await api.pictureObjects(given.id, finder);
       setObjects(got);
       if (!got.length) say("Walaa didn't find separate things in it: draw a box around what you want.");
     } catch (err) {
@@ -551,6 +488,11 @@ export default function ByPicture() {
           read: (web || sendToGoogle) && read,
           readCount,
           watch: read && watch,
+          window: read && watch && inWindow,
+          everything: web && everything && !box,
+          finder,
+          seeWith,
+          close: closeAt,
           google: sendToGoogle,
           engine,
           count: 16,
@@ -562,6 +504,9 @@ export default function ByPicture() {
   }
 
   const ready = !!eng?.vectors.length;
+  // The price bar is for products: only when a page said a price or whether it is in stock.
+  const products = !!found?.results.some((h) => typeof h.price === "number" || !!h.stock);
+  const scored = !!found?.results.some((h) => typeof h.score === "number");
   const toggle = (name: string) => setFolders(folders.includes(name) ? folders.filter((f) => f !== name) : [...folders, name]);
 
   return (
@@ -613,10 +558,26 @@ export default function ByPicture() {
             <Stack spacing={1} sx={{ alignItems: "flex-start" }}>
               <Picker given={given} objects={objects} box={box} onBox={setBox} />
               <Stack direction="row" sx={{ gap: 1, flexWrap: "wrap" }}>
+                <TextField
+                  select
+                  size="small"
+                  label="Find things with"
+                  value={finder}
+                  onChange={(e) => (e.target.value === "claude" ? setAskClaude("finder") : setFinder(e.target.value))}
+                  sx={{ minWidth: 170 }}
+                  disabled={!eng?.objects.length}
+                >
+                  <MenuItem value="auto">auto (on this PC)</MenuItem>
+                  {(eng?.objects ?? []).map((n) => (
+                    <MenuItem key={n} value={n}>
+                      {FINDERS[n] ?? n}
+                    </MenuItem>
+                  ))}
+                </TextField>
                 <Button
                   size="small"
                   startIcon={finding ? <CircularProgress size={14} /> : <CenterFocusStrongOutlined />}
-                  disabled={finding || !eng?.objects.some((e) => e !== "ollama")}
+                  disabled={finding || !eng?.objects.length}
                   onClick={() => void findThings()}
                 >
                   Find things in it
@@ -642,7 +603,9 @@ export default function ByPicture() {
               <Typography variant="caption" color="text.secondary" sx={{ maxWidth: 380 }}>
                 {box
                   ? "Walaa looks for the part in the box."
-                  : "Draw a box to look for one thing in it, or press “Find things in it”."}
+                  : everything && web
+                    ? "Walaa finds each thing in it and searches for each, side by side."
+                    : "Draw a box to look for one thing in it, or press “Find things in it”."}
               </Typography>
             </Stack>
             <Stack spacing={1.75} sx={{ minWidth: 0 }}>
@@ -727,6 +690,32 @@ export default function ByPicture() {
                       )}
                     </Stack>
                   )}
+                  {web && eng?.webSearch && (
+                    <Stack direction="row" sx={{ alignItems: "center", gap: 1, pl: 4, flexWrap: "wrap" }}>
+                      <FormControlLabel
+                        control={
+                          <Switch
+                            size="small"
+                            checked={everything && !box}
+                            disabled={!!box || !eng.objects.length}
+                            onChange={(e) => setEverything(e.target.checked)}
+                          />
+                        }
+                        label={
+                          <Typography variant="body2">
+                            Every thing at once{" "}
+                            <Typography component="span" variant="caption" color="text.secondary">
+                              {!eng.objects.length
+                                ? "· needs a local vision model (Ollama) or ONNX in Tools → Pictures on this PC"
+                                : box
+                                  ? "· for the whole picture (you drew a box)"
+                                  : "· finds each thing in the picture and searches for each, side by side"}
+                            </Typography>
+                          </Typography>
+                        }
+                      />
+                    </Stack>
+                  )}
                   {(web || google) && (
                     <Stack direction="row" sx={{ alignItems: "center", gap: 1, pl: 4, flexWrap: "wrap" }}>
                       <FormControlLabel
@@ -759,10 +748,33 @@ export default function ByPicture() {
                         <FormControlLabel
                           control={<Switch size="small" checked={watch} onChange={(e) => setWatch(e.target.checked)} />}
                           label={
-                            <Tooltip title="Opens a browser window on this computer so you see each page as Walaa reads it">
+                            <Tooltip title="Shows here what the browser sees on each page: the product photo, the things in it and how alike it is">
                               <Typography variant="body2">Watch it work</Typography>
                             </Tooltip>
                           }
+                        />
+                      )}
+                      {read && watch && (
+                        <TextField
+                          select
+                          size="small"
+                          label="See the things with"
+                          value={seeWith}
+                          onChange={(e) => (e.target.value === "claude" ? setAskClaude("see") : setSeeWith(e.target.value))}
+                          sx={{ minWidth: 190 }}
+                        >
+                          <MenuItem value="auto">auto (ONNX or YOLO: fast)</MenuItem>
+                          {(eng?.objects ?? []).map((n) => (
+                            <MenuItem key={n} value={n}>
+                              {FINDERS[n] ?? n}
+                            </MenuItem>
+                          ))}
+                        </TextField>
+                      )}
+                      {read && watch && (
+                        <FormControlLabel
+                          control={<Checkbox size="small" checked={inWindow} onChange={(e) => setInWindow(e.target.checked)} />}
+                          label={<Typography variant="body2">also in a window</Typography>}
                         />
                       )}
                     </Stack>
@@ -782,6 +794,23 @@ export default function ByPicture() {
                   />
                 </Stack>
               </Box>
+              <Stack direction="row" sx={{ gap: 2, alignItems: "center", flexWrap: "wrap" }}>
+                <Typography variant="body2" sx={{ whiteSpace: "nowrap" }}>
+                  Close match from <b>{closeAt}%</b>
+                </Typography>
+                <Slider
+                  size="small"
+                  min={60}
+                  max={99}
+                  value={closeAt}
+                  onChange={(_, v) => setCloseAt(v as number)}
+                  aria-label="Close match from, in % alike"
+                  sx={{ maxWidth: 220, flex: 1 }}
+                />
+                <Typography variant="caption" color="text.secondary" sx={{ flexBasis: "100%", mt: -1.5 }}>
+                  From here a result is close: shown green, kept by “Only close matches”, and what Think deeper learns from.
+                </Typography>
+              </Stack>
               <Stack direction="row" sx={{ gap: 1.5, alignItems: "center", flexWrap: "wrap" }}>
                 <TextField
                   select
@@ -869,7 +898,10 @@ export default function ByPicture() {
           sx={{
             display: "grid",
             gap: 2,
-            gridTemplateColumns: { xs: "minmax(0,1fr)", md: job.live?.rounds?.length ? "minmax(0,1fr) minmax(0,1fr)" : "1fr" },
+            gridTemplateColumns: {
+              xs: "minmax(0,1fr)",
+              md: job.live?.rounds?.length || job.live?.things?.length ? "minmax(0,1fr) minmax(0,1fr)" : "1fr",
+            },
             alignItems: "start",
           }}
         >
@@ -905,13 +937,16 @@ export default function ByPicture() {
             </Box>
           </Paper>
           {job.live?.rounds && <Rounds rounds={job.live.rounds} running />}
+          {job.live?.things && <Things things={job.live.things} results={job.live.results} />}
         </Box>
       )}
+
+      {job?.live?.screens && <Screens screens={job.live.screens} close={closeAt / 100} />}
 
       {job?.live && job.live.results.length > 0 && (
         <Box aria-live="polite" sx={{ display: "grid", gap: 1.5, gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))" }}>
           {job.live.results.map((h) => (
-            <Hit key={h.url || h.image} h={h} />
+            <Hit key={h.url || h.image} h={h} close={closeAt / 100} />
           ))}
         </Box>
       )}
@@ -938,20 +973,43 @@ export default function ByPicture() {
             </ToggleButtonGroup>
           </Stack>
           {found.rounds && found.rounds.length > 0 && <Rounds rounds={found.rounds} only={only} onPick={setOnly} />}
-          {view === "grid" && found.results.some((h) => h.read) && (
+          {found.things && found.things.length > 0 && (
+            <Things things={found.things} results={found.results} only={onlyThing} onPick={setOnlyThing} />
+          )}
+          {view === "grid" && (products || scored) && (
             <Stack direction="row" sx={{ gap: 2, alignItems: "center", flexWrap: "wrap" }}>
-              <ToggleButtonGroup size="small" exclusive value={order} onChange={(_, v) => v && setOrder(v)} aria-label="Order">
-                <ToggleButton value="alike">Most alike</ToggleButton>
-                <ToggleButton value="price">Lowest price</ToggleButton>
-              </ToggleButtonGroup>
-              <FormControlLabel
-                control={<Switch size="small" checked={inStock} onChange={(e) => setInStock(e.target.checked)} />}
-                label={<Typography variant="body2">In stock only</Typography>}
-              />
-              <Typography variant="caption" color="text.secondary">
-                {plural(found.results.filter((h) => h.read).length, "page")} read ·{" "}
-                {plural(found.results.filter((h) => typeof h.price === "number").length, "price")} found
-              </Typography>
+              {scored && (
+                <FormControlLabel
+                  control={<Switch size="small" checked={onlyClose} onChange={(e) => setOnlyClose(e.target.checked)} />}
+                  label={
+                    <Typography variant="body2">
+                      Only close matches (≥ {closeAt}%) · {found.results.filter((h) => (h.score ?? 0) >= closeAt / 100).length}
+                    </Typography>
+                  }
+                />
+              )}
+              {products && (
+                <>
+                  <ToggleButtonGroup
+                    size="small"
+                    exclusive
+                    value={order}
+                    onChange={(_, v) => v && setOrder(v)}
+                    aria-label="Order"
+                  >
+                    <ToggleButton value="alike">Most alike</ToggleButton>
+                    <ToggleButton value="price">Lowest price</ToggleButton>
+                  </ToggleButtonGroup>
+                  <FormControlLabel
+                    control={<Switch size="small" checked={inStock} onChange={(e) => setInStock(e.target.checked)} />}
+                    label={<Typography variant="body2">In stock only</Typography>}
+                  />
+                  <Typography variant="caption" color="text.secondary">
+                    {plural(found.results.filter((h) => h.read).length, "page")} read ·{" "}
+                    {plural(found.results.filter((h) => typeof h.price === "number").length, "price")} found
+                  </Typography>
+                </>
+              )}
             </Stack>
           )}
           {!found.results.length ? (
@@ -961,10 +1019,16 @@ export default function ByPicture() {
           ) : (
             <Box sx={{ display: "grid", gap: 1.5, gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))" }}>
               {found.results
-                .filter((h) => (!only || h.query === only) && (!inStock || h.stock === "in stock"))
+                .filter(
+                  (h) =>
+                    (!only || h.query === only) &&
+                    (onlyThing == null || h.thing === onlyThing) &&
+                    (!onlyClose || (h.score ?? 0) >= closeAt / 100) &&
+                    (!inStock || !products || h.stock === "in stock"),
+                )
                 .sort((a, b) => (order === "price" ? (a.price ?? Infinity) - (b.price ?? Infinity) : 0))
                 .map((h, i) => (
-                  <Hit key={`${h.url || h.image}-${i}`} h={h} />
+                  <Hit key={`${h.url || h.image}-${i}`} h={h} close={closeAt / 100} />
                 ))}
             </Box>
           )}
@@ -1030,6 +1094,30 @@ export default function ByPicture() {
         </Paper>
       )}
 
+      <Dialog open={!!askClaude} onClose={() => setAskClaude(null)}>
+        <DialogTitle>{askClaude === "see" ? "Send the pages' photos to Claude?" : "Send this picture to Claude?"}</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2">
+            {askClaude === "see"
+              ? "To find the things in each page's product photo, Claude (Anthropic) gets those photos with your key, while the pages are read. They are pictures already on the web; your own picture isn't sent."
+              : "To find the things in it, Claude (Anthropic) gets this picture with your key, each time you press “Find things in it” or search with “Every thing at once”."}{" "}
+            The search itself and everything else stay on this PC.
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setAskClaude(null)}>Keep it on this PC</Button>
+          <Button
+            variant="contained"
+            onClick={() => {
+              if (askClaude === "see") setSeeWith("claude");
+              else setFinder("claude");
+              setAskClaude(null);
+            }}
+          >
+            Use Claude
+          </Button>
+        </DialogActions>
+      </Dialog>
       <Dialog open={askGoogle} onClose={() => setAskGoogle(false)}>
         <DialogTitle>Send this picture to Google?</DialogTitle>
         <DialogContent>

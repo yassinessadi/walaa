@@ -1003,8 +1003,39 @@ export interface GivenPicture {
 export interface PictureObject {
   label: string;
   confidence?: number;
+  /** a short web search for it (from the local vision model) */
+  name?: string;
   /** x1, y1, x2, y2 as fractions of the picture. */
   box: [number, number, number, number];
+}
+
+/** One thing of "Every thing at once": its own search, side by side with the others. */
+export interface PictureThing {
+  label: string;
+  box: [number, number, number, number];
+  /** its cut-out */
+  image?: string;
+  query: string;
+  count: number;
+}
+
+/** The live view: one page as the reading browser sees it. */
+export interface PageScreen {
+  url: string;
+  host: string;
+  /** a small JPEG of the page (data: address) */
+  shot: string;
+  /** where its product photo is on it, as fractions */
+  rect: [number, number, number, number] | null;
+  photo?: string;
+  photoScore?: number;
+  objects?: { label: string; name?: string; box: [number, number, number, number] }[];
+  /** comparing, seeing (finding the things in its photo), done or no photo */
+  state?: "comparing" | "seeing" | "done" | "no photo";
+  title?: string;
+  price?: number | null;
+  currency?: string | null;
+  stock?: string | null;
 }
 
 /** One round of a deep picture search. */
@@ -1026,8 +1057,18 @@ export interface PictureSearchRequest {
   rounds?: number;
   read?: boolean;
   readCount?: number;
-  /** read the pages in a window you can watch */
+  /** the live view in the app: what the reading browser sees */
   watch?: boolean;
+  /** and the pages in a browser window on this computer */
+  window?: boolean;
+  /** one search for each thing in the picture */
+  everything?: boolean;
+  /** what finds the things: auto (on this PC), onnx, ultralytics, ollama or claude (the picture goes to Anthropic) */
+  finder?: string;
+  /** what finds the things in each page's photo, live (same choices) */
+  seeWith?: string;
+  /** % alike from which a result counts as close (50 to 99) */
+  close?: number;
   box?: number[] | null;
   folders?: string[];
   web?: boolean;
@@ -1056,6 +1097,8 @@ export interface PictureHit {
   /** the page's real photo was compared with yours */
   photoChecked?: boolean;
   priceByAI?: boolean;
+  /** which thing of the picture it was found for (Every thing at once) */
+  thing?: number;
 }
 
 export interface MapNode {
@@ -1078,6 +1121,7 @@ export interface PictureFind {
   summary: string;
   seen?: Record<string, string>;
   rounds?: SearchRound[];
+  things?: PictureThing[];
   results: PictureHit[];
   map: { nodes: MapNode[]; links: { a: string; b: string; w: number }[] };
 }
@@ -1095,6 +1139,8 @@ export interface FindJob {
     comparing?: boolean;
     reading?: boolean;
     rounds?: SearchRound[];
+    things?: PictureThing[];
+    screens?: PageScreen[];
   };
   status: "running" | "done" | "failed";
   startedAt: string;
@@ -1411,7 +1457,8 @@ export const api = {
   pictureSearches: () => call<{ id: string; at: string; summary: string; count: number }[]>("GET", "/finds/picture/searches"),
   takePicture: (body: { upload?: string; name?: string; url?: string; path?: string }) =>
     call<GivenPicture>("POST", "/finds/picture/take", body),
-  pictureObjects: (id: string) => call<PictureObject[]>("POST", `/finds/picture/${encodeURIComponent(id)}/objects`),
+  pictureObjects: (id: string, engine = "auto") =>
+    call<PictureObject[]>("POST", `/finds/picture/${encodeURIComponent(id)}/objects?engine=${encodeURIComponent(engine)}`),
   startPictureSearch: (id: string, body: PictureSearchRequest) =>
     call<FindJob>("POST", `/finds/picture/${encodeURIComponent(id)}/start`, body),
   pictureFind: (id: string) => call<PictureFind>("GET", `/finds/picture/${encodeURIComponent(id)}`),

@@ -418,6 +418,83 @@ def _ollama_find(values: dict, pics: list[Path], what: str) -> list[dict]:
     return out
 
 
+BOXES_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "objects": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "label": {"type": "string"},
+                    "name": {"type": "string"},
+                    "box": {"type": "array", "items": {"type": "number"}},
+                },
+                "required": ["label", "name", "box"],
+            },
+        }
+    },
+    "required": ["objects"],
+}
+
+
+def box_of(box) -> list[float] | None:
+    """[x1, y1, x2, y2] as fractions of the picture, from fractions or thousandths (what the model is asked for)."""
+    try:
+        v = [float(x) for x in box][:4]
+    except (TypeError, ValueError):
+        return None
+    if len(v) != 4 or min(v) < 0:
+        return None
+    scale = 1.0 if max(v) <= 1.0 else 1000.0
+    x1, y1, x2, y2 = (min(1.0, x / scale) for x in v)
+    x1, x2 = sorted((x1, x2))
+    y1, y2 = sorted((y1, y2))
+    if x2 - x1 < 0.03 or y2 - y1 < 0.03:
+        return None
+    return [round(x1, 4), round(y1, 4), round(x2, 4), round(y2, 4)]
+
+
+BOXES_TASK = (
+    "Find each separate main thing in this picture (up to 8; not the background). For each: label (one or two "
+    "English words), name (a short web search to find that exact thing: brand, model, colour, kind) and box: "
+    "[x1, y1, x2, y2] in thousandths of the picture's width and height (0 to 1000, top left is 0, 0)."
+)
+
+
+def ollama_boxes(p: Path, limit: int = 8) -> list[dict]:
+    """The separate things in the picture, as your local vision model sees them: a label, a short web
+    search (name) and a box as fractions. Boxes from a language model are rough: good to pick and crop."""
+    return _boxes(ask_picture(p, BOXES_TASK, BOXES_SCHEMA, max_tokens=900), limit)
+
+
+def claude_boxes(p: Path, limit: int = 8, client=None) -> list[dict]:
+    """The same, by Claude (your key in Settings). The picture is sent to Anthropic: only when you ask."""
+    from walaa.ai.core import AIUnavailable, call_json, make_client
+
+    data = base64.b64encode(_small_bytes(p)).decode("ascii")
+    kind = "image/jpeg" if _has("PIL") or p.suffix.lower() in (".jpg", ".jpeg") else f"image/{p.suffix.lower().lstrip('.')}"
+    content = [
+        {"type": "image", "source": {"type": "base64", "media_type": kind, "data": data}},
+        {"type": "text", "text": BOXES_TASK},
+    ]
+    system = "You look at one picture and answer only about what you see in it."
+    try:
+        return _boxes(call_json(make_client(client), system, BOXES_SCHEMA, content), limit)
+    except AIUnavailable as e:
+        raise ToolError(f"Claude couldn't look at it: {e}") from e
+
+
+def _boxes(a: dict, limit: int) -> list[dict]:
+    out = []
+    for o in a.get("objects") or []:
+        box = box_of(o.get("box"))
+        label = " ".join(str(o.get("label") or "").lower().split())[:40]
+        if box and label:
+            out.append({"label": label, "name": " ".join(str(o.get("name") or "").split())[:120], "box": box})
+    return out[:limit]
+
+
 def _ollama_detect(p: Path) -> list[dict]:
     schema = {
         "type": "object",
@@ -442,42 +519,50 @@ def _ollama_detect(p: Path) -> list[dict]:
 
 
 def _web(values: dict) -> dict:
-    """Search the web for what's in a picture: the local model picks the words, the search engine of Settings finds pages."""
-    from walaa.find.websearch import SearchError, engine_results
+    """Find by picture (walaa/find/bypicture.py), the same search as Find for me → By picture: the local
+    model names it, your search engine finds it (never google.com), the results are compared with
+    your picture, and, when asked, the best pages are read for price and stock, and each thing of the
+    picture gets its own search. Saved with the picture: the link opens it in the app."""
+    from walaa.find import bypicture
 
-    p = picture(values)
-    schema = {
-        "type": "object",
-        "properties": {"query": {"type": "string"}, "summary": {"type": "string"}},
-        "required": ["query", "summary"],
-    }
-    hint = str(values.get("hint") or "").strip()
-    a = ask_picture(
-        p,
-        "Write the best web search (query, a few words: brand, model, name, place or kind of thing) to find this exact thing "
-        "online, and one sentence on what it is (summary)." + (f" Hint: {hint}" if hint else ""),
-        schema,
-        max_tokens=200,
-    )
-    query = str(a.get("query") or "").strip()[:200]
-    if not query:
-        raise ToolError("the local model couldn't say what's in the picture")
-    try:
-        found = engine_results(query)
-    except SearchError as e:
-        raise ToolError(str(e)) from e
+    picture(values)  # one of your folders' pictures, and a picture
+    hint = str(values.get("hint") or "").strip()[:300]
     count = number(values.get("count"), 10, 1, 30)
-    results = [
+    given = bypicture.take(path=str(values["path"]))
+    found = bypicture.search(
+        given["id"],
         {
-            "rank": i,
-            "title": r.get("title", ""),
-            "url": r.get("url", ""),
-            "image": r.get("image") or "",
-            "snippet": r.get("snippet", ""),
-        }
-        for i, r in enumerate(found[:count], 1)
-    ]
-    return {"summary": a.get("summary", ""), "query": query, "count": len(results), "results": results}
+            "words": hint,
+            "web": True,
+            "deep": _yes(values.get("deep"), True),
+            "rounds": 2,
+            "read": _yes(values.get("read"), False),
+            "readCount": 6,
+            "everything": _yes(values.get("everything"), False),
+            "count": max(count, 12),
+        },
+    )
+    keep = ("title", "url", "image", "score", "price", "currency", "stock", "brand", "thing")
+    results = [
+        {"rank": i, **{k: r[k] for k in keep if r.get(k) not in (None, "")}, "snippet": r.get("description", "")}
+        for i, r in enumerate((r for r in found["results"] if r.get("url")), 1)
+    ][:count]
+    if not found["query"] and not results:
+        raise ToolError("nothing to search for: add a hint, or get a local vision model in Ollama")
+    return {
+        "summary": found.get("summary") or "",
+        "query": found.get("query") or "",
+        "count": len(results),
+        "results": results,
+        "things": [{"label": x["label"], "query": x["query"]} for x in found.get("things") or []],
+        "link": f"/app/find?by=picture&picture={found['id']}",
+    }
+
+
+def _yes(v, default: bool) -> bool:
+    if v is None or str(v).strip() == "":
+        return default
+    return str(v).strip().lower() in ("1", "yes", "true", "on", "y")
 
 
 # ------------------------------------------------------------------ ONNX
@@ -779,8 +864,16 @@ register(
     .add(
         Action(
             "web",
-            "search the web for what's in a picture: the local model names it, your search engine finds it (never google.com)",
-            {"path": "a picture of your folders", "hint": "a word that helps (optional)", "count": "how many results (10)"},
+            "find what's in a picture on the web (Find by picture): the local model names it, your search engine "
+            "finds it (never google.com), results compared with the picture, closest first",
+            {
+                "path": "a picture of your folders",
+                "hint": "a few words that help (optional)",
+                "count": "how many results (10)",
+                "deep": "yes: search in rounds, learning from the closest (yes)",
+                "read": "yes: open the closest pages for the real photo, price and stock (no)",
+                "everything": "yes: one search for each thing in the picture (no)",
+            },
             _web,
             required=("path",),
         )

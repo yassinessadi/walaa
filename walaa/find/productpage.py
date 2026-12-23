@@ -66,6 +66,19 @@ READ_JS = r"""
   }
   out.url = location.href;
   out.text = ((document.body && document.body.innerText) || "").replace(/\s+/g, " ").slice(0, 4000);
+  // Where the product photo is on the screen (for the live view): the one named, else the biggest picture.
+  const W = window.innerWidth, H = window.innerHeight;
+  const name = (out.photo || "").split("?")[0].split("/").pop();
+  let best = null, area = 0;
+  for (const img of document.images) {
+    const r = img.getBoundingClientRect();
+    const w = Math.min(r.right, W) - Math.max(r.left, 0), h = Math.min(r.bottom, H) - Math.max(r.top, 0);
+    if (w < 40 || h < 40) continue;
+    const named = name && (img.currentSrc || img.src || "").includes(name);
+    const a = w * h * (named ? 4 : 1);
+    if (a > area) { area = a; best = r; }
+  }
+  if (best) out.photoRect = [Math.max(best.left, 0) / W, Math.max(best.top, 0) / H, Math.min(best.right, W) / W, Math.min(best.bottom, H) / H];
   return out;
 }
 """
@@ -185,17 +198,27 @@ def _keep(url: str, info: dict):
     KEPT[url] = (time.time(), info)
 
 
-def read(urls: list[str], each=None, show: bool = False, at_once: int = AT_ONCE) -> dict[str, dict]:
-    """{url: what its page says}; each(url, info) as each is read (on the caller's thread).
+def _rect(v) -> list[float] | None:
+    try:
+        x1, y1, x2, y2 = (round(min(1.0, max(0.0, float(n))), 4) for n in v)
+    except (TypeError, ValueError):
+        return None
+    return [x1, y1, x2, y2] if x2 > x1 and y2 > y1 else None
+
+
+def read(urls: list[str], each=None, show: bool = False, at_once: int = AT_ONCE, look=None) -> dict[str, dict]:
+    """{url: what its page says}; each(url, info) as each is read (pages from memory: on the caller's
+    thread; pages opened: on worker threads, several at once, so make it safe for that).
     Pages read in the last hours come back at once; the others open AT_ONCE at a time, hidden,
-    or in a window you can watch (show). A page that doesn't open, or leads to a private address,
-    is left out."""
+    or in a window you can watch (show). look(url, jpeg, rect), when given, gets a small picture of
+    each page as it is read (pictures load then; pages aren't taken from memory) and where its
+    product photo is on it. A page that doesn't open, or leads to a private address, is left out."""
     import asyncio
 
     found: dict[str, dict] = {}
     todo = []
     for url in dict.fromkeys(urls):
-        info = remembered(url)
+        info = None if look else remembered(url)
         if info is None:
             todo.append(url)
             continue
@@ -203,11 +226,14 @@ def read(urls: list[str], each=None, show: bool = False, at_once: int = AT_ONCE)
         if each:
             each(url, info)
     if todo:
-        found |= asyncio.run(_read_all(todo, each, show, max(1, min(at_once, 8))))
+        found |= asyncio.run(_read_all(todo, each, show, max(1, min(at_once, 8)), look))
     return found
 
 
-async def _read_all(urls: list[str], each, show: bool, at_once: int) -> dict[str, dict]:
+SHOT = {"width": 1000, "height": 700}  # the live view's page size
+
+
+async def _read_all(urls: list[str], each, show: bool, at_once: int, look=None) -> dict[str, dict]:
     import asyncio
 
     from playwright.async_api import Error as PlaywrightError
@@ -226,7 +252,8 @@ async def _read_all(urls: list[str], each, show: bool, at_once: int) -> dict[str
 
     async def route(r):
         req = r.request
-        if req.resource_type in SKIP or not req.url.startswith(("http://", "https://")):
+        skip = SKIP - {"image", "stylesheet"} if look else SKIP  # watched: the page as you'd see it
+        if req.resource_type in skip or not req.url.startswith(("http://", "https://")):
             return await r.abort()
         if not await loop.run_in_executor(None, allowed, req.url):  # a name lookup: off the loop
             return await r.abort()
@@ -242,7 +269,7 @@ async def _read_all(urls: list[str], each, show: bool, at_once: int) -> dict[str
                 raise
             browser = await pw.chromium.launch(headless=True)  # no screen here (a server, Docker): read hidden
         try:
-            context = await browser.new_context(java_script_enabled=True, accept_downloads=False)
+            context = await browser.new_context(java_script_enabled=True, accept_downloads=False, viewport=SHOT)
             await context.route("**/*", route)
 
             async def one(url: str):
@@ -257,6 +284,9 @@ async def _read_all(urls: list[str], each, show: bool, at_once: int) -> dict[str
                             return
                         raw = await page.evaluate(READ_JS)
                         info = clean(raw, page.url)
+                        if look:
+                            shot = await page.screenshot(type="jpeg", quality=55)
+                            look(url, shot, _rect(raw.get("photoRect")))
                         if "price" not in info:  # no product data: the words, for the AI
                             text = str(raw.get("text") or "").strip()[:TEXT_CHARS]
                             if len(text) > 40:
@@ -267,8 +297,8 @@ async def _read_all(urls: list[str], each, show: bool, at_once: int) -> dict[str
                         await page.close()
                 found[url] = info
                 _keep(url, info)
-                if each:
-                    each(url, info)  # on this thread: the search's live steps belong to it
+                if each:  # off the browser's thread: the other pages keep loading meanwhile
+                    await loop.run_in_executor(None, each, url, info)
 
             await asyncio.gather(*(one(u) for u in urls))
         finally:

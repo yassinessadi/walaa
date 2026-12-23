@@ -290,8 +290,16 @@ listenToAddresses();
 // Right-click → "Walaa: read this": while recording on an allowed site, the text you
 // right-clicked becomes a step that reads it each time the skill runs.
 chrome.runtime.onInstalled.addListener(() => {
-  chrome.contextMenus.create({ id: "walaa-read", title: "Walaa: read this when the skill runs", contexts: ["all"] });
-  hello();
+  // After an update the old item can still be there: remove it first, and read any error so
+  // Chrome doesn't report it as unchecked.
+  chrome.contextMenus.removeAll(() => {
+    void chrome.runtime.lastError;
+    chrome.contextMenus.create(
+      { id: "walaa-read", title: "Walaa: read this when the skill runs", contexts: ["all"] },
+      () => void chrome.runtime.lastError,
+    );
+  });
+  hello().catch(() => {});
 });
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   if (info.menuItemId !== "walaa-read" || !tab?.id) return;
@@ -307,3 +315,10 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
 });
 
 getSession().then(updateBadge);
+
+// Type "w red bag" in the address bar: Walaa search (search.html) with those words.
+chrome.omnibox.onInputEntered.addListener((text, disposition) => {
+  const url = chrome.runtime.getURL(`search.html?q=${encodeURIComponent(text)}`);
+  if (disposition === "currentTab") chrome.tabs.update({ url });
+  else chrome.tabs.create({ url, active: disposition === "newForegroundTab" });
+});

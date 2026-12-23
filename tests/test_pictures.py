@@ -11,6 +11,18 @@ from walaa.tools import files, pictures
 from walaa.tools import registry as toolkit
 
 
+def _tiny_png() -> bytes:
+    import struct
+    import zlib
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    head = struct.pack(">IIBBBBB", 2, 2, 8, 2, 0, 0, 0)  # 2×2, RGB
+    rows = b"".join(b"\x00" + b"\xdc\x14\x14" * 2 for _ in range(2))
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", head) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+
+
 @pytest.fixture
 def pics(tmp_path, monkeypatch):
     root = tmp_path / "Pictures"
@@ -52,10 +64,20 @@ def test_ollama_describes_finds_and_searches(pics, monkeypatch):
     found = toolkit.call("pictures", "find", {"folder": "pictures", "what": "an animal"})
     assert [r["name"] for r in found] == ["cat.png", "dog.jpg"]  # notes.txt is never looked at
     import walaa.find.websearch as ws
+    from walaa.find import bypicture
 
-    monkeypatch.setattr(ws, "engine_results", lambda q, http=None: [{"title": f"{q} page", "url": "https://x.test/1"}])
-    web = toolkit.call("pictures", "web", {"path": "pictures/cat.png"})
+    monkeypatch.setattr(bypicture, "PICS", pics.parent / "finds")
+    monkeypatch.setattr(bypicture, "_searxng", lambda: False)
+    monkeypatch.setattr(bypicture, "engines", lambda: {"naming": True, "objects": [], "vectors": []})
+    monkeypatch.setattr(
+        ws,
+        "engine_results",
+        lambda q, http=None, category="", limit=8: [{"title": f"{q} page", "url": "https://x.test/1"}],
+    )
+    (pics / "cat.png").write_bytes(_tiny_png())  # a real picture: the search checks it is one
+    web = toolkit.call("pictures", "web", {"path": "pictures/cat.png", "deep": "no"})
     assert web["query"] == "tabby cat" and web["results"][0]["title"] == "tabby cat page"
+    assert web["link"].startswith("/app/find?by=picture&picture=")  # the same search as the app's, saved
     with pytest.raises(toolkit.ToolError, match="isn't one of your folders"):
         toolkit.call("pictures", "describe", {"path": "secret/x.png"})
     with pytest.raises(toolkit.ToolError, match="isn't a picture"):

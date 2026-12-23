@@ -163,10 +163,12 @@
 
   function send(step) {
     try {
-      chrome.runtime.sendMessage({
-        kind: "walaa-step",
-        step: { ...step, url: location.href, host: location.host, title: document.title, at: Date.now() },
-      });
+      chrome.runtime
+        .sendMessage({
+          kind: "walaa-step",
+          step: { ...step, url: location.href, host: location.host, title: document.title, at: Date.now() },
+        })
+        .catch(() => {}); // the worker is starting again: this one step is lost, not the recording
     } catch (_) {
       // The extension was reloaded; this old page can no longer talk to it.
     }

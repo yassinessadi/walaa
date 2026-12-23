@@ -1,6 +1,7 @@
 """Walaa command line.
 
 python -m walaa server
+python -m walaa stop           (stops this data folder's server, only it)
 python -m walaa list
 python -m walaa skill data/recordings/first.json data/recordings/second.json --name new-order [--no-ai]
 python -m walaa run new-order -v customer_name="Karim B." -v amount_mad=990
@@ -52,6 +53,39 @@ def server_running() -> bool:
             return r.status == 200
     except OSError:
         return False
+
+
+def stop_server(wait_s: float = 15.0) -> str:
+    """Stop the Walaa server of this data folder, and only it: the process that holds data/server.lock
+    (core/lock.py writes its id there). Returns what happened, in a line."""
+    import os
+    import signal
+    import time
+
+    from walaa import DATA
+    from walaa.core.lock import AlreadyRunning, DataLock
+
+    lock = DataLock(DATA / "server.lock")
+    try:
+        lock.acquire()
+    except AlreadyRunning:
+        pid = lock.owner()
+    else:
+        lock.release()
+        return "Walaa isn't running."
+    if not pid.isdigit():
+        return "Walaa is running, but its process id isn't readable: close its window to stop it."
+    os.kill(int(pid), signal.SIGTERM)
+    end = time.monotonic() + wait_s
+    while time.monotonic() < end:
+        try:
+            lock.acquire()
+        except AlreadyRunning:
+            time.sleep(0.3)
+            continue
+        lock.release()
+        return f"Walaa stopped (process {pid})."
+    return f"Walaa (process {pid}) didn't stop in {wait_s:g} s: close its window."
 
 
 def cmd_schedule(parser, args):
@@ -272,6 +306,7 @@ def main(argv=None):
     p.add_argument("--no-build", action="store_true", help="don't build the app (frontend/) even if its code changed")
     p.add_argument("--open", action="store_true", help="open the app in your browser once the server is ready")
 
+    sub.add_parser("stop", help="stop the Walaa server of this data folder (only that one)")
     sub.add_parser("list", help="show recordings and skills")
 
     p = sub.add_parser("skill", help="turn one or two recordings into a skill")
@@ -345,6 +380,8 @@ def main(argv=None):
         from walaa.web.server import serve
 
         serve(args.port, scheduler=not args.no_scheduler, host=args.host, build=not args.no_build, open_app=args.open)
+    elif args.command == "stop":
+        print(stop_server())
     elif args.command == "list":
         cmd_list(args)
     elif args.command == "skill":

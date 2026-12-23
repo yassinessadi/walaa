@@ -1,0 +1,15 @@
+bloc "Find this product"
+about "Two agents on one picture: one finds the product on the web, the other compares the prices"
+input photo = "pictures/bag.jpg"
+
+agent "picture finder" -> found:
+  goal "Find where to buy the thing in the picture {photo}: use the picture search with path = {photo} and read = yes, then leave the 5 closest results (title, link, price, % alike) in the team notes"
+  can use tool pictures.web, team notes
+  max steps 4
+
+agent "price checker" -> best:
+  goal "Read the team notes. Of the results that are the same thing (80% alike or more), say which has the best price and is in stock, with its link, and why"
+  can read page, team notes
+  max steps 6
+
+tell me "{best}"

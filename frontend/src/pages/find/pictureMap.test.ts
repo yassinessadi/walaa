@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MapNode } from "../../api";
-import { layoutMap } from "./pictureMap";
+import { dragBy, layoutMap, type Placed } from "./pictureMap";
 
 const node = (id: string, score: number, kind: MapNode["kind"] = "web"): MapNode => ({
   id,
@@ -39,5 +39,33 @@ describe("layoutMap", () => {
 
   it("is the same every time", () => {
     expect(layoutMap(nodes, links)).toEqual(placed);
+  });
+});
+
+describe("dragBy", () => {
+  const placed = [
+    { id: "you", kind: "you", image: "", title: "", score: 1, group: 0, x: 450, y: 280, r: 40 },
+    { id: "a", kind: "web", image: "", title: "", score: 0.9, group: 0, x: 300, y: 280, r: 24 },
+    { id: "b", kind: "web", image: "", title: "", score: 0.8, group: 0, x: 200, y: 280, r: 24 },
+    { id: "c", kind: "web", image: "", title: "", score: 0.5, group: 1, x: 600, y: 100, r: 24 },
+  ] as Placed[];
+  const pos = Object.fromEntries(placed.map((p) => [p.id, { x: p.x, y: p.y }]));
+  const links = [
+    { a: "a", b: "b", w: 0.9 },
+    { a: "a", b: "you", w: 0.95 },
+  ];
+
+  it("moves the picture, its linked pictures part of the way, and nothing else", () => {
+    const next = dragBy(placed, pos, links, "a", 0, 100);
+    expect(next.a).toEqual({ x: 300, y: 380 });
+    expect(next.b.y).toBeGreaterThan(280);
+    expect(next.b.y).toBeLessThan(380);
+    expect(next.you).toEqual(pos.you); // your picture stays
+    expect(next.c).toEqual(pos.c);
+  });
+
+  it("keeps pictures inside the map", () => {
+    const next = dragBy(placed, pos, links, "c", 5000, -5000);
+    expect(next.c).toEqual({ x: 900 - 27, y: 27 });
   });
 });

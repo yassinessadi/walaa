@@ -12,6 +12,15 @@ if not exist ".venv\Scripts\python.exe" (
   if errorlevel 1 exit /b 1
 )
 
+rem start.bat --stop stops Walaa; start.bat --restart stops it and starts it again.
+if /i "%~1"=="--stop" (
+  ".venv\Scripts\python.exe" -m walaa stop
+  exit /b 0
+)
+if /i "%~1"=="--restart" (
+  ".venv\Scripts\python.exe" -m walaa stop
+)
+
 rem Running already? Then just open it.
 curl -s -m 2 -o nul http://localhost:4317/health >nul 2>nul
 if not errorlevel 1 (
@@ -22,7 +31,7 @@ if not errorlevel 1 (
 
 echo.
 echo  Starting Walaa. The app opens in your browser when it is ready.
-echo  Keep this window open while you use Walaa; close it to stop Walaa.
+echo  Keep this window open while you use Walaa; close it (or run start.bat --stop) to stop Walaa.
 echo.
 ".venv\Scripts\python.exe" -m walaa server --open
 echo.

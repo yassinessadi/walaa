@@ -13,7 +13,18 @@ async function walaa(path, options = {}) {
 }
 
 const $ = (id) => document.getElementById(id);
-const send = (msg) => chrome.runtime.sendMessage(msg);
+// Ask the background worker. Chrome stops it when idle and while the extension reloads ("No SW"):
+// then wait a moment and ask once more, and say so if it still isn't there.
+async function send(msg) {
+  for (let tries = 0; ; tries++) {
+    try {
+      return (await chrome.runtime.sendMessage(msg)) ?? {};
+    } catch (err) {
+      if (tries >= 1) return { ok: false, error: "The extension is starting again: close this popup and open it once more." };
+      await new Promise((r) => setTimeout(r, 400));
+    }
+  }
+}
 let pending = null;
 
 // Walaa's policy (what the extension may do, and where), read when the popup opens. Chrome's

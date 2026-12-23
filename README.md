@@ -108,7 +108,7 @@ flowchart LR
 | Where | How |
 |---|---|
 | **Your computer, with Docker** | `docker compose up -d` in a folder with [`docker-compose.yml`](docker-compose.yml), then open http://localhost:4317 |
-| **Your Windows computer** | Python 3.11+, Node.js and Chrome, then double-click **`start.bat`**: the first time it sets everything up, then it starts Walaa and opens it in your browser |
+| **Your Windows computer** | Python 3.11+, Node.js and Chrome, then double-click **`start.bat`**: the first time it sets everything up, then it starts Walaa and opens it in your browser (`start.bat --restart` or `--stop` from a terminal) |
 | **A server** (Dokploy, Coolify, any VPS) | The same `docker-compose.yml` with `WALAA_PUBLIC_HOSTS=your.domain` and `WALAA_TRUST_PROXY=1`, behind https |
 
 Then open the app. **Setup** walks you through the rest: where your keys are kept, your AI (a key or a local model), Telegram, the tool store, servers and people. Get the Chrome extension from **Tools & store → Sites & extension** (download, then **Developer mode → Load unpacked**) to teach tasks. It asks Chrome for each site when you first record there, never for every site, and Walaa decides what it may do.

@@ -178,7 +178,8 @@ def engines() -> dict:
         "whyNot": {n: why for n, (ok, why) in checked.items() if not ok and n != "ollama"},
         "vectors": [n for n in ("onnx", "ultralytics") if ready.get(n)],
         "naming": bool(ready.get("ollama")),
-        "objects": [n for n in ("onnx", "ultralytics", "ollama") if ready.get(n)],
+        "objects": [n for n in ("onnx", "ultralytics", "ollama") if ready.get(n)]
+        + (["claude"] if _s.api_key("claude") else []),  # Claude: only when chosen (the picture leaves)
         "words": bool(ready.get("onnx")),  # only CLIP puts words and pictures in one space
         "webSearch": bool(_s.search_engine()),
         "google": bool(images._key()),
@@ -233,9 +234,22 @@ def objects(pid: str, engine: str = "auto") -> list[dict]:
 
     p = source_of(pid)
     ready = engines()["objects"]
-    pick = engine if engine in ready else next((n for n in ("onnx", "ultralytics") if n in ready), None)
+    pick = engine if engine in ready else next((n for n in ("onnx", "ultralytics", "ollama") if n in ready), None)
+    # never Claude unless chosen: "auto" stays on this computer
     if pick is None:
-        raise ToolError("to pick a thing in the picture, get onnx or ultralytics ready in Tools → Pictures on this PC")
+        raise ToolError(
+            "to find the things in a picture, get onnx or ultralytics ready in Tools → Pictures on this PC, "
+            "or a local vision model in Ollama"
+        )
+    kept = folder_of(pid) / "objects.json"  # a picture's things are found once (a local model is slow)
+    saved = read_json(kept, {}) or {}
+    if isinstance(saved.get(pick), list):
+        return saved[pick]
+    if pick in ("ollama", "claude"):  # boxes come as fractions, with a search for each thing
+        boxes = pictures.ollama_boxes(p) if pick == "ollama" else pictures.claude_boxes(p)
+        out = sorted(boxes, key=lambda o: -(o["box"][2] - o["box"][0]) * (o["box"][3] - o["box"][1]))
+        write_json(kept, {**saved, pick: out})
+        return out
     found = pictures.onnx_detect(p) if pick == "onnx" else pictures.yolo_detect(p)
     meta = read_json(folder_of(pid) / "picture.json", {}) or {}
     w, h = meta.get("width") or 1, meta.get("height") or 1
@@ -246,10 +260,12 @@ def objects(pid: str, engine: str = "auto") -> list[dict]:
         x1, y1, x2, y2 = o["box"]
         box = [max(0.0, x1 / w), max(0.0, y1 / h), min(1.0, x2 / w), min(1.0, y2 / h)]
         out.append({"label": o["label"], "confidence": o.get("confidence"), "box": [round(v, 4) for v in box]})
-    return sorted(out, key=lambda o: -(o["box"][2] - o["box"][0]) * (o["box"][3] - o["box"][1]))[:20]
+    out = sorted(out, key=lambda o: -(o["box"][2] - o["box"][0]) * (o["box"][3] - o["box"][1]))[:20]
+    write_json(kept, {**saved, pick: out})
+    return out
 
 
-def _crop(pid: str, box) -> Path:
+def _crop(pid: str, box, name: str = "part.png") -> Path:
     """The part of the picture you picked (fractions 0..1), saved next to it."""
     if not _pillow():
         raise ToolError("to look for one part of a picture, press Install for ONNX in Tools → Pictures on this PC")
@@ -265,7 +281,7 @@ def _crop(pid: str, box) -> Path:
     with Image.open(p) as im:
         w, h = im.size
         part = im.convert("RGB").crop((round(x1 * w), round(y1 * h), round(x2 * w), round(y2 * h)))
-        target = folder_of(pid) / "part.png"
+        target = folder_of(pid) / name
         part.save(target)
     return target
 
@@ -421,6 +437,14 @@ LEARN_SCHEMA = {
 }
 
 
+def _close(req: dict) -> float:
+    """From how alike a result counts as close (you set it: Close match from, 50 to 99%)."""
+    try:
+        return max(0.5, min(0.99, float(req.get("close") or 70) / 100))
+    except (TypeError, ValueError):
+        return 0.7
+
+
 def _host(url: str) -> str:
     from urllib.parse import urlsplit
 
@@ -431,35 +455,43 @@ def _web_round(queries: list[str], rows, seen: set, hosts: dict, n: int, count: 
     """Run each search (and SearXNG's picture results), keep what is new: {query: how many new}."""
     from walaa.find.websearch import SearchError, engine_results
 
-    found = {}
+    found = dict.fromkeys(queries, 0)
     kinds = [("", "web")] + ([("images", "web picture")] if _searxng() else [])
-    for query in queries:
-        found[query] = 0
-        for category, label in kinds:
-            try:
-                got = engine_results(query, http=http, category=category, limit=count * 2)
-            except SearchError as e:
-                _step(f"The {label} search for “{query}” didn't work: {e}")
+    todo = [(query, category, label) for query in queries for category, label in kinds]
+
+    def ask(job):
+        query, category, _ = job
+        try:
+            return engine_results(query, http=http, category=category, limit=count * 2)
+        except SearchError as e:
+            return e
+
+    # all at once (a round has up to 10 searches), then kept in the same order as asked
+    with ThreadPoolExecutor(max_workers=max(1, min(6, len(todo)))) as pool:
+        answers = list(pool.map(ask, todo))
+    for (query, _category, label), got in zip(todo, answers, strict=True):
+        if isinstance(got, SearchError):
+            _step(f"The {label} search for “{query}” didn't work: {got}")
+            continue
+        for r in got:
+            url, host = r.get("url", ""), _host(r.get("url", ""))
+            if not url or url in seen or hosts.get(host, 0) >= PER_HOST:
                 continue
-            for r in got:
-                url, host = r.get("url", ""), _host(r.get("url", ""))
-                if not url or url in seen or hosts.get(host, 0) >= PER_HOST:
-                    continue
-                seen.add(url)
-                hosts[host] = hosts.get(host, 0) + 1
-                found[query] += 1
-                rows.append(
-                    {
-                        "where": "web",
-                        "match": label,
-                        "title": r.get("title", ""),
-                        "url": url,
-                        "image": r.get("image") or "",
-                        "description": r.get("snippet", ""),
-                        "query": query,
-                        **({"round": n} if n else {}),
-                    }
-                )
+            seen.add(url)
+            hosts[host] = hosts.get(host, 0) + 1
+            found[query] += 1
+            rows.append(
+                {
+                    "where": "web",
+                    "match": label,
+                    "title": r.get("title", ""),
+                    "url": url,
+                    "image": r.get("image") or "",
+                    "description": r.get("snippet", ""),
+                    "query": query,
+                    **({"round": n} if n else {}),
+                }
+            )
     return found
 
 
@@ -529,7 +561,7 @@ def _deep(p, words, q, vector, words_v, rows, seen, hosts, rounds, req, publish,
                 break
         else:
             close = sorted(
-                (r for r in rows if r["where"] != "folder" and (r.get("score") or 0) >= 0.7),
+                (r for r in rows if r["where"] != "folder" and (r.get("score") or 0) >= _close(req)),
                 key=lambda r: -(r.get("score") or 0),
             )[:6]
             if not close:
@@ -611,8 +643,11 @@ def _vector_of(data: bytes, vector):
 
 def _read_pages(rows, req, q, vector, words_v, publish, query="", http=None):
     """Open the closest results' pages (hidden, no cookies, read only) for the real photo, price,
-    currency, stock and brand; the real photo is compared with yours and its score kept if closer."""
-    from walaa.find import productpage
+    currency, stock and brand; the real photo is compared with yours and its score kept if closer.
+    Watched: a card per page, live, and the things in each photo found by the engine you chose."""
+    from concurrent.futures import wait
+
+    from walaa.find import jobs, productpage
     from walaa.find.websearch import public_url
 
     most = max(1, min(int(req.get("readCount") or 6), MAX_READ))
@@ -627,48 +662,220 @@ def _read_pages(rows, req, q, vector, words_v, publish, query="", http=None):
     _step(f"Reading the {len(pick)} closest pages in a hidden browser (no cookies, nothing clicked)")
     publish(rows, query=query, reading=True)
     done = [0]
+    watching = bool(req.get("watch"))
+    see = _seer(str(req.get("seeWith") or "auto")) if watching else None
+    screens: list[dict] = []  # the live view: a card per page read, newest first
+    if watching:
+        publish.keep["screens"] = screens
+    mu = threading.RLock()  # pages come back on several threads at once
+    seeing: list = []
+    pool = ThreadPoolExecutor(max_workers=2 if see and see[0] == "ollama" else 4) if see else None
+
+    def card(url):
+        return next((s for s in screens if s["url"] == url), None)
+
+    def look(url, shot, rect):
+        with mu:
+            screens.insert(0, {"url": url, "host": _host(url), "shot": _data_url(shot), "rect": rect, "state": "comparing"})
+            del screens[MAX_SCREENS:]
+            publish(rows, query=query, reading=True)
+
+    def see_it(url, data):
+        try:
+            found = see[1](data)
+        except Exception as e:  # noqa: BLE001 - the card goes on without boxes
+            found = []
+            _step(f"Couldn't see the things on {_host(url)} ({type(e).__name__})")
+        with mu:
+            s = card(url)
+            if s is not None:
+                s.update(objects=found, state="done")
+            publish(rows, query=query, reading=True)
 
     def each(url, info):
         r = by_url.get(url)
         if r is None:
             return
-        done[0] += 1
-        r["read"] = True
-        for k in ("price", "currency", "stock", "brand"):
-            if info.get(k):
-                r[k] = info[k]
-        if info.get("title") and not r.get("title"):
-            r["title"] = info["title"]
+        with mu:
+            r["read"] = True
+            for k in ("price", "currency", "stock", "brand"):
+                if info.get(k):
+                    r[k] = info[k]
+            if info.get("title") and not r.get("title"):
+                r["title"] = info["title"]
         photo = info.get("photo")
-        if photo and q is not None:
-            data = _fetch(photo, MAX_THUMB, http)
-            if data:
+        mine = r.get("_q") if r.get("_q") is not None else q  # a thing's result: compared with that thing
+        data = v = None
+        if photo and (mine is not None or see):
+            data = _fetch(photo, MAX_THUMB, http)  # the slow part: outside the lock
+            if data and mine is not None:
                 try:
                     v = _vector_of(data, vector)
                 except Exception:  # noqa: BLE001 - a photo that can't be read: keep the thumbnail
                     v = None
-                if v is not None:
-                    seen = {"_v": v}
-                    _score([seen], q, words_v)
-                    r["photoChecked"] = True
-                    r["image"] = photo
-                    if seen["score"] >= (r.get("score") or 0):
-                        r["score"], r["_v"] = seen["score"], v
-        elif photo and not r.get("image"):
-            r["image"] = photo
-        bits = [f"{r['price']:g} {r.get('currency', '')}".strip() if r.get("price") else "", r.get("stock") or ""]
-        _step(f"Read {done[0]}/{len(pick)}: {_host(url)}" + (f" ({', '.join(b for b in bits if b)})" if any(bits) else ""))
-        publish(rows, query=query, reading=True)
+        with mu:
+            s = card(url)
+            if v is not None:
+                checked = {"_v": v}
+                _score([checked], mine, None if r.get("_q") is not None else words_v)
+                r["photoChecked"] = True
+                r["image"] = photo
+                if checked["score"] >= (r.get("score") or 0):
+                    r["score"], r["_v"] = checked["score"], v
+                if s is not None:
+                    s["photoScore"] = checked["score"]
+            elif photo and not r.get("image"):
+                r["image"] = photo
+            if s is not None:
+                s.update(title=r.get("title", ""), price=r.get("price"), currency=r.get("currency"), stock=r.get("stock"))
+                s["photo"] = photo or ""
+                s["state"] = "seeing" if see and data else "done" if photo else "no photo"
+            if s is not None and see and data:
+                seeing.append(pool.submit(jobs.carry(see_it), url, data))
+            done[0] += 1
+            bits = [f"{r['price']:g} {r.get('currency', '')}".strip() if r.get("price") else "", r.get("stock") or ""]
+            _step(f"Read {done[0]}/{len(pick)}: {_host(url)}" + (f" ({', '.join(b for b in bits if b)})" if any(bits) else ""))
+            publish(rows, query=query, reading=True)
 
     try:
-        got = productpage.read(list(by_url), each=each, show=bool(req.get("watch")))
+        got = productpage.read(
+            list(by_url),
+            each=jobs.carry(each),
+            show=bool(req.get("window")),
+            look=jobs.carry(look) if watching else None,
+        )
     except Exception as e:  # noqa: BLE001 - no browser here, or it closed: the results stay as they were
         _step(f"Couldn't read the pages ({type(e).__name__}): the results stay as found")
-        return
-    _ai_prices(got, by_url, publish, rows, query)
+        got = None
+    if seeing:
+        late = [f for f in seeing if not f.done()]
+        if late:
+            _step(f"Waiting for {SEERS[see[0]]} to see the last {len(late)} page(s)")
+        wait(seeing, timeout=SEE_WAIT.get(see[0], 30))
+        with mu:
+            for s in screens:
+                if s.get("state") == "seeing":
+                    s["state"] = "done"
+            publish(rows, query=query, reading=True)
+    if pool:
+        pool.shutdown(wait=False, cancel_futures=True)
+    if got is not None:
+        _ai_prices(got, by_url, publish, rows, query)
+
+
+SEERS = {"onnx": "ONNX", "ultralytics": "YOLO", "ollama": "the local model", "claude": "Claude"}
+SEE_WAIT = {"onnx": 15, "ultralytics": 20, "ollama": 120, "claude": 60}  # seconds, after the last page
+
+
+def _seer(want: str):
+    """What finds the things in each page's photo, live: (name, see(data) -> [{label, box}]) or None.
+    auto: ONNX or YOLO (fast); the local model and Claude only when chosen."""
+    from walaa.tools import pictures
+
+    ready = engines()["objects"]
+    if want == "auto":
+        want = next((n for n in ("onnx", "ultralytics") if n in ready), "")
+    if want not in ready or not _pillow():
+        return None
+
+    def see(data: bytes) -> list[dict]:
+        import tempfile
+
+        from PIL import Image
+
+        with Image.open(io.BytesIO(data)) as im:
+            w, h = im.size
+            with tempfile.TemporaryDirectory() as tmp:
+                f = Path(tmp) / "photo.png"
+                im.convert("RGB").save(f)
+                if want in ("ollama", "claude"):  # fractions already, with a name for each thing
+                    found = (pictures.ollama_boxes if want == "ollama" else pictures.claude_boxes)(f, 6)
+                    return [{"label": o["label"], "name": o.get("name", ""), "box": o["box"]} for o in found]
+                found = pictures.onnx_detect(f) if want == "onnx" else pictures.yolo_detect(f)
+        out = []
+        for o in found[:8]:
+            if o.get("box"):
+                x1, y1, x2, y2 = o["box"]
+                out.append({"label": o["label"], "box": [round(x1 / w, 4), round(y1 / h, 4), round(x2 / w, 4), round(y2 / h, 4)]})
+        return out
+
+    return want, see
+
+
+MAX_SCREENS = 8
+
+
+def _data_url(jpeg: bytes) -> str:
+    return "data:image/jpeg;base64," + base64.b64encode(jpeg).decode("ascii")
 
 
 MAX_AI_READ = 6
+MAX_THINGS = 4  # "Every thing at once": the biggest things each get their own search
+
+
+def _things(pid, req, vector, rows, seen, hosts, publish, count, http=None) -> list[dict]:
+    """One search per thing in the picture, side by side: each thing is cut out, named, searched, and
+    its results compared with that thing only. Returns the things, with their searches."""
+    want = str(req.get("finder") or "auto")
+    try:
+        found = objects(pid, want)
+    except ToolError as e:
+        _step(f"Couldn't find the things in it: {e}")
+        return []
+    except Exception as e:  # noqa: BLE001 - the model is away or slow: search the whole picture
+        _step(f"Couldn't find the things in it ({type(e).__name__})")
+        return []
+    found = [o for o in found if (o["box"][2] - o["box"][0]) * (o["box"][3] - o["box"][1]) < 0.97][:MAX_THINGS]
+    if not found:
+        _step("Walaa found no separate things in it")
+        return []
+    _step("Found " + ", ".join(o["label"] for o in found) + ": one search for each")
+    naming = engines()["naming"]
+    words = str(req.get("words") or "").strip()
+    per = max(4, count // len(found) + 2)
+    things = []
+    for i, o in enumerate(found):
+        thing = {"label": o["label"], "box": o["box"], "query": "", "count": 0}
+        things.append(thing)
+        part = None
+        if _pillow():
+            try:
+                part = _crop(pid, o["box"], f"thing{i}.png")
+                thing["image"] = f"/finds/picture/{pid}/thing{i}"
+            except (ToolError, OSError):
+                part = None
+        query = o.get("name") or ""
+        if not query and naming and part is not None:
+            try:
+                query = _name_it(part, words)[0]
+            except Exception as e:  # noqa: BLE001 - the label still searches
+                _step(f"The local model didn't name the {o['label']} ({type(e).__name__})")
+        query = query or (f"{o['label']} {words}".strip() if words else o["label"])
+        thing["query"] = query
+        publish.keep["things"] = things
+        _step(f"Thing {i + 1}/{len(found)}: searching for “{query}”")
+        lane: list[dict] = []
+        _web_round([query], lane, seen, hosts, 0, per, http)
+        for r in lane:
+            r["thing"] = i
+        rows.extend(lane)
+        thing["count"] = len(lane)
+        publish(rows, query=query)
+        if vector is None or part is None or not lane:
+            continue
+        qi = vector(part)
+        for r in lane:
+            r["_q"] = qi
+        _step(f"Thing {i + 1}: comparing {min(len(lane), MAX_THUMBS)} pictures with the {o['label']}")
+
+        def scored(r, qi=qi, query=query):
+            _score([r], qi)
+            publish(rows, force=False, query=query, comparing=True)
+
+        _thumb_vectors(lane, vector, http, each=scored)
+        _score(lane, qi)
+        publish(rows, query=query)
+    return things
 
 
 def _ai_prices(got: dict, by_url: dict, publish, rows, query=""):
@@ -754,7 +961,12 @@ def search(pid: str, req: dict, http=None) -> dict:
     hosts: dict[str, int] = {}
     rounds: list[dict] = []
     seen_thing: dict = {}
-    if req.get("web") and req.get("deep"):
+    things: list[dict] = []
+    if req.get("web") and req.get("everything") and not req.get("box"):
+        things = _things(pid, req, vector, rows, seen, hosts, publish, count, http)
+    if things:
+        query = things[0]["query"]
+    elif req.get("web") and req.get("deep"):
         publish.keep["rounds"] = rounds
         query, summary, seen_thing = _deep(p, words, q, vector, words_v, rows, seen, hosts, rounds, req, publish, http)
     elif req.get("web"):
@@ -785,7 +997,7 @@ def search(pid: str, req: dict, http=None) -> dict:
             _step(f"Google Cloud Vision: {e}")
 
     if q is not None:
-        web = [r for r in rows if r["where"] != "folder"]
+        web = [r for r in rows if r["where"] != "folder" and r.get("_q") is None]
         if web:
             _step(f"Comparing {min(len(web), MAX_THUMBS)} pictures from the web with yours")
 
@@ -816,9 +1028,14 @@ def search(pid: str, req: dict, http=None) -> dict:
                 "read",
                 "readCount",
                 "watch",
+                "window",
                 "google",
                 "engine",
                 "box",
+                "everything",
+                "finder",
+                "seeWith",
+                "close",
                 "count",
             )
         },
@@ -828,6 +1045,7 @@ def search(pid: str, req: dict, http=None) -> dict:
         "summary": summary,
         "seen": seen_thing,
         "rounds": rounds,
+        "things": things,
         "results": results,
         "map": graph,
     }
@@ -866,8 +1084,9 @@ def remove(pid: str) -> bool:
 
 
 def image_file(pid: str, which: str) -> Path:
-    if which == "part":
-        p = folder_of(pid) / "part.png"
+    """image, part (the box you drew) or thing0..thing5 (each thing of "Every thing at once")."""
+    if which == "part" or re.fullmatch(r"thing[0-5]", which):
+        p = folder_of(pid) / ("part.png" if which == "part" else f"{which}.png")
         if p.is_file():
             return p
     return source_of(pid)

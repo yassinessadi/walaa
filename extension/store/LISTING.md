@@ -24,6 +24,9 @@ Walaa is an assistant that runs on your own computer. This extension connects Ch
   the clicks and the text you typed into steps you can read and change before it ever runs them.
 - Read this page: hand Walaa the page you are on (its text and links), once, when you press the
   button. Use it on a shop's list of offers, then let Walaa compare them.
+- Walaa search, your new tab: search with your own search engine (SearXNG or Brave, set in
+  Walaa) through your Walaa, web or pictures; or open Google in the tab as usual. Type w and a
+  space in the address bar to search from there.
 
 Your choice, twice: in Walaa you choose what the extension may do (teach, read) and on which
 sites; in Chrome you allow each site when the extension first needs it, and you can take it back
@@ -45,6 +48,7 @@ Productivity
 | activeTab                                                 | Read this page works on the tab you are looking at, only when you press the button.                                                        |
 | contextMenus                                              | The right-click item “Walaa: read this when the skill runs”, while recording.                                                              |
 | alarms                                                    | Tells your Walaa every two minutes that the extension is there (its version and the sites you allowed), so Walaa can show it as connected. |
+| New tab page and omnibox keyword “w”                      | Walaa search: your words go to your Walaa, which asks your search engine. Google opens only when you press its button.                     |
 | webNavigation (optional, asked the first time you record) | An address you type while recording becomes a “go to” step.                                                                                |
 | Host permissions: localhost:4317                          | Your Walaa on this computer.                                                                                                               |
 | Optional host permissions (asked per site)                | The sites you choose to record on. Chrome asks you for each one; none is allowed when you install it.                                      |

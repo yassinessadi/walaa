@@ -590,7 +590,7 @@ def home():
 
 @app.get("/app")
 @app.get("/app/{path:path}")
-def web_app(path: str = ""):
+def web_app(request: Request, path: str = ""):
     """The app's files, and its index.html for every page of its own (/app/editor, /app/waiting...)."""
     from fastapi.responses import HTMLResponse
 
@@ -599,8 +599,35 @@ def web_app(path: str = ""):
         return HTMLResponse(APP_MISSING)
     file = (APP / path).resolve()
     if path and file.is_file() and file.is_relative_to(APP.resolve()):
+        if path.startswith("assets/"):  # names change with each build: kept by the browser, sent compressed
+            return _asset(file, "gzip" in request.headers.get("accept-encoding", ""))
         return FileResponse(file)
-    return FileResponse(index, media_type="text/html")
+    return FileResponse(index, media_type="text/html", headers={"Cache-Control": "no-cache"})
+
+
+ASSETS_GZ: dict[tuple[str, int], bytes] = {}  # compressed once per file and build
+GZ_TYPES = {".js", ".css", ".svg", ".json", ".map", ".txt", ".html"}
+IMMUTABLE = {"Cache-Control": "public, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff"}
+
+
+def _asset(file: Path, gzip_ok: bool):
+    import gzip
+    import mimetypes
+
+    from fastapi.responses import Response
+
+    if not gzip_ok or file.suffix.lower() not in GZ_TYPES:
+        return FileResponse(file, headers=IMMUTABLE)
+    key = (str(file), file.stat().st_mtime_ns)
+    body = ASSETS_GZ.get(key)
+    if body is None:
+        if len(ASSETS_GZ) > 400:
+            ASSETS_GZ.clear()
+        body = ASSETS_GZ[key] = gzip.compress(file.read_bytes(), compresslevel=6)
+    kind = mimetypes.guess_type(file.name)[0] or "application/octet-stream"
+    if file.suffix.lower() == ".js":
+        kind = "text/javascript"
+    return Response(body, media_type=kind, headers={**IMMUTABLE, "Content-Encoding": "gzip", "Vary": "Accept-Encoding"})
 
 
 @app.get("/health")
@@ -616,6 +643,35 @@ def health():
         "provider": p,
         "providerLabel": settings.PROVIDERS[p]["label"],
     }
+
+
+@app.get("/search/web")
+def search_web(q: str = "", kind: str = "web"):
+    """Your search engine (Settings → AI: SearXNG, Brave…), for the extension's new tab and Walaa search.
+    kind: web or images. Only http(s) links come back."""
+    from walaa.find.websearch import SearchError, engine_results, http_url
+
+    q = " ".join(q.split())[:300]
+    if not q:
+        raise HTTPException(400, "Type what to search for")
+    try:
+        got = engine_results(q, category="images" if kind == "images" else "", limit=30)
+    except SearchError as e:
+        raise HTTPException(503, str(e)) from None
+    out = []
+    for r in got:
+        url = http_url(r.get("url") or "")
+        if url:
+            image = http_url(r.get("image") or "") or ""
+            out.append(
+                {
+                    "title": str(r.get("title") or "")[:200],
+                    "url": url,
+                    "snippet": str(r.get("snippet") or "")[:400],
+                    "image": image,
+                }
+            )
+    return {"query": q, "kind": kind, "results": out}
 
 
 @app.get("/demo")
@@ -1713,7 +1769,12 @@ class PictureSearchIn(BaseModel):
     rounds: int = Field(2, ge=1, le=3)
     read: bool = False  # open the closest pages (hidden, no cookies) for the real photo, price and stock
     readCount: int = Field(6, ge=1, le=10)
-    watch: bool = False  # read the pages in a window you can see (on this computer)
+    watch: bool = False  # the live view: what the browser sees on each page, in the app
+    window: bool = False  # and the pages in a browser window on this computer
+    everything: bool = False  # one search for each thing in the picture, side by side
+    finder: str = Field("auto", pattern=r"^(auto|onnx|ultralytics|ollama|claude)$")  # what finds the things
+    seeWith: str = Field("auto", pattern=r"^(auto|onnx|ultralytics|ollama|claude)$")  # the things in each page's photo
+    close: int = Field(83, ge=50, le=99)  # % alike from which a result counts as close
     google: bool = False  # sends the picture to Google: the page asks first
     engine: str = Field("auto", pattern=r"^(auto|onnx|ultralytics)$")
     count: int = Field(12, ge=1, le=40)
@@ -1755,7 +1816,7 @@ def picture_image(pid: str, which: str):
     """The picture you gave (image) or the part you picked (part)."""
     from walaa.find import bypicture
 
-    if which not in ("image", "part"):
+    if which not in ("image", "part") and not re.fullmatch(r"thing[0-5]", which):
         raise HTTPException(404, "No such picture")
     try:
         p = bypicture.image_file(pid, which)

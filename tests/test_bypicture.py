@@ -272,7 +272,7 @@ def test_reading_pages_adds_price_stock_and_the_real_photo(here, monkeypatch):
     monkeypatch.setattr(bypicture, "_fetch", lambda url, limit, http=None: pics.get(url))
     read = []
 
-    def reader(urls, each=None, show=False):
+    def reader(urls, each=None, show=False, look=None):
         read.append(list(urls))
         pages = {
             "https://a.test/bag": {"photo": "https://a.test/real.jpg", "price": 450.0, "currency": "MAD", "stock": "in stock"},
@@ -305,7 +305,7 @@ def test_no_browser_keeps_the_results(here, monkeypatch):
         lambda q, http=None, category="", limit=8: [{"title": "Bag", "url": "https://a.test/b", "image": ""}],
     )
 
-    def broken(urls, each=None, show=False):
+    def broken(urls, each=None, show=False, look=None):
         raise RuntimeError("no chromium")
 
     monkeypatch.setattr(productpage, "read", broken)
@@ -331,7 +331,7 @@ def test_the_ai_reads_pages_without_product_data(here, monkeypatch):
     )
     pages = {"https://p.test/bag": {"text": "Red bag, 450 DH, in stock"}, "https://s.test/bag": {"price": 300.0}}
 
-    def reader(urls, each=None, show=False):
+    def reader(urls, each=None, show=False, look=None):
         for u in urls:
             each(u, pages[u])
         return pages
@@ -353,3 +353,188 @@ def test_the_ai_reads_pages_without_product_data(here, monkeypatch):
     asked.clear()
     bypicture.search(pid, {"words": "bag", "web": True, "read": True})
     assert asked == []
+
+
+def test_boxes_from_a_language_model():
+    assert pictures.box_of([100, 200, 600, 900]) == [0.1, 0.2, 0.6, 0.9]  # thousandths
+    assert pictures.box_of([0.6, 0.9, 0.1, 0.2]) == [0.1, 0.2, 0.6, 0.9]  # fractions, corners swapped
+    assert pictures.box_of([0, 0, 1500, 1200]) == [0.0, 0.0, 1.0, 1.0]  # past the edge: the edge
+    for bad in ([1, 2, 3], ["a", 1, 2, 3], [-5, 0, 10, 10], [100, 100, 110, 110], None):
+        assert pictures.box_of(bad) is None
+
+
+def test_objects_with_the_local_model(here, monkeypatch):
+    pid = bypicture.take(upload=base64.b64encode(png(RED, (200, 100))).decode())["id"]
+    monkeypatch.setattr(bypicture, "engines", lambda: {"naming": True, "objects": ["ollama"], "vectors": []})
+    monkeypatch.setattr(
+        pictures,
+        "ask_picture",
+        lambda p, task, schema, max_tokens=700: {
+            "objects": [
+                {"label": "Cup", "name": "white ceramic cup", "box": [600, 100, 900, 500]},
+                {"label": "Bag", "name": "red leather handbag", "box": [0, 0, 500, 1000]},
+                {"label": "dot", "name": "", "box": [10, 10, 12, 12]},  # too small: left out
+            ]
+        },
+    )
+    assert bypicture.objects(pid) == [
+        {"label": "bag", "name": "red leather handbag", "box": [0.0, 0.0, 0.5, 1.0]},
+        {"label": "cup", "name": "white ceramic cup", "box": [0.6, 0.1, 0.9, 0.5]},
+    ]
+
+    def asked_again(*a, **k):
+        raise AssertionError("asked the model again")
+
+    monkeypatch.setattr(pictures, "ask_picture", asked_again)
+    assert [o["label"] for o in bypicture.objects(pid)] == ["bag", "cup"]  # kept with the picture
+
+
+def test_every_thing_at_once(here, monkeypatch):
+    """A red bag on the left, a blue cup on the right: one search each, compared with its own thing."""
+    pic = Image.new("RGB", (100, 100), (250, 250, 250))
+    pic.paste(Image.new("RGB", (40, 80), RED), (5, 10))
+    pic.paste(Image.new("RGB", (30, 40), BLUE), (60, 30))
+    out = io.BytesIO()
+    pic.save(out, "PNG")
+    pid = bypicture.take(upload=base64.b64encode(out.getvalue()).decode())["id"]
+    monkeypatch.setattr(bypicture, "_searxng", lambda: False)
+    monkeypatch.setattr(
+        bypicture,
+        "objects",
+        lambda pid, engine="auto": [
+            {"label": "bag", "name": "red handbag", "box": [0.05, 0.1, 0.45, 0.9]},
+            {"label": "cup", "name": "blue cup", "box": [0.6, 0.3, 0.9, 0.7]},
+        ],
+    )
+    thumbs = {f"https://img.test/{n}.png": png(c) for n, c in (("red", RED), ("pink", PINK), ("blue", BLUE))}
+    monkeypatch.setattr(bypicture, "_fetch", lambda url, limit, http=None: thumbs.get(url))
+    asked, results = _shop(
+        {
+            "red handbag": [("Red bag", "a.test", "red"), ("Blue bag", "b.test", "blue")],
+            "blue cup": [("Blue cup", "c.test", "blue"), ("Pink cup", "d.test", "pink")],
+        }
+    )
+    monkeypatch.setattr(ws, "engine_results", results)
+    found = bypicture.search(pid, {"web": True, "deep": True, "everything": True})
+    assert asked == ["red handbag", "blue cup"]  # one search per thing, no whole-picture rounds
+    assert [t["label"] for t in found["things"]] == ["bag", "cup"]
+    assert found["things"][1]["image"] == f"/finds/picture/{pid}/thing1"
+    assert bypicture.image_file(pid, "thing1").name == "thing1.png"
+    score = {r["title"]: (r["thing"], r["score"]) for r in found["results"]}
+    assert score["Red bag"][0] == 0 and score["Blue cup"][0] == 1
+    assert score["Red bag"][1] > score["Blue bag"][1]  # the bag's results: compared with the bag
+    assert score["Blue cup"][1] > score["Pink cup"][1]  # the cup's results: compared with the cup
+    assert found["request"]["everything"] is True
+
+
+def test_every_thing_falls_back_to_the_whole_picture(here, monkeypatch):
+    pid = bypicture.take(upload=base64.b64encode(png(RED)).decode())["id"]
+    monkeypatch.setattr(bypicture, "_searxng", lambda: False)
+    monkeypatch.setattr(bypicture, "_fetch", lambda url, limit, http=None: None)
+
+    def none(pid, engine="auto"):
+        raise ToolError("no engine")
+
+    monkeypatch.setattr(bypicture, "objects", none)
+    asked, results = _shop({"bag": [("Bag", "a.test", "red")]})
+    monkeypatch.setattr(ws, "engine_results", results)
+    found = bypicture.search(pid, {"words": "bag", "web": True, "everything": True})
+    assert asked == ["bag"] and found["things"] == []
+
+
+def test_the_live_view_shows_each_page_its_photo_and_how_alike(here, monkeypatch):
+    from walaa.find import productpage
+
+    pid = bypicture.take(upload=base64.b64encode(png(RED)).decode())["id"]
+    monkeypatch.setattr(bypicture, "_searxng", lambda: False)
+    monkeypatch.setattr(ws, "public_url", lambda url: url)
+    monkeypatch.setattr(
+        ws,
+        "engine_results",
+        lambda q, http=None, category="", limit=8: [
+            {"title": f"Bag {i}", "url": f"https://s{i}.test/bag", "image": ""} for i in range(6)
+        ],
+    )
+    monkeypatch.setattr(bypicture, "_fetch", lambda url, limit, http=None: png(RED) if url.endswith(".jpg") else None)
+    seers = []
+
+    def seer(want):
+        seers.append(want)
+        return "onnx", lambda data: [{"label": "handbag", "box": [0.1, 0.1, 0.9, 0.9]}]
+
+    monkeypatch.setattr(bypicture, "_seer", seer)
+    sent, how = [], {}
+
+    def reader(urls, each=None, show=False, look=None):
+        how.update(show=show, look=look is not None)
+        for u in urls:
+            look(u, b"\xff\xd8 a page", [0.1, 0.2, 0.5, 0.8])
+            each(u, {"photo": u + "/photo.jpg", "price": 99.0, "currency": "MAD"})
+        return {}
+
+    monkeypatch.setattr(productpage, "read", reader)
+    monkeypatch.setattr(jobs, "live", lambda data: sent.append(data))
+    found = bypicture.search(pid, {"words": "bag", "web": True, "read": True, "readCount": 6, "watch": True, "seeWith": "ollama"})
+    assert seers == ["ollama"]
+    assert how == {"show": False, "look": True}  # in the app; a window only when asked
+    screens = [d["screens"] for d in sent if d.get("screens")][-1]
+    assert len(screens) == 6 and all(s["state"] == "done" for s in screens)  # a card per page, each finished
+    s = screens[0]
+    assert s["shot"].startswith("data:image/jpeg;base64,") and s["rect"] == [0.1, 0.2, 0.5, 0.8]
+    assert s["photoScore"] > 0.85 and s["objects"][0]["label"] == "handbag" and s["price"] == 99.0
+    assert "screens" not in found and found["request"]["watch"] is True  # pictures of pages aren't saved
+
+
+class _Claude:
+    """A stand-in Claude client: keeps what it was sent, answers with boxes."""
+
+    def __init__(self, answer):
+        import json
+        from types import SimpleNamespace
+
+        self.sent = []
+        reply = SimpleNamespace(stop_reason="end_turn", content=[SimpleNamespace(type="text", text=json.dumps(answer))])
+        self.beta = SimpleNamespace(messages=SimpleNamespace(create=lambda **kw: self.sent.append(kw) or reply))
+
+
+def test_claude_finds_the_things_when_chosen(here, monkeypatch):
+    import anthropic  # noqa: F401 - make_client needs the package
+
+    pid = bypicture.take(upload=base64.b64encode(png(RED, (200, 100))).decode())["id"]
+    fake = _Claude({"objects": [{"label": "Handbag", "name": "red leather handbag", "box": [100, 0, 600, 1000]}]})
+    monkeypatch.setattr(pictures, "claude_boxes", lambda p, limit=8, real=pictures.claude_boxes: real(p, limit, client=fake))
+    monkeypatch.setattr(bypicture, "engines", lambda: {"naming": True, "objects": ["ollama", "claude"], "vectors": ["onnx"]})
+    monkeypatch.setattr(pictures, "ollama_boxes", lambda p, limit=8: [{"label": "bag", "name": "", "box": [0, 0, 1, 1]}])
+    assert bypicture.objects(pid)[0]["label"] == "bag" and fake.sent == []  # auto: never Claude
+    got = bypicture.objects(pid, "claude")
+    assert got == [{"label": "handbag", "name": "red leather handbag", "box": [0.1, 0.0, 0.6, 1.0]}]
+    blocks = fake.sent[0]["messages"][0]["content"]
+    assert blocks[0]["type"] == "image" and blocks[0]["source"]["type"] == "base64" and blocks[1]["type"] == "text"
+
+
+def test_a_rounds_searches_run_together_in_order(monkeypatch):
+    import time
+
+    monkeypatch.setattr(bypicture, "_searxng", lambda: True)  # a web and a picture search for each
+
+    def slow(q, http=None, category="", limit=8):
+        time.sleep(0.3)
+        return [{"title": f"{q} {category or 'web'}", "url": f"https://{q}.test/{category}"}]
+
+    monkeypatch.setattr(ws, "engine_results", slow)
+    rows: list = []
+    t = time.monotonic()
+    got = bypicture._web_round(["a", "b", "c"], rows, set(), {}, 1, 8)
+    assert time.monotonic() - t < 1.2  # six searches of 0.3 s: together, not 1.8 s one by one
+    assert got == {"a": 2, "b": 2, "c": 2}
+    assert [r["title"] for r in rows] == ["a web", "a images", "b web", "b images", "c web", "c images"]
+
+
+def test_live_view_engines_and_close_threshold(here, monkeypatch):
+    monkeypatch.setattr(bypicture, "engines", lambda: {"objects": ["ollama", "claude"], "naming": True, "vectors": []})
+    assert bypicture._seer("auto") is None  # auto: only quick engines on this PC, never the local model or Claude
+    assert bypicture._seer("claude")[0] == "claude" and bypicture._seer("onnx") is None  # not ready
+    monkeypatch.setattr(bypicture, "engines", lambda: {"objects": ["onnx", "ollama"], "naming": True, "vectors": []})
+    assert bypicture._seer("auto")[0] == "onnx"
+    assert bypicture._close({}) == 0.7 and bypicture._close({"close": 83}) == 0.83
+    assert bypicture._close({"close": 10}) == 0.5 and bypicture._close({"close": "x"}) == 0.7

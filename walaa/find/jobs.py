@@ -24,6 +24,21 @@ def step(text: str):
             del job["steps"][:-50]
 
 
+def carry(fn):
+    """fn, run on another thread as part of this search: its steps and live results still reach it."""
+    job = getattr(LOCAL, "job", None)
+
+    def run(*args, **kw):
+        before = getattr(LOCAL, "job", None)
+        LOCAL.job = job
+        try:
+            return fn(*args, **kw)
+        finally:
+            LOCAL.job = before
+
+    return run
+
+
 def live(data: dict):
     """What the search has found so far, for the page to show before it ends (replaced each time)."""
     job = getattr(LOCAL, "job", None)
