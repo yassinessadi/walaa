@@ -119,3 +119,90 @@ def test_pause_and_the_live_view(env, monkeypatch):
     state = json.loads(line[6:])
     assert state["recording"] and state["steps"][0]["name"] == "Save"
     c.post("/desktop/teach/stop")
+
+
+def test_trying_it_lights_up_each_step(env, monkeypatch):
+    import time
+
+    c = env["client"]
+    from walaa.tools.registry import TOOLS
+
+    pressed = []
+    tool = TOOLS["desktop"]
+    monkeypatch.setattr(tool, "status", lambda: (True, ""))
+    monkeypatch.setattr(tool.actions["open"], "run", lambda v: {"app": v["app"]})
+    monkeypatch.setattr(tool.actions["click"], "run", lambda v: pressed.append(v["button"]) or {"pressed": v["button"]})
+    for name in ("Two", "Equals"):
+        watch.add_step({"action": "click", "app": "calculator", "window": "Calculator", "name": name})
+    watch.add_step({"action": "window", "app": "calculator", "name": "History"})
+    started = c.post("/desktop/teach/try").json()
+    assert started["trial"]["status"] in ("starting", "running", "done")
+    for _ in range(100):
+        trial = watch.status()["trial"]
+        if trial["status"] not in ("starting", "running"):
+            break
+        time.sleep(0.05)
+    assert trial["status"] == "done", trial
+    assert trial["steps"] == ["done", "done", "done"] and pressed == ["Two", "Equals"]
+
+
+def test_a_failed_try_marks_the_step():
+    watch.STATE["steps"] = [
+        {"action": "click", "app": "calculator", "name": "Two"},
+        {"action": "click", "app": "calculator", "name": "Equals"},
+    ]
+    _, lines = watch._build(watch.STATE["steps"], "t")
+    watch.STATE["try"] = {"run": "x", "lines": lines, "text": ""}
+    import walaa.blocs.lang as bloc
+
+    real = bloc.run_state
+    try:
+        bloc.run_state = lambda rid: {"status": "failed", "line": lines[0] - 1, "visited": [], "error": "line 4: no window"}
+        trial = watch.status()["trial"]  # it failed opening the app: the first step shows it
+        assert trial["steps"] == ["failed", "waiting"] and "no window" in trial["error"]
+        watch.STATE["try"] = {"run": "x", "lines": lines, "text": ""}
+        bloc.run_state = lambda rid: {"status": "failed", "line": lines[1], "visited": [lines[0]], "error": "line 6: no"}
+        assert watch.status()["trial"]["steps"] == ["done", "failed"]
+    finally:
+        bloc.run_state = real
+
+
+def test_the_ai_finds_a_renamed_button_but_never_a_risky_one(monkeypatch):
+    from types import SimpleNamespace
+
+    import walaa.ai.core as ai
+    from walaa.tools import desktop
+
+    def control(name, kind="Button"):
+        c = SimpleNamespace(element_info=SimpleNamespace(control_type=kind), window_text=lambda: name)
+        c.invoke = lambda: pressed.append(name)
+        return c
+
+    pressed, asked = [], []
+    window = SimpleNamespace(
+        window_text=lambda: "الآلة الحاسبة",
+        descendants=lambda: [control("يساوي"), control("حذف"), control("Inbox: secret subject", "ListItem")],
+    )
+    monkeypatch.setattr(desktop, "window", lambda values: window)
+    desktop.PICKED.clear()
+
+    def fake_ai(system, schema, content, **kw):
+        asked.append(content)
+        return {"choice": "يساوي" if "Equals" in content else "حذف"}
+
+    monkeypatch.setattr(ai, "ask_json", fake_ai)
+    got = desktop.click({"app": "calculator", "button": "Equals"})
+    assert pressed == ["يساوي"] and "the AI chose" in got["note"]
+    assert "secret subject" not in asked[0]  # list items never go to the AI
+    desktop.click({"app": "calculator", "button": "Equals"})
+    assert len(asked) == 1  # asked once, remembered
+    with pytest.raises(ToolError, match="needs your OK"):
+        desktop.click({"app": "calculator", "button": "Clear"})  # it picked حذف (delete): you ask for it by name
+
+    def no_ai(*a, **kw):
+        raise ai.AIUnavailable("none")
+
+    monkeypatch.setattr(ai, "ask_json", no_ai)
+    desktop.PICKED.clear()
+    with pytest.raises(ToolError, match="there's no “Plus”"):
+        desktop.click({"app": "calculator", "button": "Plus"})

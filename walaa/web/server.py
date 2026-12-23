@@ -2248,7 +2248,7 @@ async def desktop_teach_live(request: Request):
     async def events():
         seen, quiet = None, 0.0
         while not await request.is_disconnected():
-            version = watch.STATE["version"]
+            version = watch.signature()
             if version != seen:
                 seen, quiet = version, 0.0
                 yield f"data: {json.dumps(watch.status(), ensure_ascii=False)}\n\n"
@@ -2261,6 +2261,24 @@ async def desktop_teach_live(request: Request):
     return StreamingResponse(
         events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
     )
+
+
+@app.post("/desktop/teach/try")
+def desktop_teach_try():
+    """Run what was recorded now, and watch each step light up as it happens again."""
+    from walaa.tools import watch
+
+    try:
+        return watch.try_it()
+    except watch.ToolError as err:
+        raise HTTPException(400, str(err)) from None
+
+
+@app.post("/desktop/teach/try/stop")
+def desktop_teach_try_stop():
+    from walaa.tools import watch
+
+    return watch.stop_try()
 
 
 class TeachPause(BaseModel):

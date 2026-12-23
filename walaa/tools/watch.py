@@ -14,6 +14,7 @@ are in (read a few times a second, so the app shows it while you type; kept once
 Every change bumps STATE["version"], which the app's live view waits on."""
 
 import re
+import secrets
 import threading
 import time
 
@@ -34,6 +35,7 @@ STATE: dict = {
     "error": None,
     "typing": None,  # the field you are in right now: {app, window, field, text}
     "version": 0,
+    "try": None,  # trying what was recorded: {run, lines}
 }
 _LOCK = threading.RLock()
 _STOP = threading.Event()
@@ -91,6 +93,7 @@ def remove_step(index: int) -> dict:
         if not 0 <= index < len(STATE["steps"]):
             raise ToolError("there's no such step")
         STATE["steps"].pop(index)
+        STATE["try"] = None
         _changed()
     return status()
 
@@ -116,16 +119,18 @@ def _note(text: str) -> str:
     return "# " + re.sub(r"\s+", " ", str(text))[:100]
 
 
-def to_bloc(steps: list[dict], title: str = "Desktop task") -> str:
-    """The steps as a bloc: apps opened, fields typed in (as inputs), buttons pressed, and the
-    windows that opened on the way as comments, so you can follow it."""
+def _build(steps: list[dict], title: str) -> tuple[str, list]:
+    """The bloc's text, and for each step the line that does it (a window note: its comment line)."""
     used: set = set()
-    inputs, body, opened = [], [], set()
+    inputs, body, opened, at = [], [], set(), []
     for s in steps:
         app = s.get("app", "")
         if s["action"] == "window":
             if body:
                 body.append(_note(f"the window “{s.get('name', '')}” opens"))
+                at.append(len(body) - 1)
+            else:
+                at.append(None)
             continue
         if app and app not in opened:
             body.append(f"use tool desktop.open with app = {quoted(app)}")
@@ -137,13 +142,112 @@ def to_bloc(steps: list[dict], title: str = "Desktop task") -> str:
             body.append(f'use tool desktop.type with app = {quoted(app)}{field}, text = {name}, mode = "replace"')
         elif s["action"] == "click":
             body.append(f"use tool desktop.click with app = {quoted(app)}, button = {quoted(s.get('name', ''))}")
+        at.append(len(body) - 1)
     if not any(not line.startswith("#") for line in body):
         raise ToolError("nothing to make a bloc from: Walaa saw no step in your allowed apps")
     head = [
         f"bloc {quoted(title)}",
         'about "Learned on the desktop: what I did, step by step. Pressing send, delete or pay asks me first"',
     ]
-    return "\n".join([*head, *inputs, "", *body, f'tell me "Done: {title}"']) + "\n"
+    first = len(head) + len(inputs) + 2  # the line number of body[0] (after the inputs and a blank line)
+    text = "\n".join([*head, *inputs, "", *body, f'tell me "Done: {title}"']) + "\n"
+    return text, [None if i is None else first + i for i in at]
+
+
+def to_bloc(steps: list[dict], title: str = "Desktop task") -> str:
+    """The steps as a bloc: apps opened, fields typed in (as inputs), buttons pressed, and the
+    windows that opened on the way as comments, so you can follow it."""
+    return _build(steps, title)[0]
+
+
+# --- trying it: the steps run again, each one lit up as it happens ---
+
+TRY_NAME = "desktop-try"
+
+
+def try_it() -> dict:
+    """Run what was recorded now, as the bloc would, so you watch each step happen again."""
+    from walaa.blocs import lang as bloc
+
+    with _LOCK:
+        if STATE["on"]:
+            raise ToolError("stop recording first")
+        trying = STATE.get("try")
+        if trying and (bloc.run_state(trying["run"]) or {}).get("status") == "running":
+            raise ToolError("it is already trying it")
+        text, lines = _build(STATE["steps"], "Desktop task")
+        run_id = secrets.token_hex(4)
+        STATE["try"] = {"run": run_id, "lines": lines, "text": text}
+        _changed()
+    threading.Thread(
+        target=bloc.execute, args=(TRY_NAME,), kwargs={"text": text, "source": "teach", "run_id": run_id}, daemon=True
+    ).start()
+    return status()
+
+
+def stop_try() -> dict:
+    from walaa.blocs import lang as bloc
+
+    trying = STATE.get("try")
+    if trying:
+        bloc.stop_run(trying["run"])
+    return status()
+
+
+def _trial() -> dict | None:
+    """How the try is going, step by step: waiting, running, done or failed (with why)."""
+    trying = STATE.get("try")
+    if not trying:
+        return None
+    if trying.get("final"):
+        return trying["final"]  # it ended: no need to look again (the live view asks often)
+    from walaa.blocs import lang as bloc
+
+    run = bloc.run_state(trying["run"])
+    if run is None:
+        return {"status": "starting", "steps": ["waiting"] * len(trying["lines"])}
+    st, now = run.get("status"), run.get("line")
+    visited = set(run.get("visited") or [])
+    marks = []
+    for line in trying["lines"]:
+        if line is None:
+            marks.append(None)  # a window that opened: done once a step after it ran
+        elif line == now and st == "running":
+            marks.append("running")
+        elif line == now and st == "failed":
+            marks.append("failed")
+        elif line in visited or (now is not None and line < now) or st == "done":
+            marks.append("done")
+        else:
+            marks.append("waiting")
+    # On a line no step owns (opening the app before its first step): that next step shows it.
+    if st in ("running", "failed") and (now not in trying["lines"]) and "waiting" in marks:
+        marks[marks.index("waiting")] = "running" if st == "running" else "failed"
+    after = "waiting"
+    for i in range(len(marks) - 1, -1, -1):
+        if marks[i] is None:
+            marks[i] = "done" if after != "waiting" else "waiting"
+        else:
+            after = marks[i]
+    out = {"status": st, "steps": marks, "error": run.get("error"), "said": (run.get("lines") or [])[-6:]}
+    if st == "running" and now:
+        text = trying["text"].splitlines()
+        out["doing"] = text[now - 1].strip() if 0 < now <= len(text) else ""
+    if st == "running":
+        from walaa.core import approvals
+
+        asks = next((a for a in approvals.list_all("pending") if a.get("run") == trying["run"]), None)
+        if asks:
+            out["asks"] = asks.get("description")
+    elif st in ("done", "failed", "stopped", "waiting"):
+        trying["final"] = out
+    return out
+
+
+def signature() -> tuple:
+    """Changes when anything the Teach page shows changed: the live view sends it again then."""
+    trial = _trial()
+    return STATE["version"], trial and (trial["status"], tuple(trial["steps"]), trial.get("asks"))
 
 
 # --- watching (Windows UI Automation) ---
@@ -153,15 +257,21 @@ def _watch(apps: dict, stop: threading.Event):
     """The watcher thread: listens to UI Automation events until stop is set (or an hour passed)."""
     import ctypes
 
+    # isort: off
+    # pywinauto first: it makes COM multithreaded for the whole process (sys.coinit_flags = 0).
+    # Importing comtypes first would set this thread single-threaded, and pywinauto would then fall
+    # back to single-threaded everywhere: the desktop tools could no longer find windows, and UI
+    # Automation events would wait for a message loop nobody runs.
+    from pywinauto.uia_defines import IUIA
+
     import comtypes
     from comtypes import COMObject
 
+    # isort: on
     from walaa.tools import desktop
 
     comtypes.CoInitializeEx(comtypes.COINIT_MULTITHREADED)
     try:
-        from pywinauto.uia_defines import IUIA
-
         uia = IUIA()
         auto, lib = uia.iuia, uia.UIA_dll
         process_app = {p: name for name, (_, procs) in apps.items() for p in procs}
@@ -242,14 +352,14 @@ def _watch(apps: dict, stop: threading.Event):
                         }
             set_typing(draft)
 
-        last_press = {"element": None, "at": 0.0}
+        last_press = {"element": None, "name": None, "at": 0.0}
 
-        def echo(element) -> bool:
+        def echo(element, name: tuple) -> bool:
             """One press that Windows reports twice (some apps raise Invoked and Selected, or Invoked
             twice) is one step: the same button again within ECHO_S is the same press."""
             now = time.monotonic()
-            same = last_press["element"] == element and now - last_press["at"] < ECHO_S
-            last_press.update(element=element, at=now)
+            same = now - last_press["at"] < ECHO_S and (last_press["element"] == element or last_press["name"] == name)
+            last_press.update(element=element, name=name, at=now)
             return same
 
         def pressed(sender, kind: str):
@@ -268,7 +378,7 @@ def _watch(apps: dict, stop: threading.Event):
                 element = tuple(sender.GetRuntimeId())
             except Exception:  # noqa: BLE001
                 element = (name,)
-            if not echo(element):
+            if not echo(element, (app, name)):
                 leave_field()
                 add_step({"action": "click", "kind": kind, "app": app, "window": window_of(sender), "name": name[:100]})
 
@@ -359,15 +469,16 @@ def start() -> dict:
         raise ToolError("allow the apps Walaa may watch first, in Tools → Desktop apps")
     if STATE["on"]:
         return status()
-    # Importing comtypes sets up COM in the thread that imports it (single-threaded). Do it here,
-    # so the watcher thread can join the multithreaded one, where UI Automation events arrive at
-    # once instead of waiting for a message loop the watcher doesn't run.
-    import comtypes  # noqa: F401
-    from pywinauto.uia_defines import IUIA  # noqa: F401
-
+    old = _THREAD.get("t")
+    if old is not None and old.is_alive():  # a watcher that didn't stop must not double every press
+        _STOP.set()
+        old.join(timeout=5)
+        if old.is_alive():
+            raise ToolError("the last recording is still closing: try again in a few seconds")
     _STOP.clear()
     with _LOCK:
         STATE.update(on=True, paused=False, since=time.time(), steps=[], apps=sorted(apps), error=None, typing=None)
+        STATE["try"] = None
         _changed()
     t = threading.Thread(target=_watch, args=(apps, _STOP), daemon=True, name="walaa-desktop-teach")
     _THREAD["t"] = t
@@ -400,7 +511,7 @@ def stop() -> dict:
 
 def forget():
     with _LOCK:
-        STATE.update(steps=[], since=None, error=None, typing=None)
+        STATE.update(steps=[], since=None, error=None, typing=None, **{"try": None})
         _changed()
 
 
@@ -424,4 +535,5 @@ def status() -> dict:
             out["bloc"] = to_bloc(steps)
         except ToolError:
             pass
+        out["trial"] = _trial()
     return out

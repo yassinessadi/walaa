@@ -195,6 +195,20 @@ export interface DesktopTeach {
   maxMinutes: number;
   version: number;
   bloc?: string;
+  /** Trying what was recorded: each step waiting, running, done or failed, as it happens again. */
+  trial?: DesktopTrial | null;
+}
+
+export interface DesktopTrial {
+  status: "starting" | "running" | "done" | "failed" | "stopped" | "waiting";
+  steps: ("waiting" | "running" | "done" | "failed")[];
+  error?: string | null;
+  /** What it said last (the run's lines). */
+  said?: string[];
+  /** The bloc line it is on, while running. */
+  doing?: string;
+  /** The question it waits on (answer it in Needs you). */
+  asks?: string;
 }
 
 /** Which app opens each kind of file (".docx": "word"), and the apps found on this computer. */
@@ -1287,6 +1301,8 @@ export const api = {
   desktopTeach: () => call<DesktopTeach>("GET", "/desktop/teach"),
   startDesktopTeach: () => call<DesktopTeach>("POST", "/desktop/teach/start"),
   stopDesktopTeach: () => call<DesktopTeach>("POST", "/desktop/teach/stop"),
+  tryDesktopTeach: () => call<DesktopTeach>("POST", "/desktop/teach/try"),
+  stopTryDesktopTeach: () => call<DesktopTeach>("POST", "/desktop/teach/try/stop"),
   pauseDesktopTeach: (paused: boolean) => call<DesktopTeach>("PUT", "/desktop/teach/pause", { paused }),
   /** The address the live view listens to (server-sent events, the same state as desktopTeach). */
   desktopTeachLive: "/desktop/teach/live",

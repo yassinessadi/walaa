@@ -1,4 +1,6 @@
 import CheckBoxRounded from "@mui/icons-material/CheckBoxRounded";
+import CheckCircleRounded from "@mui/icons-material/CheckCircleRounded";
+import CancelRounded from "@mui/icons-material/CancelRounded";
 import CloseRounded from "@mui/icons-material/CloseRounded";
 import ExpandMoreRounded from "@mui/icons-material/ExpandMoreRounded";
 import FiberManualRecord from "@mui/icons-material/FiberManualRecord";
@@ -18,6 +20,7 @@ import {
   Box,
   Button,
   Chip,
+  CircularProgress,
   IconButton,
   Paper,
   Stack,
@@ -27,7 +30,7 @@ import {
 import { alpha } from "@mui/material/styles";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
-import { api, type DesktopStep, type DesktopTeach } from "../api";
+import { api, type DesktopStep, type DesktopTeach, type DesktopTrial } from "../api";
 import { messageOf, useNotify } from "../notify";
 
 /** 75 → "1:15". */
@@ -51,6 +54,27 @@ function said(s: DesktopStep): { icon: ReactNode; what: string; detail?: string 
   if (s.kind === "check") return { icon: <CheckBoxRounded fontSize="small" />, what: `Ticked “${s.name}”` };
   if (s.kind === "item") return { icon: <TabRounded fontSize="small" />, what: `Chose “${s.name}”` };
   return { icon: <TouchAppRounded fontSize="small" />, what: `Pressed “${s.name}”` };
+}
+
+/** The bloc line it is on, in plain words: "Opening calculator", "Pressing “Equals”". */
+function doing(line: string | undefined): string {
+  if (!line) return "Starting…";
+  const app = /app = "([^"]*)"/.exec(line)?.[1] ?? "";
+  if (line.includes("desktop.open")) return `Opening ${app} and waiting for its window`;
+  const button = /button = "([^"]*)"/.exec(line)?.[1];
+  if (line.includes("desktop.click")) return `Pressing “${button}” in ${app}`;
+  const field = /field = "([^"]*)"/.exec(line)?.[1];
+  if (line.includes("desktop.type")) return `Typing in ${field ? `“${field}”` : "the text"} (${app})`;
+  if (line.startsWith("tell me")) return "Finishing";
+  return line;
+}
+
+/** A step's mark while trying: a spinner, a tick or a cross in place of its number. */
+function Mark({ mark, n }: { mark?: DesktopTrial["steps"][number]; n: number }) {
+  if (mark === "running") return <CircularProgress size={16} sx={{ mt: 0.4 }} />;
+  if (mark === "done") return <CheckCircleRounded fontSize="small" color="success" sx={{ mt: 0.25 }} />;
+  if (mark === "failed") return <CancelRounded fontSize="small" color="error" sx={{ mt: 0.25 }} />;
+  return <>{n}</>;
 }
 
 interface Group {
@@ -146,6 +170,8 @@ export default function TeachDesktop() {
   const steps = useMemo(() => state?.steps ?? [], [state?.steps]);
   const groups = useMemo(() => grouped(steps), [steps]);
   const typing = state?.typing ?? null;
+  const trial = state?.trial ?? null;
+  const trying = trial?.status === "running" || trial?.status === "starting";
 
   // The clock moves every second between pushes.
   useEffect(() => {
@@ -285,6 +311,43 @@ export default function TeachDesktop() {
         </Stack>
       </Paper>
 
+      {trial && !recording && (
+        <Alert
+          severity={trial.status === "done" ? "success" : trial.status === "failed" ? "error" : trial.asks ? "warning" : "info"}
+          icon={trying ? <CircularProgress size={20} /> : undefined}
+          action={
+            trying ? (
+              <Button color="inherit" size="small" disabled={busy} onClick={() => act(api.stopTryDesktopTeach)}>
+                Stop
+              </Button>
+            ) : undefined
+          }
+        >
+          {trying && (
+            <>
+              <strong>Trying it: </strong>
+              {trial.asks ? (
+                <>
+                  waiting for your OK: “{trial.asks}”. Answer it in <Link to="/waiting">Needs you</Link>.
+                </>
+              ) : (
+                doing(trial.doing)
+              )}
+            </>
+          )}
+          {trial.status === "done" && "It did every step by itself. Open it as a bloc to keep it."}
+          {trial.status === "failed" && (
+            <>
+              <strong>It stopped at the step marked ✗: </strong>
+              {(trial.error ?? "").replace(/^line \d+: /, "")}. Take that step out or record it again; if a name changed, setting
+              up an AI in Settings lets it find the closest button.
+            </>
+          )}
+          {trial.status === "stopped" && "You stopped it."}
+          {trial.status === "waiting" && "Nobody answered its question in time."}
+        </Alert>
+      )}
+
       {steps.length === 0 && !typing ? (
         <Paper variant="outlined" sx={{ p: 4, textAlign: "center", borderStyle: "dashed" }}>
           <Typography variant="h6" sx={{ mb: 0.5 }}>
@@ -319,6 +382,7 @@ export default function TeachDesktop() {
                 {g.steps.map(({ step, index }) => {
                   const { icon, what, detail } = said(step);
                   const fresh = recording && index === steps.length - 1;
+                  const mark = trial?.steps[index];
                   return (
                     <Stack
                       key={`${index}-${step.at ?? ""}`}
@@ -332,13 +396,16 @@ export default function TeachDesktop() {
                         borderColor: "divider",
                         "&:first-of-type": { borderTop: 0 },
                         ...(fresh ? arrived : {}),
+                        ...(mark === "running" ? { bgcolor: (t) => alpha(t.palette.primary.main, 0.1) } : {}),
+                        ...(mark === "failed" ? { bgcolor: (t) => alpha(t.palette.error.main, 0.1) } : {}),
+                        transition: "background-color .3s",
                       }}
                     >
                       <Typography
                         color="text.secondary"
                         sx={{ width: 26, textAlign: "right", fontVariantNumeric: "tabular-nums", pt: 0.25, flexShrink: 0 }}
                       >
-                        {index + 1}
+                        <Mark mark={mark} n={index + 1} />
                       </Typography>
                       <Box
                         sx={{ color: step.action === "window" ? "text.secondary" : "primary.main", pt: 0.25, display: "flex" }}
@@ -377,7 +444,7 @@ export default function TeachDesktop() {
                           {clock(step.at)}
                         </Typography>
                       )}
-                      {!recording && (
+                      {!recording && !trying && (
                         <IconButton
                           size="small"
                           aria-label={`Remove step ${index + 1}`}
@@ -437,9 +504,18 @@ export default function TeachDesktop() {
             <Box sx={{ flex: 1, minWidth: 220 }}>
               <Typography sx={{ fontWeight: 600 }}>Ready to become a bloc</Typography>
               <Typography variant="body2" color="text.secondary">
-                What you typed becomes an input you can change each run. Windows that opened stay as notes, so you can follow it.
+                Try it here to watch Walaa do each step again, lit up as it goes. What you typed becomes an input you can change
+                each run; windows that opened stay as notes.
               </Typography>
             </Box>
+            <Button
+              variant="outlined"
+              startIcon={<PlayArrowRounded />}
+              disabled={busy || trying}
+              onClick={() => act(api.tryDesktopTeach)}
+            >
+              {trial ? "Try it again" : "Try it here"}
+            </Button>
             <Button variant="contained" onClick={() => navigate("/editor", { state: { draft: state.bloc } })}>
               Open as a bloc →
             </Button>

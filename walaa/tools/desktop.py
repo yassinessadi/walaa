@@ -295,11 +295,64 @@ def find_control(w, name: str, kinds: tuple):
     return None
 
 
+LABELS = ("Button", "MenuItem", "TabItem", "CheckBox", "RadioButton", "SplitButton", "Edit", "Document", "ComboBox")
+PICKED: dict = {}  # (app window, name asked, kinds) -> the name the AI chose, so it is asked once
+PICK_SYSTEM = """A desktop task wants to use a control in an app window by its name, and no control has exactly that name.
+You get the name it asked for and the names of the controls of that kind in the window.
+Choose the one the person meant: the same thing in another language, a renamed or longer label, a different case.
+Answer "" when none is clearly the same thing. Never choose a control that does something else, and never a different
+action (Delete is not Save, Send is not Save draft)."""
+
+
+def pick_by_ai(w, name: str, kinds: tuple):
+    """When no control has the name a step asked for (Windows in another language, a renamed
+    button), the AI chosen in Settings picks among the names in that window: text only, never the
+    screen. None when there's no AI or nothing fits. A risky pick still asks you (see click)."""
+    from walaa.ai.core import AIUnavailable, ask_json
+
+    kinds = tuple(k for k in kinds if k in LABELS)  # labels only: list and tree items can hold your content
+    hits, names = {}, []
+    for c in controls(w):
+        if kind(c) not in kinds:
+            continue
+        try:
+            label = c.window_text().strip()
+        except Exception:  # noqa: BLE001
+            continue
+        if label and label not in hits and len(hits) < 300:
+            hits[label] = c
+            names.append(label)
+    if not names:
+        return None
+    key = (w.window_text(), name.strip().lower(), kinds)
+    if key not in PICKED:
+        try:
+            got = ask_json(
+                PICK_SYSTEM,
+                {
+                    "type": "object",
+                    "properties": {"choice": {"type": "string"}},
+                    "required": ["choice"],
+                    "additionalProperties": False,
+                },
+                f"Window: {w.window_text()}\nAsked for: {name}\nControls:\n" + "\n".join(names),
+                max_tokens=200,
+            )
+        except AIUnavailable:
+            return None
+        except Exception:  # noqa: BLE001 - the AI is a help here, never a reason to fail differently
+            return None
+        PICKED[key] = str(got.get("choice") or "").strip()
+    return hits.get(PICKED[key])
+
+
 def type_text(values: dict) -> dict:
     w = window(values)
     text = str(values.get("text") if values.get("text") is not None else "")
     field = str(values.get("field") or "").strip()
     target = find_control(w, field, ("Edit", "Document", "ComboBox")) if field else None
+    if target is None and field:
+        target = pick_by_ai(w, field, ("Edit", "Document", "ComboBox"))
     if target is None and not field:
         target = next((c for c in controls(w) if kind(c) in ("Document", "Edit")), None)
     if target is None:
@@ -336,6 +389,9 @@ def click(values: dict) -> dict:
     w = window(values)
     name = str(values.get("button") or "").strip()
     c = find_control(w, name, CLICKABLE)
+    by_ai = False
+    if c is None:
+        c, by_ai = pick_by_ai(w, name, CLICKABLE), True
     if c is None:
         raise ToolError(f"there's no “{name}” to press in {w.window_text()}")
     actual = c.window_text()
@@ -351,7 +407,10 @@ def click(values: dict) -> dict:
                 c.click_input()  # the control's own centre, found by its name
     except Exception as e:  # noqa: BLE001
         raise ToolError(f"“{actual}” didn't press: {type(e).__name__}") from e
-    return {"window": w.window_text(), "pressed": actual}
+    out = {"window": w.window_text(), "pressed": actual}
+    if by_ai:
+        out["note"] = f"there was no “{name}”: the AI chose “{actual}”"
+    return out
 
 
 def keys_question(values: dict) -> str:
