@@ -58,8 +58,37 @@ def source_of(pid: str) -> Path:
     raise ToolError("that picture is gone: give it again")
 
 
+def _sniff(data: bytes) -> tuple[str, int, int]:
+    """Without Pillow: the kind from the file's first bytes, and the size when the header says it."""
+    import struct
+
+    if data[:8] == b"\x89PNG\r\n\x1a\n" and len(data) >= 24:
+        w, h = struct.unpack(">II", data[16:24])
+        return ".png", w, h
+    if data[:6] in (b"GIF87a", b"GIF89a") and len(data) >= 10:
+        w, h = struct.unpack("<HH", data[6:10])
+        return ".gif", w, h
+    if data[:3] == b"\xff\xd8\xff":
+        return ".jpg", 0, 0
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return ".webp", 0, 0
+    raise ToolError("that isn't a picture Walaa can read (JPG, PNG, WEBP or GIF)")
+
+
+def _pillow() -> bool:
+    import importlib.util
+
+    try:
+        return importlib.util.find_spec("PIL") is not None
+    except (ImportError, ValueError):
+        return False
+
+
 def _check_picture(data: bytes) -> str:
-    """The picture's kind, after Pillow opened it: a file that only says it is a picture is refused."""
+    """The picture's kind, after Pillow opened it: a file that only says it is a picture is refused.
+    Without Pillow (it comes with the picture engines), its first bytes must say which kind it is."""
+    if not _pillow():
+        return _sniff(data)[0]
     from PIL import Image
 
     try:
@@ -123,10 +152,13 @@ def take(upload: str = "", name: str = "", url: str = "", path: str = "", http=N
     folder = folder_of(pid)
     folder.mkdir(parents=True, exist_ok=True)
     (folder / f"source{ext}").write_bytes(data)
-    from PIL import Image
+    if _pillow():
+        from PIL import Image
 
-    with Image.open(folder / f"source{ext}") as im:
-        width, height = im.size
+        with Image.open(folder / f"source{ext}") as im:
+            width, height = im.size
+    else:
+        width, height = _sniff(data)[1:]
     given = {"name": (name or path or url)[:200], "from": "folder" if path else "url" if url else "upload"}
     write_json(folder / "picture.json", {**given, "width": width, "height": height})
     return {"id": pid, "width": width, "height": height, "image": f"/finds/picture/{pid}/image", **given}
@@ -217,6 +249,8 @@ def objects(pid: str, engine: str = "auto") -> list[dict]:
 
 def _crop(pid: str, box) -> Path:
     """The part of the picture you picked (fractions 0..1), saved next to it."""
+    if not _pillow():
+        raise ToolError("to look for one part of a picture, press Install for ONNX in Tools → Pictures on this PC")
     from PIL import Image
 
     p = source_of(pid)

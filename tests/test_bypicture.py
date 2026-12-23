@@ -4,15 +4,16 @@ web (re-ranked by how they look) and, only when asked, with Google; and the simi
 import base64
 import io
 
-import numpy as np
 import pytest
 from fastapi.testclient import TestClient
-from PIL import Image
 
 from walaa.find import bypicture, jobs
 from walaa.find import websearch as ws
 from walaa.tools import files, images, pictures
 from walaa.tools.registry import ToolError
+
+np = pytest.importorskip("numpy")  # they come with the picture engines, not with Walaa itself
+Image = pytest.importorskip("PIL.Image")
 
 RED, PINK, BLUE = (220, 20, 20), (230, 60, 60), (20, 20, 220)
 

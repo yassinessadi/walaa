@@ -171,7 +171,7 @@ def test_onnx_that_cannot_load_is_not_ready(tmp_path, monkeypatch):
 def test_clip_words_works_with_tokenizers_0_and_1(tmp_path, monkeypatch):
     import types
 
-    import numpy as np
+    np = pytest.importorskip("numpy")
 
     class Encoded:
         ids = [49406, 320, 49407]
