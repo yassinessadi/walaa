@@ -321,6 +321,24 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
 getSession().then(updateBadge);
 
 // Type "w red bag" in the address bar: Walaa search (search.html) with those words.
+// Suggestions under the address bar while you type after "w" (from your search engine, through Walaa).
+const xml = (t) => t.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[c]);
+chrome.omnibox.onInputChanged.addListener(async (text, suggest) => {
+  const t = text.trim();
+  if (t.length < 2) return;
+  try {
+    const { server, token } = await connection();
+    const r = await fetch(`${server}/search/suggest?q=${encodeURIComponent(t)}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!r.ok) return;
+    const list = await r.json();
+    suggest(list.slice(0, 6).map((s) => ({ content: s, description: xml(s) })));
+  } catch {
+    // no suggestions: Walaa isn't running, or the engine gave none
+  }
+});
+
 chrome.omnibox.onInputEntered.addListener((text, disposition) => {
   const url = chrome.runtime.getURL(`search.html?q=${encodeURIComponent(text)}`);
   if (disposition === "currentTab") chrome.tabs.update({ url });

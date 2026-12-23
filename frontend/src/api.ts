@@ -1051,6 +1051,50 @@ export interface PictureModels {
   imageSources?: string[];
 }
 
+/** Walaa search: one result. */
+export interface SearchHit {
+  title: string;
+  url: string;
+  host: string;
+  snippet: string;
+  image?: string;
+  thumb?: string;
+  date?: string;
+  source?: string;
+  duration?: string;
+}
+
+export type SearchTab = "all" | "images" | "news" | "videos";
+
+export interface SearchPage {
+  query: string;
+  tab: SearchTab;
+  page: number;
+  engine: string;
+  results: SearchHit[];
+  more: boolean;
+  suggestions: string[];
+  correction: string;
+  answers: { text: string; url?: string }[];
+  infobox: {
+    title: string;
+    text: string;
+    image: string;
+    url: string;
+    facts: { label: string; value: string }[];
+    links: { label: string; url: string }[];
+  } | null;
+  /** engines of your SearXNG that didn't answer, and why */
+  unresponsive?: { engine: string; why: string }[];
+  /** your SearXNG's own web engines gave nothing: asked again with these */
+  fallback?: string[];
+}
+
+export interface SearchAnswer {
+  answer: string;
+  sources: { n: number; title: string; url: string }[];
+}
+
 /** A picture Walaa Images found for a search. */
 export interface PictureImage {
   image: string;
@@ -1525,6 +1569,15 @@ export const api = {
     call<FindJob>("POST", `/finds/picture/${encodeURIComponent(id)}/start`, body),
   pictureFind: (id: string) => call<PictureFind>("GET", `/finds/picture/${encodeURIComponent(id)}`),
   deletePictureFind: (id: string) => call<unknown>("DELETE", `/finds/picture/${encodeURIComponent(id)}`),
+  search: (q: string, tab: SearchTab, page = 1, time = "", lang = "") =>
+    call<SearchPage>("GET", `/search/web?${new URLSearchParams({ q, tab, page: String(page), time, lang })}`),
+  searchSuggest: (q: string) => call<string[]>("GET", `/search/suggest?${new URLSearchParams({ q })}`),
+  searchAnswer: (q: string, results: SearchHit[], read = true) =>
+    call<SearchAnswer>("POST", "/search/answer", {
+      q,
+      read,
+      results: results.slice(0, 16).map(({ title, url, snippet }) => ({ title, url, snippet })),
+    }),
   pictureModels: () => call<PictureModels>("GET", "/finds/picture/models"),
   describePicture: (id: string, body: { think: string; kind: string; words: string; send: boolean; box?: number[] | null }) =>
     call<PictureDescribed>("POST", `/finds/picture/${encodeURIComponent(id)}/describe`, body),

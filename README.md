@@ -68,6 +68,7 @@ Not there? **Make a connector**: add any web API with a key in a form, without c
 ### And more
 
 - **Ask Walaa:** say what you want in any language ("every morning check PS5 prices and tell me the cheapest"). Walaa proposes one action, and nothing happens until you press the button.
+- **Walaa search:** a search engine of your own on SearXNG or Brave: All, Images, News and Videos, more pages, time and language, suggestions, "did you mean", a knowledge panel and, when you ask, an answer by your AI with numbered sources. In the app and as Chrome's new tab.
 - **Find for me:** searches the web (your own SearXNG or Brave), opens the best pages and brings back a clean list with prices and links. **By picture**: give a photo (or draw a box around one thing in it) to find look-alikes in your folders and on the web, sorted by how they look, with a similarity map; **Live search** lets a model you choose describe it and write a list of searches, then **Walaa Images** (a small browser card: your search engine, and Google Cloud Vision if you say yes) looks at every picture found, a few at a time: segments it, compares each thing, keeps the ones from your score (your Chrome can then read their pages for price and stock); Google Cloud Vision only if you ask.
 - **Agents:** an AI with a goal, chosen tools and its own notes. **History → Step by step** shows each run: what each agent thought, what it chose and what came back.
 - **Lists & notes:** what Walaa finds and you keep (things to buy, a restock list, notes it wrote), with your own statuses.

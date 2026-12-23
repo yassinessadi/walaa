@@ -741,7 +741,7 @@ export default function LiveSearch({
                       ? "· price and stock"
                       : ext?.policy && !ext.policy.read
                         ? "· reading pages is off in Tools → Sites & extension"
-                        : "· needs the Walaa extension 0.8.0"}
+                        : "· needs the Walaa extension 0.8.0 or later"}
                   </Typography>
                 </Typography>
               }

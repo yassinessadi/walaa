@@ -336,12 +336,12 @@ export default function ImageFinder({
         sx={{ height: 3, opacity: running ? 1 : 0, transition: "opacity .4s" }}
       />
 
-      <Box sx={{ display: "grid", gridTemplateColumns: { xs: "minmax(0,1fr)", md: "minmax(0,1fr) 360px" } }}>
+      <Box sx={{ display: "grid", gridTemplateColumns: { xs: "minmax(0,1fr)", md: "minmax(0,1fr) 440px" } }}>
         {/* the page: the pictures of this search */}
-        <Box sx={{ p: 1.5, minHeight: 260, maxHeight: mapTab ? "none" : 720, overflowY: "auto" }}>
+        <Box sx={{ p: 1.5, minHeight: 420, maxHeight: mapTab ? "none" : "78vh", overflowY: "auto" }}>
           {mapTab && found && <SimilarityMap found={found} />}
           {allTab && (
-            <Box sx={{ display: "grid", gap: 1.25, gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))" }}>
+            <Box sx={{ display: "grid", gap: 1.25, gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))" }}>
               {all
                 .filter((p) => tiles[tileKey(p)]?.check && tiles[tileKey(p)].state !== "failed")
                 .sort((a, b) => (tiles[tileKey(b)]?.check?.score ?? 0) - (tiles[tileKey(a)]?.check?.score ?? 0))
@@ -413,7 +413,7 @@ export default function ImageFinder({
               Searching for pictures…
             </Typography>
           )}
-          <Box sx={{ display: "grid", gap: 1, gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))" }}>
+          <Box sx={{ display: "grid", gap: 1, gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))" }}>
             {(g?.images ?? []).map((p) => (
               <TileView
                 key={tileKey(p)}
@@ -445,13 +445,13 @@ export default function ImageFinder({
                 sx={{
                   display: "grid",
                   placeItems: "center",
-                  minHeight: 160,
+                  minHeight: 240,
                   bgcolor: "action.hover",
                   borderRadius: 1.5,
                   p: 0.75,
                 }}
               >
-                <Framed src={lt?.check?.image || lens.image} check={lt?.check} maxHeight={300} close={close} />
+                <Framed src={lt?.check?.image || lens.image} check={lt?.check} maxHeight={380} close={close} />
               </Box>
               <Typography
                 variant="body2"

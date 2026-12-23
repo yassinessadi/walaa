@@ -646,32 +646,46 @@ def health():
 
 
 @app.get("/search/web")
-def search_web(q: str = "", kind: str = "web"):
-    """Your search engine (Settings → AI: SearXNG, Brave…), for the extension's new tab and Walaa search.
-    kind: web or images. Only http(s) links come back."""
-    from walaa.find.websearch import SearchError, engine_results, http_url
+def search_web(q: str = "", kind: str = "web", tab: str = "", page: int = 1, time: str = "", lang: str = ""):
+    """Walaa search on your search engine (Settings → AI: SearXNG, Brave…), for the app's Search page
+    and the extension's new tab. tab: all, images, news or videos (kind web|images still works);
+    page 1-10; time day|week|month|year; lang like en, ar or fr. Only http(s) links come back."""
+    from walaa.find import searchengine
+    from walaa.tools.registry import ToolError
 
-    q = " ".join(q.split())[:300]
-    if not q:
-        raise HTTPException(400, "Type what to search for")
+    tab = tab or ("images" if kind == "images" else "all")
     try:
-        got = engine_results(q, category="images" if kind == "images" else "", limit=30)
-    except SearchError as e:
-        raise HTTPException(503, str(e)) from None
-    out = []
-    for r in got:
-        url = http_url(r.get("url") or "")
-        if url:
-            image = http_url(r.get("image") or "") or ""
-            out.append(
-                {
-                    "title": str(r.get("title") or "")[:200],
-                    "url": url,
-                    "snippet": str(r.get("snippet") or "")[:400],
-                    "image": image,
-                }
-            )
-    return {"query": q, "kind": kind, "results": out}
+        got = searchengine.search(q, tab, page, time, lang)
+    except ToolError as e:
+        msg = str(e)
+        raise HTTPException(400 if msg.startswith(("type ", "the ")) else 503, msg) from None
+    return {**got, "kind": "images" if got["tab"] == "images" else "web"}
+
+
+@app.get("/search/suggest")
+def search_suggest(q: str = ""):
+    """Suggestions while you type (none when the engine gives none)."""
+    from walaa.find import searchengine
+
+    return searchengine.suggest(q)
+
+
+class SearchAnswerIn(BaseModel):
+    q: str = Field(..., max_length=300)
+    results: list[dict] = Field(default_factory=list, max_length=20)
+    read: bool = True  # also open the first pages, in a fresh hidden browser
+
+
+@app.post("/search/answer")
+def search_answer(body: SearchAnswerIn):
+    """Asked for: the AI chosen in Settings answers from the results, with numbered sources."""
+    from walaa.find import searchengine
+    from walaa.tools.registry import ToolError
+
+    try:
+        return searchengine.answer(body.q, body.results, body.read)
+    except ToolError as e:
+        raise HTTPException(400, str(e)) from None
 
 
 @app.get("/demo")

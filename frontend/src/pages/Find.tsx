@@ -155,7 +155,7 @@ export default function Find() {
   const navigate = useNavigate();
   const byPicture = !id && params.get("by") === "picture";
   return (
-    <Stack spacing={3} sx={{ maxWidth: 1300 }}>
+    <Stack spacing={3} sx={{ maxWidth: byPicture ? "none" : 1300 }}>
       <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 1 }}>
         <Typography variant="h5">Find anything</Typography>
         <ToggleButtonGroup

@@ -13,6 +13,7 @@ const Agents = lazy(() => import("./pages/Agents"));
 const Automations = lazy(() => import("./pages/Automations"));
 const EditorPage = lazy(() => import("./editor/EditorPage"));
 const Find = lazy(() => import("./pages/Find"));
+const Search = lazy(() => import("./pages/Search"));
 const History = lazy(() => import("./pages/History"));
 const Settings = lazy(() => import("./pages/Settings"));
 const Setup = lazy(() => import("./pages/Setup"));
@@ -40,6 +41,7 @@ export default function App() {
           <Route path="teach" element={<Teach />} />
           <Route path="teach/desktop" element={<TeachDesktop />} />
           <Route path="sites" element={<Navigate to="/tools/sites" replace />} />
+          <Route path="search" element={<Search />} />
           <Route path="find" element={<Find />} />
           <Route path="find/:id" element={<Find />} />
           <Route path="inspect" element={<Navigate to="/history/steps" replace />} />

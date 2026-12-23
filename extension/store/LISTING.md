@@ -24,9 +24,10 @@ Walaa is an assistant that runs on your own computer. This extension connects Ch
   the clicks and the text you typed into steps you can read and change before it ever runs them.
 - Read this page: hand Walaa the page you are on (its text and links), once, when you press the
   button. Use it on a shop's list of offers, then let Walaa compare them.
-- Walaa search, your new tab: search with your own search engine (SearXNG or Brave, set in
-  Walaa) through your Walaa, web or pictures; or open Google in the tab as usual. Type w and a
-  space in the address bar to search from there.
+- Walaa search, your new tab: a full search page on your own search engine (SearXNG or Brave,
+  set in Walaa): All, Images, News, Videos, more pages, time and language, suggestions, a
+  knowledge panel and, when you ask, an answer by your AI with its sources. Or open Google in the
+  tab as usual. Type w and a space in the address bar to search from there, with suggestions.
 - Find by picture, live: when you ask in Walaa, the extension opens each result's page in a small
   minimized window, reads its photo, price and stock, and closes it. Only on sites you allowed.
 

@@ -16,6 +16,7 @@ import SettingsOutlined from "@mui/icons-material/SettingsOutlined";
 import GroupOutlined from "@mui/icons-material/GroupOutlined";
 import DnsOutlined from "@mui/icons-material/DnsOutlined";
 import TravelExploreOutlined from "@mui/icons-material/TravelExploreOutlined";
+import SearchOutlined from "@mui/icons-material/SearchOutlined";
 import {
   AppBar,
   Badge,
@@ -87,6 +88,7 @@ const GROUPS: [string, Item[]][] = [
     "Run",
     [
       { to: "/automations", label: "Automations", icon: <AutoModeOutlined /> },
+      { to: "/search", label: "Search", icon: <SearchOutlined /> },
       { to: "/find", label: "Find for me", icon: <TravelExploreOutlined /> },
       { to: "/history", label: "History", icon: <HistoryOutlined /> },
     ],

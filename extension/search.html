@@ -9,48 +9,97 @@
         color-scheme: light dark;
         --accent: #6d5dfc;
         --line: #8883;
+        --soft: #8881;
         --muted: #888;
+        --ok: #2e9d5b;
         font-family: system-ui, "Segoe UI", sans-serif;
       }
       body {
         margin: 0;
       }
+      a {
+        color: var(--accent);
+      }
+      kbd {
+        border: 1px solid var(--line);
+        border-bottom-width: 2px;
+        border-radius: 4px;
+        padding: 0 5px;
+        font-size: 12px;
+      }
       main {
-        max-width: 860px;
+        max-width: 1240px;
         margin: 0 auto;
-        padding: 12vh 20px 40px;
+        padding: 14vh 24px 60px;
       }
       main.has {
-        padding-top: 24px;
+        padding-top: 18px;
       }
       h1 {
-        font-size: 28px;
-        font-weight: 650;
-        margin: 0 0 18px;
+        font-size: 52px;
+        font-weight: 750;
+        letter-spacing: -1.5px;
+        margin: 0 0 22px;
         text-align: center;
       }
-      h1 span {
+      h1 span,
+      .logo {
         color: var(--accent);
+      }
+      .top {
+        display: flex;
+        align-items: center;
+        gap: 18px;
+      }
+      .logo {
+        display: none;
+        font-size: 26px;
+        font-weight: 750;
+        letter-spacing: -0.8px;
+        background: none;
+        border: 0;
+        cursor: pointer;
+        padding: 0;
       }
       main.has h1 {
         display: none;
       }
+      main.has .logo {
+        display: block;
+      }
       form {
+        position: relative;
+        flex: 1;
         display: flex;
         gap: 8px;
+        max-width: 760px;
+        margin: 0 auto;
+      }
+      main.has form {
+        margin: 0;
+      }
+      .box {
+        flex: 1;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        border: 1px solid var(--line);
+        border-radius: 28px;
+        padding: 4px 6px 4px 18px;
+        box-shadow: 0 2px 10px #0001;
+      }
+      .box:focus-within {
+        border-color: var(--accent);
       }
       input[type="search"] {
         flex: 1;
         font: inherit;
         font-size: 17px;
-        padding: 12px 16px;
-        border: 1px solid var(--line);
-        border-radius: 24px;
+        padding: 10px 0;
+        border: 0;
         outline: none;
         background: transparent;
-      }
-      input[type="search"]:focus {
-        border-color: var(--accent);
+        min-width: 0;
       }
       button {
         font: inherit;
@@ -59,122 +108,491 @@
         border-radius: 20px;
         padding: 8px 14px;
         cursor: pointer;
+        color: inherit;
       }
       button.main {
         background: var(--accent);
         border-color: var(--accent);
         color: #fff;
       }
-      .tabs {
-        display: flex;
-        gap: 6px;
-        margin: 14px 0 4px;
-        justify-content: center;
+      button.icon {
+        border: 0;
+        padding: 6px 10px;
+        font-size: 18px;
+        border-radius: 50%;
       }
-      main.has .tabs {
-        justify-content: flex-start;
-      }
-      .tabs button[aria-pressed="true"] {
+      button:hover {
         border-color: var(--accent);
+      }
+      #suggest {
+        position: absolute;
+        top: 100%;
+        left: 0;
+        right: 0;
+        z-index: 5;
+        list-style: none;
+        margin: 4px 0 0;
+        padding: 6px 0;
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        background: Canvas;
+        box-shadow: 0 8px 24px #0003;
+      }
+      #suggest li {
+        padding: 8px 18px;
+        cursor: pointer;
+      }
+      #suggest li[aria-selected="true"],
+      #suggest li:hover {
+        background: var(--soft);
+      }
+      .bar {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+        border-bottom: 1px solid var(--line);
+        margin: 14px 0 10px;
+        padding-bottom: 6px;
+      }
+      main:not(.has) .bar {
+        display: none;
+      }
+      .bar .tab {
+        border: 0;
+        border-radius: 0;
+        border-bottom: 3px solid transparent;
+        padding: 8px 12px;
+      }
+      .bar .tab[aria-pressed="true"] {
+        border-bottom-color: var(--accent);
         color: var(--accent);
+        font-weight: 600;
+      }
+      .bar .grow {
+        flex: 1;
+      }
+      select {
+        font: inherit;
+        font-size: 14px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 5px 8px;
+        background: transparent;
+        color: inherit;
       }
       .note {
         color: var(--muted);
         font-size: 13px;
         text-align: center;
-        margin: 10px 0;
+        margin: 14px 0;
       }
       main.has .note {
         text-align: start;
       }
+      .error {
+        color: #d6336c;
+      }
+      .layout {
+        display: grid;
+        grid-template-columns: minmax(0, 760px) minmax(0, 400px);
+        gap: 36px;
+        align-items: start;
+      }
+      .layout.wide {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      @media (max-width: 1000px) {
+        .layout {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
+      .card {
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        padding: 14px 16px;
+        margin-bottom: 14px;
+      }
+      .card.ai.done {
+        border-color: var(--accent);
+      }
+      .card h3 {
+        margin: 0;
+        font-size: 15px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .card h3 .grow {
+        flex: 1;
+      }
+      .card label {
+        font-size: 12px;
+        font-weight: 400;
+        color: var(--muted);
+      }
+      .answer {
+        line-height: 1.7;
+        margin: 8px 0 0;
+      }
+      .answer sup a {
+        text-decoration: none;
+        padding: 0 2px;
+      }
+      .chips {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+        margin-top: 8px;
+      }
+      .chip {
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 4px 10px;
+        font-size: 12px;
+        text-decoration: none;
+        color: inherit;
+      }
       ol {
         list-style: none;
         padding: 0;
-        margin: 12px 0;
+        margin: 0;
       }
       li.web {
         display: flex;
-        gap: 12px;
-        padding: 12px 0;
-        border-bottom: 1px solid var(--line);
+        gap: 16px;
+        padding: 12px 8px;
+        margin: 0 -8px;
+        border-radius: 10px;
       }
-      li.web img {
-        width: 72px;
-        height: 72px;
-        object-fit: cover;
-        border-radius: 8px;
+      li.on {
+        outline: 2px solid var(--accent);
+      }
+      li.web .site {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 13px;
+      }
+      .letter {
+        width: 26px;
+        height: 26px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        background: var(--soft);
+        color: var(--muted);
+        font-weight: 700;
+        font-size: 12px;
+        text-transform: uppercase;
         flex: none;
       }
-      li.web a {
-        font-size: 17px;
-        color: var(--accent);
-        text-decoration: none;
-      }
-      li.web a:hover {
-        text-decoration: underline;
-      }
-      li.web .host {
+      li.web .path {
         color: var(--muted);
         font-size: 12px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        max-width: 560px;
+      }
+      li.web .t {
+        display: block;
+        font-size: 19px;
+        line-height: 1.35;
+        margin-top: 6px;
+        text-decoration: none;
+      }
+      li.web .t:hover {
+        text-decoration: underline;
       }
       li.web p {
         margin: 4px 0 0;
         font-size: 14px;
+        color: var(--muted);
+      }
+      li.web img {
+        width: 104px;
+        height: 104px;
+        object-fit: cover;
+        border-radius: 10px;
+        flex: none;
+        margin-top: 6px;
       }
       ol.pics {
-        display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-        gap: 10px;
+        column-width: 220px;
+        column-gap: 8px;
       }
-      ol.pics a {
-        display: block;
-        color: inherit;
-        text-decoration: none;
-        font-size: 12px;
+      ol.pics li {
+        break-inside: avoid;
+        margin-bottom: 8px;
+        border-radius: 10px;
+        overflow: hidden;
+        position: relative;
+        cursor: zoom-in;
+        background: var(--soft);
       }
       ol.pics img {
         width: 100%;
-        aspect-ratio: 1;
-        object-fit: cover;
-        border-radius: 8px;
-        background: #8882;
         display: block;
       }
-      ol.pics span {
-        display: block;
-        overflow: hidden;
+      ol.pics .cap {
+        position: absolute;
+        inset: auto 0 0 0;
+        padding: 6px 8px;
+        font-size: 12px;
+        color: #fff;
+        background: linear-gradient(transparent, #000b);
+        opacity: 0;
+        transition: opacity 0.15s;
         white-space: nowrap;
+        overflow: hidden;
         text-overflow: ellipsis;
+      }
+      ol.pics li:hover .cap {
+        opacity: 1;
+      }
+      ol.vids {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+        gap: 16px;
+      }
+      ol.vids a {
+        display: block;
+        color: inherit;
+        text-decoration: none;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        overflow: hidden;
+      }
+      ol.vids .thumb {
+        position: relative;
+        aspect-ratio: 16 / 9;
+        background: var(--soft);
+      }
+      ol.vids .thumb img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+      }
+      ol.vids .dur {
+        position: absolute;
+        right: 6px;
+        bottom: 6px;
+        background: #000c;
+        color: #fff;
+        font-size: 12px;
+        padding: 1px 6px;
+        border-radius: 4px;
+      }
+      ol.vids .txt {
+        padding: 10px 12px;
+        font-size: 14px;
+      }
+      ol.vids .txt small {
+        display: block;
+        color: var(--muted);
         margin-top: 4px;
       }
-      .error {
-        color: #d6336c;
+      .more {
+        text-align: center;
+        margin: 20px 0;
+      }
+      .related {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+        gap: 8px;
+        margin-top: 8px;
+      }
+      .related button {
+        text-align: start;
+        border-radius: 22px;
+        background: var(--soft);
+        border-color: transparent;
+      }
+      .panel img {
+        width: calc(100% + 32px);
+        margin: -14px -16px 12px;
+        max-height: 240px;
+        object-fit: cover;
+        display: block;
+        border-radius: 14px 14px 0 0;
+      }
+      .panel h2 {
+        margin: 0 0 6px;
+        font-size: 22px;
+      }
+      .panel dl {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        gap: 4px 12px;
+        font-size: 14px;
+        margin: 12px 0 0;
+      }
+      .panel dt {
+        font-weight: 650;
+      }
+      .panel dd {
+        margin: 0;
+      }
+      dialog {
+        border: 0;
+        border-radius: 16px;
+        padding: 0;
+        max-width: 92vw;
+        box-shadow: 0 20px 60px #0007;
+      }
+      dialog::backdrop {
+        background: #000a;
+      }
+      .view {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 300px;
+      }
+      .view .pic {
+        background: #000;
+        display: grid;
+        place-items: center;
+        min-height: 300px;
+      }
+      .view .pic img {
+        max-width: 100%;
+        max-height: 80vh;
+        display: block;
+      }
+      .view .side {
+        padding: 20px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .view .side a.btn {
+        text-align: center;
+        text-decoration: none;
+        border-radius: 20px;
+        padding: 8px 14px;
+      }
+      .skel {
+        height: 14px;
+        border-radius: 7px;
+        background: linear-gradient(90deg, var(--soft), #8882, var(--soft));
+        background-size: 200% 100%;
+        animation: sk 1.2s infinite;
+        margin: 8px 0;
+      }
+      @keyframes sk {
+        to {
+          background-position: -200% 0;
+        }
+      }
+      [hidden] {
+        display: none !important;
       }
     </style>
   </head>
   <body>
     <main id="main">
       <h1><span>Walaa</span> search</h1>
-      <form id="form">
-        <input
-          id="q"
-          type="search"
-          placeholder="Search privately, with your search engine…"
-          autocomplete="off"
-          autofocus
-          dir="auto"
-        />
-        <button class="main" type="submit">Search</button>
-        <button id="google" type="button" title="Opens Google in this tab, as if you typed it there">Google</button>
-      </form>
-      <div class="tabs" role="group" aria-label="What to find">
-        <button id="kindWeb" type="button" aria-pressed="true">Web</button>
-        <button id="kindImages" type="button" aria-pressed="false">Pictures</button>
-        <button id="byPicture" type="button" title="Find with a picture in the Walaa app">Find by picture</button>
+      <div class="top">
+        <button id="home" class="logo" type="button" title="Walaa search">Walaa</button>
+        <form id="form" autocomplete="off">
+          <div class="box">
+            <input
+              id="q"
+              type="search"
+              placeholder="Search the web with Walaa"
+              autofocus
+              dir="auto"
+              role="combobox"
+              aria-autocomplete="list"
+              aria-controls="suggest"
+              aria-expanded="false"
+            />
+            <button
+              id="byPicture"
+              class="icon"
+              type="button"
+              title="Search by picture (the Walaa app)"
+              aria-label="Search by picture"
+            >
+              📷
+            </button>
+            <button class="main" type="submit">Search</button>
+          </div>
+          <button id="google" type="button" title="Opens Google in this tab, as if you typed it there">Google</button>
+          <ul id="suggest" role="listbox" hidden></ul>
+        </form>
       </div>
-      <p id="note" class="note">Searched by your Walaa, with the search engine of Settings → AI (SearXNG is free and private).</p>
-      <ol id="results"></ol>
+      <div class="bar" role="group" aria-label="What to find">
+        <button class="tab" data-tab="all" type="button" aria-pressed="true">All</button>
+        <button class="tab" data-tab="images" type="button" aria-pressed="false">Images</button>
+        <button class="tab" data-tab="news" type="button" aria-pressed="false">News</button>
+        <button class="tab" data-tab="videos" type="button" aria-pressed="false">Videos</button>
+        <span class="grow"></span>
+        <select id="time" aria-label="Time">
+          <option value="">Any time</option>
+          <option value="day">Past day</option>
+          <option value="week">Past week</option>
+          <option value="month">Past month</option>
+          <option value="year">Past year</option>
+        </select>
+        <select id="lang" aria-label="Language">
+          <option value="">Any language</option>
+          <option value="en">English</option>
+          <option value="ar">العربية</option>
+          <option value="fr">Français</option>
+          <option value="es">Español</option>
+          <option value="de">Deutsch</option>
+        </select>
+      </div>
+      <p id="note" class="note">
+        Your own search engine, through your Walaa (Settings → AI: SearXNG or Brave). Press <kbd>/</kbd> to search, <kbd>↓</kbd>
+        <kbd>↑</kbd> to move through the results. Safe search is on.
+      </p>
+      <div id="layout" class="layout">
+        <div>
+          <p id="fix" class="note" hidden></p>
+          <div id="ai" class="card ai" hidden>
+            <h3>
+              ✨ <span class="grow">Answer with AI</span>
+              <label><input id="always" type="checkbox" /> every search</label>
+              <button id="ask" class="main" type="button">Answer</button>
+            </h3>
+            <div id="aiBody">
+              <p class="note">The AI of Walaa's Settings reads the first results and pages, and answers with numbered sources.</p>
+            </div>
+          </div>
+          <ol id="results"></ol>
+          <div class="more"><button id="more" type="button" hidden>More results</button></div>
+          <section id="relatedBox" hidden>
+            <h3>Related searches</h3>
+            <div id="related" class="related"></div>
+          </section>
+        </div>
+        <aside id="side"></aside>
+      </div>
     </main>
+    <dialog id="view">
+      <div class="view">
+        <div class="pic"><img id="viewImg" alt="" referrerpolicy="no-referrer" /></div>
+        <div class="side">
+          <div style="display: flex; justify-content: space-between; gap: 8px">
+            <strong id="viewTitle" dir="auto"></strong>
+            <button id="viewClose" class="icon" type="button" aria-label="Close">✕</button>
+          </div>
+          <span id="viewHost" class="note" style="margin: 0; text-align: start"></span>
+          <a
+            id="viewVisit"
+            class="btn main"
+            style="background: var(--accent); color: #fff"
+            target="_blank"
+            rel="noopener noreferrer"
+            >Visit the page</a
+          >
+          <button id="viewSimilar" type="button">Find look-alikes (Walaa app)</button>
+        </div>
+      </div>
+    </dialog>
     <script src="search.js"></script>
   </body>
 </html>

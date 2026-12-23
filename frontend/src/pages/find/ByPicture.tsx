@@ -447,6 +447,15 @@ export default function ByPicture() {
     await take({ upload: await readFile(f), name: f.name });
   }
 
+  // A picture from Walaa search ("Find look-alikes"): taken from its address.
+  const fromUrl = params.get("url");
+  useEffect(() => {
+    if (!fromUrl?.startsWith("https://")) return;
+    setParams({ by: "picture" }, { replace: true });
+    void take({ url: fromUrl });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per address given
+  }, [fromUrl]);
+
   // A picture pasted anywhere on the page (Ctrl+V) is taken too.
   useEffect(() => {
     const paste = (e: ClipboardEvent) => {
