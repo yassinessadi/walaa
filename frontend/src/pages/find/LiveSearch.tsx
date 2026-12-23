@@ -64,7 +64,11 @@ const SOURCE_LABEL: Record<string, string> = {
   google: "Google Cloud Vision",
 };
 const CLOUD = new Set(["claude", "gemini"]);
-const PAUSE_MS = 350; // a moment to see each batch before the next
+const PAUSE_MS = 350;
+// From how alike a picture is kept, by kind, until you move the slider: the same product looks
+// almost the same; two cats of a kind, or two views of a place, look alike but less.
+const CLOSE_BY_KIND: Record<string, number> = { place: 75, "plant or animal": 75 };
+const closeFor = (kind: string) => CLOSE_BY_KIND[kind] ?? 83; // a moment to see each batch before the next
 
 type Ask = { what: "think" | "see" | "google"; model: string };
 type Visit = { ok: boolean; pages?: Record<string, string>[]; needs?: string[]; error?: string };
@@ -157,6 +161,7 @@ export default function LiveSearch({
   const [atOnce, setAtOnce] = useState(3);
   const [tries, setTries] = useState(24);
   const [close, setClose] = useState(83);
+  const closeMoved = useRef(false); // you moved the slider: the kind no longer changes it
   const [parts, setParts] = useState(true);
   const [pages, setPages] = useState(false);
   const [ask, setAsk] = useState<Ask | null>(null);
@@ -198,6 +203,9 @@ export default function LiveSearch({
     setAgreed(new Set());
     setSources(["walaa"]);
   }, [id]);
+  useEffect(() => {
+    if (!closeMoved.current) setClose(closeFor(kind));
+  }, [kind]);
   const boxKey = box ? box.map((v) => v.toFixed(3)).join(",") : "";
   useEffect(() => {
     // another part picked: describe and look again for it
@@ -260,6 +268,7 @@ export default function LiveSearch({
     };
     setTiles({});
     let done = 0;
+    let keepAt = close / 100; // may follow the kind the model sees (until you move the slider)
     let all: PictureImage[] = [];
 
     // the pictures of some searches, at once: as many as you chose, spread over them, none twice
@@ -315,7 +324,7 @@ export default function LiveSearch({
               } catch (err) {
                 check = { score: null, objects: [], image: "", why: friendlyError(messageOf(err)) };
               }
-              const kept = typeof check.score === "number" && check.score >= close / 100;
+              const kept = typeof check.score === "number" && check.score >= keepAt;
               put(p, { state: check.score === null ? "failed" : kept ? "kept" : "dropped", check });
               setLens(p);
               setChecked(++done);
@@ -339,6 +348,10 @@ export default function LiveSearch({
         try {
           const d = await api.describePicture(id, { think, kind, words, send: CLOUD.has(think), box });
           setDescribed(d);
+          if (kind === "auto" && d.kind) {
+            setKind(d.kind);
+            if (!closeMoved.current) keepAt = closeFor(d.kind) / 100;
+          }
           qs = [...qs, ...d.searches.filter((x) => !qs.some((y) => y.toLowerCase() === x.toLowerCase()))].slice(0, 8);
           setSearches(qs);
           setLearned([`Round 1: it sees ${d.summary || "your picture"} → ${d.searches.map((x) => `“${x}”`).join(", ")}`]);
@@ -356,12 +369,19 @@ export default function LiveSearch({
       // more rounds: learn from the kept pictures, search better, look again
       const tried = [...qs];
       for (let n = 2; n <= rounds && !stop.current && useWalaa; n++) {
-        const kept = keptNow();
+        // the kept pictures; when none reached your score, the closest ones (as Classic does)
+        let kept = keptNow();
+        const fromClosest = !kept.length;
+        if (fromClosest)
+          kept = all
+            .filter((p) => typeof T[tileKey(p)]?.check?.score === "number")
+            .sort((a, b) => (T[tileKey(b)].check?.score ?? 0) - (T[tileKey(a)].check?.score ?? 0))
+            .slice(0, 4);
         if (!kept.length) {
-          setLearned((l) => [...l, `Round ${n}: no kept pictures to learn from, so it stopped.`]);
+          setLearned((l) => [...l, `Round ${n}: no pictures to learn from, so it stopped.`]);
           break;
         }
-        setLearned((l) => [...l, `Round ${n}: learning from the ${kept.length} kept pictures…`]);
+        setLearned((l) => [...l, `Round ${n}: learning from the ${kept.length} ${fromClosest ? "closest" : "kept"} pictures…`]);
         const got = await api.pictureLearn(id, {
           think,
           titles: kept.slice(0, 8).map((p) => T[tileKey(p)].check?.page?.title || p.title),
@@ -454,7 +474,7 @@ export default function LiveSearch({
           see,
           atOnce,
           tries,
-          close,
+          close: Math.round(keepAt * 100),
           searches: tried,
           pages,
           sources,
@@ -699,7 +719,10 @@ export default function LiveSearch({
               min={60}
               max={99}
               value={close}
-              onChange={(_, v) => setClose(v as number)}
+              onChange={(_, v) => {
+                closeMoved.current = true;
+                setClose(v as number);
+              }}
               aria-label="Keep from"
             />
           </Labelled>
