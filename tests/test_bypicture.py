@@ -248,3 +248,108 @@ def test_one_site_does_not_fill_the_list(here, monkeypatch):
     monkeypatch.setattr(ws, "engine_results", results)
     found = bypicture.search(pid, {"words": "bag", "web": True})
     assert [r["title"] for r in found["results"]] == ["Bag 0", "Bag 1", "Bag 2", "Other"]
+
+
+def test_reading_pages_adds_price_stock_and_the_real_photo(here, monkeypatch):
+    from walaa.find import productpage
+
+    pid = bypicture.take(upload=base64.b64encode(png(RED)).decode())["id"]
+    monkeypatch.setattr(bypicture, "_searxng", lambda: False)
+    monkeypatch.setattr(ws, "public_url", lambda url: url)
+    monkeypatch.setattr(
+        ws,
+        "engine_results",
+        lambda q, http=None, category="", limit=8: [
+            {"title": "Bag A", "url": "https://a.test/bag", "image": "https://img.test/blue.png"},
+            {"title": "Bag B", "url": "https://b.test/bag", "image": "https://img.test/pink.png"},
+        ],
+    )
+    pics = {
+        "https://img.test/blue.png": png(BLUE),
+        "https://img.test/pink.png": png(PINK),
+        "https://a.test/real.jpg": png(RED),  # the page's real photo is the same red bag
+    }
+    monkeypatch.setattr(bypicture, "_fetch", lambda url, limit, http=None: pics.get(url))
+    read = []
+
+    def reader(urls, each=None, show=False):
+        read.append(list(urls))
+        pages = {
+            "https://a.test/bag": {"photo": "https://a.test/real.jpg", "price": 450.0, "currency": "MAD", "stock": "in stock"},
+            "https://b.test/bag": {"price": 300.0, "currency": "MAD", "stock": "out of stock"},
+        }
+        for u in urls:
+            each(u, pages[u])
+        return pages
+
+    monkeypatch.setattr(productpage, "read", reader)
+    found = bypicture.search(pid, {"words": "bag", "web": True, "read": True, "readCount": 5})
+    assert read == [["https://b.test/bag", "https://a.test/bag"]]  # the closest first (pink before blue)
+    a = next(r for r in found["results"] if r["title"] == "Bag A")
+    assert a["photoChecked"] and a["image"] == "https://a.test/real.jpg" and a["price"] == 450.0 and a["stock"] == "in stock"
+    assert found["results"][0]["title"] == "Bag A"  # its real photo made it the closest
+    b = next(r for r in found["results"] if r["title"] == "Bag B")
+    assert b["stock"] == "out of stock" and not b.get("photoChecked")
+    assert found["request"]["read"] is True
+
+
+def test_no_browser_keeps_the_results(here, monkeypatch):
+    from walaa.find import productpage
+
+    pid = bypicture.take(upload=base64.b64encode(png(RED)).decode())["id"]
+    monkeypatch.setattr(bypicture, "_searxng", lambda: False)
+    monkeypatch.setattr(ws, "public_url", lambda url: url)
+    monkeypatch.setattr(
+        ws,
+        "engine_results",
+        lambda q, http=None, category="", limit=8: [{"title": "Bag", "url": "https://a.test/b", "image": ""}],
+    )
+
+    def broken(urls, each=None, show=False):
+        raise RuntimeError("no chromium")
+
+    monkeypatch.setattr(productpage, "read", broken)
+    found = bypicture.search(pid, {"words": "bag", "web": True, "read": True})
+    assert [r["title"] for r in found["results"]] == ["Bag"]
+
+
+def test_the_ai_reads_pages_without_product_data(here, monkeypatch):
+    from walaa.core import settings
+    from walaa.find import productpage
+
+    pid = bypicture.take(upload=base64.b64encode(png(RED)).decode())["id"]
+    monkeypatch.setattr(bypicture, "_searxng", lambda: False)
+    monkeypatch.setattr(bypicture, "_fetch", lambda url, limit, http=None: None)
+    monkeypatch.setattr(ws, "public_url", lambda url: url)
+    monkeypatch.setattr(
+        ws,
+        "engine_results",
+        lambda q, http=None, category="", limit=8: [
+            {"title": "Plain", "url": "https://p.test/bag", "image": ""},
+            {"title": "Shop", "url": "https://s.test/bag", "image": ""},
+        ],
+    )
+    pages = {"https://p.test/bag": {"text": "Red bag, 450 DH, in stock"}, "https://s.test/bag": {"price": 300.0}}
+
+    def reader(urls, each=None, show=False):
+        for u in urls:
+            each(u, pages[u])
+        return pages
+
+    asked = []
+    monkeypatch.setattr(productpage, "read", reader)
+    monkeypatch.setattr(settings, "ai_ready", lambda p=None: True)
+    monkeypatch.setattr(
+        productpage, "ai_read", lambda url, text: asked.append(url) or {"price": 450.0, "currency": "MAD", "byAI": True}
+    )
+    found = bypicture.search(pid, {"words": "bag", "web": True, "read": True})
+    assert asked == ["https://p.test/bag"]  # only the page without product data
+    plain = next(r for r in found["results"] if r["title"] == "Plain")
+    assert plain["price"] == 450.0 and plain["priceByAI"] and "text" not in plain
+    shop = next(r for r in found["results"] if r["title"] == "Shop")
+    assert shop["price"] == 300.0 and not shop.get("priceByAI")
+
+    monkeypatch.setattr(settings, "ai_ready", lambda p=None: False)  # no AI: nothing asked, results stay
+    asked.clear()
+    bypicture.search(pid, {"words": "bag", "web": True, "read": True})
+    assert asked == []

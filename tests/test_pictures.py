@@ -156,12 +156,19 @@ def test_onnx_that_cannot_load_is_not_ready(tmp_path, monkeypatch):
     monkeypatch.setattr(pictures, "_has", lambda m: True)
     monkeypatch.setattr(pictures, "_LOADED", set())
 
-    def broken(name):
-        raise ImportError("DLL load failed while importing onnxruntime_pybind11_state")
+    real_import = importlib.import_module
+
+    def broken(name, *a):
+        if name == "onnxruntime":
+            raise ImportError("DLL load failed while importing onnxruntime_pybind11_state")
+        return real_import(name, *a)
 
     monkeypatch.setattr(importlib, "import_module", broken)
     ok, why = pictures.engine_ready("onnx")
     assert not ok and "Visual C++ Redistributable" in why
+    monkeypatch.setattr(pictures, "ollama_model", lambda http=None: "")
+    onnx = next(e for e in pictures.status()["engines"] if e["name"] == "onnx")
+    assert onnx["needs"] == "vcredist"  # the page shows Microsoft's runtime, not Install again
     with pytest.raises(toolkit.ToolError, match="Visual C"):
         pictures._onnx("clip-vision.onnx")
     monkeypatch.setattr(importlib, "import_module", lambda name: None)

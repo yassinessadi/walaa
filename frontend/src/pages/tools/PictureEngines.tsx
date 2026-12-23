@@ -102,10 +102,41 @@ export default function PictureEnginesPanel({ onChanged }: { onChanged: () => vo
                     ))}
                   </TextField>
                 )}
-                {!e.ready && e.why && !e.job && (
-                  <Typography variant="body2" sx={{ mt: 0.5 }}>
-                    {e.why}
-                  </Typography>
+                {!e.ready && e.needs === "vcredist" ? (
+                  <Alert
+                    severity="warning"
+                    sx={{ mt: 1 }}
+                    action={
+                      <Stack spacing={0.5}>
+                        <Button
+                          size="small"
+                          color="inherit"
+                          variant="outlined"
+                          href="https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          Get it from Microsoft
+                        </Button>
+                        <Button size="small" color="inherit" onClick={load}>
+                          Check again
+                        </Button>
+                      </Stack>
+                    }
+                  >
+                    It is installed, but Windows is missing Microsoft&apos;s C++ runtime that it needs. On Microsoft&apos;s page,
+                    download <b>Visual C++ Redistributable, X64</b> (vc_redist.x64.exe), run it, then press Check again (or
+                    restart Walaa).
+                  </Alert>
+                ) : (
+                  !e.ready &&
+                  e.why &&
+                  e.job?.state !== "installing" &&
+                  e.job?.state !== "failed" && (
+                    <Typography variant="body2" sx={{ mt: 0.5 }}>
+                      {e.why}
+                    </Typography>
+                  )
                 )}
                 {e.job?.state === "installing" && (
                   <Box sx={{ mt: 1 }}>
@@ -127,7 +158,7 @@ export default function PictureEnginesPanel({ onChanged }: { onChanged: () => vo
                   </Alert>
                 )}
               </Box>
-              {e.installable && !e.ready && e.job?.state !== "installing" && (
+              {e.installable && !e.ready && e.needs !== "vcredist" && e.job?.state !== "installing" && (
                 <Button size="small" variant="outlined" onClick={() => run(() => api.installPictureEngine(e.name))}>
                   {e.job?.state === "failed" ? "Try again" : "Install"}
                 </Button>

@@ -172,8 +172,10 @@ def engines() -> dict:
     from walaa.core import settings as _s
     from walaa.tools import images, pictures
 
-    ready = {n: pictures.engine_ready(n)[0] for n in pictures.ENGINES}
+    checked = {n: pictures.engine_ready(n) for n in pictures.ENGINES}
+    ready = {n: ok for n, (ok, _) in checked.items()}
     return {
+        "whyNot": {n: why for n, (ok, why) in checked.items() if not ok and n != "ollama"},
         "vectors": [n for n in ("onnx", "ultralytics") if ready.get(n)],
         "naming": bool(ready.get("ollama")),
         "objects": [n for n in ("onnx", "ultralytics", "ollama") if ready.get(n)],
@@ -454,8 +456,8 @@ def _web_round(queries: list[str], rows, seen: set, hosts: dict, n: int, count: 
                         "url": url,
                         "image": r.get("image") or "",
                         "description": r.get("snippet", ""),
-                        "round": n,
                         "query": query,
+                        **({"round": n} if n else {}),
                     }
                 )
     return found
@@ -593,6 +595,110 @@ def _deep(p, words, q, vector, words_v, rows, seen, hosts, rounds, req, publish,
     return (next(iter(rounds[0]["queries"]), "") if rounds and rounds[0]["queries"] else ""), summary, seen_thing
 
 
+MAX_READ = 10
+
+
+def _vector_of(data: bytes, vector):
+    """A picture fetched into memory, as a vector (through a temporary file, removed at once)."""
+    import tempfile
+
+    _check_picture(data)
+    with tempfile.TemporaryDirectory() as tmp:
+        f = Path(tmp) / "photo.img"
+        f.write_bytes(data)
+        return vector(f)
+
+
+def _read_pages(rows, req, q, vector, words_v, publish, query="", http=None):
+    """Open the closest results' pages (hidden, no cookies, read only) for the real photo, price,
+    currency, stock and brand; the real photo is compared with yours and its score kept if closer."""
+    from walaa.find import productpage
+    from walaa.find.websearch import public_url
+
+    most = max(1, min(int(req.get("readCount") or 6), MAX_READ))
+    best = sorted(
+        (r for r in rows if r["where"] != "folder" and r.get("url", "").startswith("http")),
+        key=lambda r: (r.get("score") is None, -(r.get("score") or 0)),
+    )
+    pick = [r for r in best if public_url(r["url"])][:most]
+    if not pick:
+        return
+    by_url = {r["url"]: r for r in pick}
+    _step(f"Reading the {len(pick)} closest pages in a hidden browser (no cookies, nothing clicked)")
+    publish(rows, query=query, reading=True)
+    done = [0]
+
+    def each(url, info):
+        r = by_url.get(url)
+        if r is None:
+            return
+        done[0] += 1
+        r["read"] = True
+        for k in ("price", "currency", "stock", "brand"):
+            if info.get(k):
+                r[k] = info[k]
+        if info.get("title") and not r.get("title"):
+            r["title"] = info["title"]
+        photo = info.get("photo")
+        if photo and q is not None:
+            data = _fetch(photo, MAX_THUMB, http)
+            if data:
+                try:
+                    v = _vector_of(data, vector)
+                except Exception:  # noqa: BLE001 - a photo that can't be read: keep the thumbnail
+                    v = None
+                if v is not None:
+                    seen = {"_v": v}
+                    _score([seen], q, words_v)
+                    r["photoChecked"] = True
+                    r["image"] = photo
+                    if seen["score"] >= (r.get("score") or 0):
+                        r["score"], r["_v"] = seen["score"], v
+        elif photo and not r.get("image"):
+            r["image"] = photo
+        bits = [f"{r['price']:g} {r.get('currency', '')}".strip() if r.get("price") else "", r.get("stock") or ""]
+        _step(f"Read {done[0]}/{len(pick)}: {_host(url)}" + (f" ({', '.join(b for b in bits if b)})" if any(bits) else ""))
+        publish(rows, query=query, reading=True)
+
+    try:
+        got = productpage.read(list(by_url), each=each, show=bool(req.get("watch")))
+    except Exception as e:  # noqa: BLE001 - no browser here, or it closed: the results stay as they were
+        _step(f"Couldn't read the pages ({type(e).__name__}): the results stay as found")
+        return
+    _ai_prices(got, by_url, publish, rows, query)
+
+
+MAX_AI_READ = 6
+
+
+def _ai_prices(got: dict, by_url: dict, publish, rows, query=""):
+    """Pages without product data: the AI chosen in Settings reads their text for price and stock only."""
+    from walaa.core import settings
+    from walaa.find import productpage
+
+    plain = [(u, i["text"]) for u, i in got.items() if i.get("text") and u in by_url][:MAX_AI_READ]
+    if not plain:
+        return
+    if not settings.ai_ready():
+        _step(f"{len(plain)} page(s) show no product data; an AI in Settings could read their price")
+        return
+    _step(f"The AI reads {len(plain)} page(s) that show no product data (price and stock only)")
+    for url, text in plain:
+        try:
+            info = productpage.ai_read(url, text)
+        except Exception as e:  # noqa: BLE001 - the AI is busy or away: keep what the page said
+            _step(f"The AI couldn't read {_host(url)} ({type(e).__name__})")
+            continue
+        r = by_url[url]
+        for k in ("price", "currency", "stock", "brand"):
+            if info.get(k) and not r.get(k):
+                r[k] = info[k]
+        if info.get("price"):
+            r["priceByAI"] = True
+            _step(f"AI read {_host(url)}: {r['price']:g} {r.get('currency', '')}".strip())
+        publish(rows, query=query, reading=True)
+
+
 def search(pid: str, req: dict, http=None) -> dict:
     """The whole search, step by step (the page follows the steps live). Saved with the picture."""
     from walaa.tools import images, pictures
@@ -662,7 +768,7 @@ def search(pid: str, req: dict, http=None) -> dict:
             query = words
         if query:
             _step(f"Searching the web for “{query}”")
-            _web_round([query], rows, seen, hosts, 1, count, http)
+            _web_round([query], rows, seen, hosts, 0, count, http)  # 0: not a deep search, no rounds
             publish(rows, query=query)
         else:
             _step("To search the web, add a few words (or get a local vision model in Ollama)")
@@ -690,6 +796,8 @@ def search(pid: str, req: dict, http=None) -> dict:
             publish(rows, query=query, comparing=True)
             _thumb_vectors(web, vector, http, each=scored)
             _score(web, q, words_v)
+    if req.get("read"):
+        _read_pages(rows, req, q, vector, words_v, publish, query, http)
     rows.sort(key=lambda r: (r.get("score") is None, -(r.get("score") or 0)))
     you = {"image": f"/finds/picture/{pid}/{'part' if req.get('box') else 'image'}", "name": meta.get("name")}
     graph = similarity_map(you, rows, q) if q is not None else {"nodes": [], "links": []}
@@ -697,7 +805,23 @@ def search(pid: str, req: dict, http=None) -> dict:
     found = {
         "id": pid,
         "at": datetime.now(UTC).isoformat(timespec="seconds"),
-        "request": {k: req.get(k) for k in ("words", "folders", "web", "deep", "rounds", "google", "engine", "box", "count")},
+        "request": {
+            k: req.get(k)
+            for k in (
+                "words",
+                "folders",
+                "web",
+                "deep",
+                "rounds",
+                "read",
+                "readCount",
+                "watch",
+                "google",
+                "engine",
+                "box",
+                "count",
+            )
+        },
         "picture": {**meta, "image": you["image"]},
         "engine": engine,
         "query": query,

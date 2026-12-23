@@ -153,6 +153,8 @@ export interface PictureEngine {
   license: string;
   ready: boolean;
   why: string;
+  /** "vcredist": installed, but Windows lacks Microsoft's C++ runtime (installing again won't help) */
+  needs?: string;
   installable: boolean;
   job: { state: "installing" | "done" | "failed"; step: string; error: string; log: string } | null;
 }
@@ -977,6 +979,8 @@ export interface WatchSession {
 
 /** What Find by picture can use on this PC. */
 export interface FindPictureReady {
+  /** why an engine that compares pictures isn't ready, in plain words */
+  whyNot?: Record<string, string>;
   vectors: string[];
   naming: boolean;
   objects: string[];
@@ -1020,6 +1024,10 @@ export interface PictureSearchRequest {
   words?: string;
   deep?: boolean;
   rounds?: number;
+  read?: boolean;
+  readCount?: number;
+  /** read the pages in a window you can watch */
+  watch?: boolean;
   box?: number[] | null;
   folders?: string[];
   web?: boolean;
@@ -1039,6 +1047,15 @@ export interface PictureHit {
   score?: number;
   round?: number;
   query?: string;
+  /** read from the result's page */
+  read?: boolean;
+  price?: number;
+  currency?: string;
+  stock?: "in stock" | "out of stock" | "preorder";
+  brand?: string;
+  /** the page's real photo was compared with yours */
+  photoChecked?: boolean;
+  priceByAI?: boolean;
 }
 
 export interface MapNode {
@@ -1076,6 +1093,7 @@ export interface FindJob {
     results: PictureHit[];
     query?: string;
     comparing?: boolean;
+    reading?: boolean;
     rounds?: SearchRound[];
   };
   status: "running" | "done" | "failed";

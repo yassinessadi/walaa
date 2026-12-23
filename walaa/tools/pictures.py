@@ -168,6 +168,8 @@ def status(http=None) -> dict:
                 "license": spec.get("license", ""),
                 "ready": ok,
                 "why": why,
+                # installing again can't fix it: Windows needs Microsoft's C++ runtime first
+                "needs": "vcredist" if why == NO_RUNTIME else "",
                 "job": JOBS.get(name),
                 "installable": bool(spec["packages"] or spec["files"]),
             }

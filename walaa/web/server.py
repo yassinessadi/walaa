@@ -1711,6 +1711,9 @@ class PictureSearchIn(BaseModel):
     web: bool = True
     deep: bool = False  # several rounds: plan searches, compare, learn from the closest, search again
     rounds: int = Field(2, ge=1, le=3)
+    read: bool = False  # open the closest pages (hidden, no cookies) for the real photo, price and stock
+    readCount: int = Field(6, ge=1, le=10)
+    watch: bool = False  # read the pages in a window you can see (on this computer)
     google: bool = False  # sends the picture to Google: the page asks first
     engine: str = Field("auto", pattern=r"^(auto|onnx|ultralytics)$")
     count: int = Field(12, ge=1, le=40)

@@ -4,6 +4,7 @@ import CenterFocusStrongOutlined from "@mui/icons-material/CenterFocusStrongOutl
 import CloseOutlined from "@mui/icons-material/CloseOutlined";
 import DeleteOutlined from "@mui/icons-material/DeleteOutlined";
 import GridViewOutlined from "@mui/icons-material/GridViewOutlined";
+import VerifiedOutlined from "@mui/icons-material/VerifiedOutlined";
 import {
   Alert,
   Box,
@@ -196,8 +197,20 @@ function Picker({
   );
 }
 
+const STOCK: Record<string, ["success" | "error" | "warning", string]> = {
+  "in stock": ["success", "In stock"],
+  "out of stock": ["error", "Out of stock"],
+  preorder: ["warning", "Pre-order"],
+};
+
+const money = (h: PictureHit) =>
+  typeof h.price === "number"
+    ? `${h.price.toLocaleString(undefined, { maximumFractionDigits: 2 })}${h.currency ? ` ${h.currency}` : ""}`
+    : "";
+
 function Hit({ h }: { h: PictureHit }) {
   const [broken, setBroken] = useState(false);
+  useEffect(() => setBroken(false), [h.image]); // the page's real photo replaced the thumbnail
   const pic = !broken && shown(h.image);
   const link = linkOf(h);
   const source = h.where === "folder" ? "your folder" : (MATCH[h.match ?? ""] ?? h.where);
@@ -252,6 +265,31 @@ function Hit({ h }: { h: PictureHit }) {
           {h.round ? ` · round ${h.round}` : ""}
           {h.url ? ` · ${host(h.url)}` : h.path ? ` · ${h.path}` : ""}
         </Typography>
+        {(h.read || h.brand) && (
+          <Stack direction="row" sx={{ gap: 0.5, alignItems: "center", flexWrap: "wrap", mt: 0.75 }}>
+            {money(h) && (
+              <Tooltip title={h.priceByAI ? "The page had no product data, so the AI read this from its text" : ""}>
+                <Typography variant="body2" sx={{ fontWeight: 700, mr: 0.5 }}>
+                  {money(h)}
+                  {h.priceByAI && (
+                    <Typography component="span" variant="caption" color="text.secondary" sx={{ ml: 0.5 }}>
+                      (AI)
+                    </Typography>
+                  )}
+                </Typography>
+              </Tooltip>
+            )}
+            {h.stock && STOCK[h.stock] && (
+              <Chip size="small" variant="outlined" color={STOCK[h.stock][0]} label={STOCK[h.stock][1]} />
+            )}
+            {h.brand && <Chip size="small" variant="outlined" label={h.brand} dir="auto" />}
+            {h.photoChecked && (
+              <Tooltip title="Walaa opened the page and compared its real photo with yours">
+                <VerifiedOutlined fontSize="small" color="primary" aria-label="Photo checked on the page" />
+              </Tooltip>
+            )}
+          </Stack>
+        )}
       </Box>
     </Paper>
   );
@@ -363,6 +401,11 @@ export default function ByPicture() {
   const [deep, setDeep] = useState(true);
   const [rounds, setRounds] = useState(2);
   const [only, setOnly] = useState<string | null>(null);
+  const [read, setRead] = useState(true);
+  const [readCount, setReadCount] = useState(6);
+  const [watch, setWatch] = useState(false);
+  const [order, setOrder] = useState<"alike" | "price">("alike");
+  const [inStock, setInStock] = useState(false);
   const [engine, setEngine] = useState("auto");
   const [askGoogle, setAskGoogle] = useState(false);
   const [job, setJob] = useState<FindJob | null>(null);
@@ -505,6 +548,9 @@ export default function ByPicture() {
           web,
           deep: web && deep,
           rounds,
+          read: (web || sendToGoogle) && read,
+          readCount,
+          watch: read && watch,
           google: sendToGoogle,
           engine,
           count: 16,
@@ -681,6 +727,46 @@ export default function ByPicture() {
                       )}
                     </Stack>
                   )}
+                  {(web || google) && (
+                    <Stack direction="row" sx={{ alignItems: "center", gap: 1, pl: 4, flexWrap: "wrap" }}>
+                      <FormControlLabel
+                        control={<Switch size="small" checked={read} onChange={(e) => setRead(e.target.checked)} />}
+                        label={
+                          <Typography variant="body2">
+                            Read the best pages{" "}
+                            <Typography component="span" variant="caption" color="text.secondary">
+                              · the real photo, price and stock, in a hidden browser with no cookies
+                            </Typography>
+                          </Typography>
+                        }
+                      />
+                      {read && (
+                        <ToggleButtonGroup
+                          size="small"
+                          exclusive
+                          value={readCount}
+                          onChange={(_, v) => v && setReadCount(v)}
+                          aria-label="Pages to read"
+                        >
+                          {[4, 6, 8].map((n) => (
+                            <ToggleButton key={n} value={n} sx={{ py: 0.25, px: 1.25 }}>
+                              {n} pages
+                            </ToggleButton>
+                          ))}
+                        </ToggleButtonGroup>
+                      )}
+                      {read && (
+                        <FormControlLabel
+                          control={<Switch size="small" checked={watch} onChange={(e) => setWatch(e.target.checked)} />}
+                          label={
+                            <Tooltip title="Opens a browser window on this computer so you see each page as Walaa reads it">
+                              <Typography variant="body2">Watch it work</Typography>
+                            </Tooltip>
+                          }
+                        />
+                      )}
+                    </Stack>
+                  )}
                   <FormControlLabel
                     control={<Checkbox checked={google} disabled={!eng?.google} onChange={(e) => setGoogle(e.target.checked)} />}
                     label={
@@ -719,6 +805,9 @@ export default function ByPicture() {
               </Stack>
               {eng && !ready && (
                 <Alert severity="info">
+                  {Object.values(eng.whyNot ?? {})[0] ? (
+                    <>ONNX isn&apos;t working yet: {Object.values(eng.whyNot ?? {})[0]}. </>
+                  ) : null}
                   To find look-alikes and sort by how they look, get ONNX or Ultralytics ready in{" "}
                   <Link component={RouterLink} to="/tools">
                     Tools → Pictures on this PC
@@ -788,11 +877,13 @@ export default function ByPicture() {
             <CircularProgress size={32} />
             <Box>
               <Typography sx={{ fontWeight: 600 }} dir="auto">
-                {job.live?.comparing
-                  ? "Comparing pictures with yours: the closest move up…"
-                  : job.live?.query
-                    ? `Looking for “${job.live.query}”…`
-                    : "Looking for your picture…"}
+                {job.live?.reading
+                  ? "Reading the closest pages: real photos, prices and stock…"
+                  : job.live?.comparing
+                    ? "Comparing pictures with yours: the closest move up…"
+                    : job.live?.query
+                      ? `Looking for “${job.live.query}”…`
+                      : "Looking for your picture…"}
                 {job.live ? ` ${plural(job.live.count, "result")} so far` : ""}
               </Typography>
               <Box component="ol" sx={{ m: 0, mt: 1, pl: 2.5 }}>
@@ -847,6 +938,22 @@ export default function ByPicture() {
             </ToggleButtonGroup>
           </Stack>
           {found.rounds && found.rounds.length > 0 && <Rounds rounds={found.rounds} only={only} onPick={setOnly} />}
+          {view === "grid" && found.results.some((h) => h.read) && (
+            <Stack direction="row" sx={{ gap: 2, alignItems: "center", flexWrap: "wrap" }}>
+              <ToggleButtonGroup size="small" exclusive value={order} onChange={(_, v) => v && setOrder(v)} aria-label="Order">
+                <ToggleButton value="alike">Most alike</ToggleButton>
+                <ToggleButton value="price">Lowest price</ToggleButton>
+              </ToggleButtonGroup>
+              <FormControlLabel
+                control={<Switch size="small" checked={inStock} onChange={(e) => setInStock(e.target.checked)} />}
+                label={<Typography variant="body2">In stock only</Typography>}
+              />
+              <Typography variant="caption" color="text.secondary">
+                {plural(found.results.filter((h) => h.read).length, "page")} read ·{" "}
+                {plural(found.results.filter((h) => typeof h.price === "number").length, "price")} found
+              </Typography>
+            </Stack>
+          )}
           {!found.results.length ? (
             <Alert severity="info">Nothing found. Try adding words, another folder, or drawing a box around one thing.</Alert>
           ) : view === "map" ? (
@@ -854,7 +961,8 @@ export default function ByPicture() {
           ) : (
             <Box sx={{ display: "grid", gap: 1.5, gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))" }}>
               {found.results
-                .filter((h) => !only || h.query === only)
+                .filter((h) => (!only || h.query === only) && (!inStock || h.stock === "in stock"))
+                .sort((a, b) => (order === "price" ? (a.price ?? Infinity) - (b.price ?? Infinity) : 0))
                 .map((h, i) => (
                   <Hit key={`${h.url || h.image}-${i}`} h={h} />
                 ))}
