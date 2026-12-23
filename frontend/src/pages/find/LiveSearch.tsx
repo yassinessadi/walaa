@@ -2,7 +2,6 @@ import AddOutlined from "@mui/icons-material/AddOutlined";
 import AutoAwesomeOutlined from "@mui/icons-material/AutoAwesomeOutlined";
 import PlayArrowRounded from "@mui/icons-material/PlayArrowRounded";
 import StopRounded from "@mui/icons-material/StopRounded";
-import TravelExploreOutlined from "@mui/icons-material/TravelExploreOutlined";
 import {
   Alert,
   Box,
@@ -14,7 +13,6 @@ import {
   DialogContent,
   DialogTitle,
   FormControlLabel,
-  LinearProgress,
   MenuItem,
   Paper,
   Slider,
@@ -23,20 +21,22 @@ import {
   TextField,
   ToggleButton,
   ToggleButtonGroup,
-  Tooltip,
   Typography,
 } from "@mui/material";
 import { useEffect, useRef, useState } from "react";
 import {
   api,
   type ExtensionState,
-  type PictureCandidate,
   type PictureChecked,
   type PictureDescribed,
+  type PictureImage,
+  type PictureImageGroup,
+  type PictureFind,
   type PictureModels,
 } from "../../api";
 import { messageOf, useNotify } from "../../notify";
 import { friendlyError } from "../../words";
+import ImageFinder, { tileKey, type Tile } from "./ImageFinder";
 
 const THINK: Record<string, string> = {
   local: "Local model (on this PC)",
@@ -44,12 +44,12 @@ const THINK: Record<string, string> = {
   gemini: "Gemini (the picture goes to Google)",
 };
 const SEE: Record<string, string> = {
-  "": "Nobody: compare only",
+  "": "Nobody: compare the whole picture only",
   onnx: "ONNX (fast, on this PC)",
   ultralytics: "YOLO (on this PC)",
   local: "Local model (slower, names each thing)",
-  claude: "Claude (the pages' photos go to Anthropic)",
-  gemini: "Gemini (the pages' photos go to Google)",
+  claude: "Claude (the found pictures go to Anthropic)",
+  gemini: "Gemini (the found pictures go to Google)",
 };
 const KIND_LABEL: Record<string, string> = {
   auto: "Let the AI decide",
@@ -58,26 +58,15 @@ const KIND_LABEL: Record<string, string> = {
   "plant or animal": "Plant or animal",
   thing: "Something else",
 };
+const SOURCE_LABEL: Record<string, string> = {
+  walaa: "Walaa search",
+  google: "Google Cloud Vision",
+};
 const CLOUD = new Set(["claude", "gemini"]);
+const PAUSE_MS = 350; // a moment to see each batch before the next
 
-type Card = PictureCandidate & {
-  state: "opening" | "comparing" | "done";
-  check?: PictureChecked;
-};
-
-const host = (u: string) => {
-  try {
-    return new URL(u).host.replace(/^www\./, "");
-  } catch {
-    return "";
-  }
-};
-const at = (b: [number, number, number, number]) => ({
-  left: `${b[0] * 100}%`,
-  top: `${b[1] * 100}%`,
-  width: `${(b[2] - b[0]) * 100}%`,
-  height: `${(b[3] - b[1]) * 100}%`,
-});
+type Ask = { what: "think" | "see" | "google"; model: string };
+type Visit = { ok: boolean; pages?: Record<string, string>[]; needs?: string[]; error?: string };
 
 /** Talk to the Walaa extension in this Chrome (it lets only Walaa's own page ask). */
 function toExtension<T>(id: string, msg: object): Promise<T> {
@@ -121,137 +110,34 @@ function Step({ n, title, children, done }: { n: number; title: string; children
   );
 }
 
-/** How alike, as a ring: green from your close-match score. */
-function Ring({ score, close }: { score: number | null | undefined; close: number }) {
-  if (typeof score !== "number")
-    return (
-      <Box sx={{ width: 46, height: 46, display: "grid", placeItems: "center" }}>
-        <CircularProgress size={22} />
-      </Box>
-    );
-  const pct = Math.round(Math.max(0, Math.min(1, score)) * 100);
-  const color = score >= close ? "success" : score >= close - 0.12 ? "primary" : "inherit";
+function Labelled({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <Box sx={{ position: "relative", width: 46, height: 46, flex: "none" }}>
-      <CircularProgress
-        variant="determinate"
-        value={100}
-        size={46}
-        thickness={4}
-        sx={{ color: "action.hover", position: "absolute" }}
-      />
-      <CircularProgress variant="determinate" value={pct} size={46} thickness={4} color={color} sx={{ position: "absolute" }} />
-      <Typography
-        variant="caption"
-        sx={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", fontWeight: 700 }}
-      >
-        {pct}%
+    <Box>
+      <Typography variant="caption" color="text.secondary" component="div" sx={{ mb: 0.5 }}>
+        {label}
       </Typography>
+      {children}
     </Box>
-  );
-}
-
-function LiveCard({ c, close }: { c: Card; close: number }) {
-  const img = c.check?.image || c.check?.page?.photo || c.image || "";
-  const page = c.check?.page;
-  const isClose = typeof c.check?.score === "number" && c.check.score >= close;
-  return (
-    <Paper
-      variant="outlined"
-      sx={{
-        overflow: "hidden",
-        borderColor: isClose ? "success.main" : undefined,
-        borderWidth: isClose ? 2 : 1,
-        animation: "walaaPop .3s ease-out",
-        "@keyframes walaaPop": { from: { opacity: 0, transform: "translateY(8px) scale(.98)" }, to: { opacity: 1 } },
-      }}
-    >
-      <Box sx={{ position: "relative", aspectRatio: "4 / 3", bgcolor: "action.hover" }}>
-        {img.startsWith("https://") ? (
-          <Box
-            component="img"
-            src={img}
-            alt=""
-            referrerPolicy="no-referrer"
-            sx={{ width: 1, height: 1, objectFit: "contain", display: "block" }}
-          />
-        ) : (
-          <Typography
-            variant="body2"
-            color="text.secondary"
-            sx={{ position: "absolute", inset: 0, display: "grid", placeItems: "center" }}
-          >
-            no picture
-          </Typography>
-        )}
-        {(c.check?.objects ?? []).map((o, k) => (
-          <Tooltip key={k} title={o.name || o.label}>
-            <Box
-              sx={{
-                position: "absolute",
-                ...at(o.box),
-                border: "2px solid",
-                borderColor: "warning.main",
-                borderRadius: 0.5,
-                animation: "walaaBox .4s ease-out",
-                "@keyframes walaaBox": { from: { opacity: 0, transform: "scale(1.08)" }, to: { opacity: 1 } },
-              }}
-            >
-              <Box
-                component="span"
-                sx={{ position: "absolute", top: -1, left: -1, px: 0.5, fontSize: 10, bgcolor: "warning.main", color: "#000" }}
-              >
-                {o.label}
-              </Box>
-            </Box>
-          </Tooltip>
-        ))}
-        {c.state !== "done" && (
-          <Chip
-            size="small"
-            icon={<CircularProgress size={10} />}
-            label={c.state === "opening" ? "opening in your Chrome…" : "comparing…"}
-            sx={{ position: "absolute", bottom: 8, left: 8, bgcolor: "background.paper" }}
-          />
-        )}
-      </Box>
-      <Stack direction="row" sx={{ gap: 1.25, p: 1.25, alignItems: "center" }}>
-        <Ring score={c.state === "done" ? (c.check?.score ?? null) : undefined} close={close} />
-        <Box sx={{ minWidth: 0 }}>
-          <Typography
-            variant="body2"
-            sx={{ fontWeight: 600 }}
-            noWrap
-            dir="auto"
-            title={page?.title || c.title}
-            component="a"
-            href={c.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            color="inherit"
-            style={{ textDecoration: "none", display: "block" }}
-          >
-            {page?.title || c.title || host(c.url)}
-          </Typography>
-          <Typography variant="caption" color="text.secondary" noWrap component="div">
-            {host(c.url)}
-            {typeof page?.price === "number" ? ` · ${page.price.toLocaleString()} ${page.currency ?? ""}` : ""}
-            {page?.stock ? ` · ${page.stock}` : ""}
-            {c.state === "done" && c.check?.why ? ` · ${c.check.why}` : ""}
-          </Typography>
-        </Box>
-      </Stack>
-    </Paper>
   );
 }
 
 /**
  * Find by picture, live: 1. the model that thinks describes your picture and writes searches (you
- * can change them); 2. you choose the model that sees, how many cards at once, how many tries and
- * from what score a result is close; 3. the cards are checked a few at a time, live (your Chrome
- * can open each page for its real photo and price); then the list and the map.
+ * can change them); 2. you choose where to look for pictures, the model that sees, how many at
+ * once, how many in all and from what score one is kept; 3. Walaa Images shows the pictures of
+ * each search like a small browser and looks at them in turn: segmented, compared (each thing
+ * too), kept or dimmed; your Chrome can then read the kept pages; then the list and the map.
  */
-export default function LiveSearch({ id, onDone }: { id: string; onDone: (findId: string) => void }) {
+export default function LiveSearch({
+  id,
+  box = null,
+  onDone,
+}: {
+  id: string;
+  /** the part of the picture you picked: what is described, searched for and compared */
+  box?: number[] | null;
+  onDone: (findId: string) => void;
+}) {
   const say = useNotify();
   const [models, setModels] = useState<PictureModels | null>(null);
   const [ext, setExt] = useState<ExtensionState | null>(null);
@@ -263,17 +149,25 @@ export default function LiveSearch({ id, onDone }: { id: string; onDone: (findId
   const [describing, setDescribing] = useState(false);
   const [searches, setSearches] = useState<string[]>([]);
   const [more, setMore] = useState("");
+  const [sources, setSources] = useState<string[]>(["walaa"]);
   const [atOnce, setAtOnce] = useState(3);
-  const [tries, setTries] = useState(12);
+  const [tries, setTries] = useState(24);
   const [close, setClose] = useState(83);
+  const [parts, setParts] = useState(true);
   const [pages, setPages] = useState(false);
-  const [ask, setAsk] = useState<{ what: "think" | "see"; model: string } | null>(null);
+  const [ask, setAsk] = useState<Ask | null>(null);
   const [agreed, setAgreed] = useState<Set<string>>(new Set());
   const [running, setRunning] = useState(false);
-  const [cards, setCards] = useState<Card[]>([]);
-  const [checked, setChecked] = useState<Card[]>([]);
+  const [groups, setGroups] = useState<PictureImageGroup[]>([]);
+  const [tiles, setTiles] = useState<Record<string, Tile>>({});
+  const [tab, setTab] = useState(0);
+  const [lens, setLens] = useState<PictureImage | null>(null);
+  const [checked, setChecked] = useState(0);
   const [total, setTotal] = useState(0);
   const [notice, setNotice] = useState("");
+  const [rounds, setRounds] = useState(2);
+  const [learned, setLearned] = useState<string[]>([]);
+  const [result, setResult] = useState<PictureFind | null>(null);
   const stop = useRef(false);
 
   useEffect(() => {
@@ -294,23 +188,41 @@ export default function LiveSearch({ id, onDone }: { id: string; onDone: (findId
     // a new picture: start again, and ask again before sending it anywhere
     setDescribed(null);
     setSearches([]);
-    setCards([]);
-    setChecked([]);
+    setGroups([]);
+    setTiles({});
+    setLens(null);
     setAgreed(new Set());
+    setSources(["walaa"]);
   }, [id]);
+  const boxKey = box ? box.map((v) => v.toFixed(3)).join(",") : "";
+  useEffect(() => {
+    // another part picked: describe and look again for it
+    setDescribed(null);
+    setGroups([]);
+    setTiles({});
+    setLens(null);
+    setResult(null);
+    setLearned([]);
+  }, [boxKey]);
 
   const canPages = !!ext?.id && ext.connected && ext.policy.read;
+  const ready = models?.imageSources ?? [];
   const choose = (what: "think" | "see", model: string) => {
     if (CLOUD.has(model) && !agreed.has(`${what}:${model}`)) return setAsk({ what, model });
     if (what === "think") setThink(model);
     else setSee(model);
+  };
+  const toggleSource = (s: string) => {
+    if (sources.includes(s)) return setSources(sources.filter((x) => x !== s));
+    if (s === "google" && !agreed.has("google:google")) return setAsk({ what: "google", model: "google" });
+    setSources([...sources, s]);
   };
 
   async function describe() {
     if (!think) return say("Choose a model that thinks: a local vision model (Ollama), or Claude or Gemini in Settings.", true);
     setDescribing(true);
     try {
-      const d = await api.describePicture(id, { think, kind, words, send: CLOUD.has(think) });
+      const d = await api.describePicture(id, { think, kind, words, send: CLOUD.has(think), box });
       setDescribed(d);
       setSearches(d.searches);
       if (kind === "auto" && d.kind) setKind(d.kind);
@@ -322,76 +234,214 @@ export default function LiveSearch({ id, onDone }: { id: string; onDone: (findId
   }
 
   async function run() {
-    if (!searches.length) return say("Add at least one search.", true);
+    const useWalaa = sources.includes("walaa");
+    if (useWalaa && !searches.length) return say("Describe the picture first, or add a search.", true);
+    if (!sources.length) return say("Choose where to look for pictures.", true);
     stop.current = false;
     setRunning(true);
-    setChecked([]);
     setNotice("");
-    const done: Card[] = [];
+    setGroups([]);
+    setLens(null);
+    setTab(0);
+    setChecked(0);
+    setTotal(0);
+    setResult(null);
+    setLearned([]);
+    const T: Record<string, Tile> = {};
+    const G: PictureImageGroup[] = [];
+    const put = (p: PictureImage, t: Tile) => {
+      T[tileKey(p)] = t;
+      setTiles({ ...T });
+    };
+    setTiles({});
+    let done = 0;
+    let all: PictureImage[] = [];
+
+    // the pictures of some searches, at once: as many as you chose, spread over them, none twice
+    async function fetchRound(qs: string[], from: string[]) {
+      const n = (from.includes("walaa") ? qs.length : 0) + (from.includes("google") ? 1 : 0);
+      const per = Math.max(1, Math.min(40, Math.ceil(tries / Math.max(1, n)) + 2));
+      const found = await api.pictureImages(id, {
+        searches: qs,
+        sources: from,
+        perSearch: per,
+        send: from.includes("google"),
+        box,
+      });
+      let left = tries;
+      const fresh = found.map((g) => {
+        const images = g.images.filter((p) => !T[tileKey(p)]).slice(0, Math.max(0, left));
+        left -= images.length;
+        return { ...g, images };
+      });
+      for (const p of fresh.flatMap((g) => g.images)) T[tileKey(p)] = { state: "queued" };
+      setTiles({ ...T });
+      const first = G.length;
+      G.push(...fresh);
+      setGroups([...G]);
+      all = G.flatMap((g) => g.images);
+      setTotal(all.length);
+      return first;
+    }
+
+    // each search's pictures, a few at a time: segmented, compared, kept or dimmed
+    async function scan(from: number) {
+      for (let gi = from; gi < G.length && !stop.current; gi++) {
+        const list = G[gi].images;
+        if (!list.length) continue;
+        setTab(gi);
+        for (let i = 0; i < list.length && !stop.current; i += atOnce) {
+          const batch = list.slice(i, i + atOnce);
+          batch.forEach((p) => put(p, { state: "looking" }));
+          setLens(batch[0]);
+          await Promise.all(
+            batch.map(async (p) => {
+              let check: PictureChecked;
+              try {
+                check = await api.pictureCheck(id, {
+                  url: p.url,
+                  image: p.image,
+                  thumb: p.thumb,
+                  see,
+                  engine: "auto",
+                  parts,
+                  box,
+                });
+              } catch (err) {
+                check = { score: null, objects: [], image: "", why: friendlyError(messageOf(err)) };
+              }
+              const kept = typeof check.score === "number" && check.score >= close / 100;
+              put(p, { state: check.score === null ? "failed" : kept ? "kept" : "dropped", check });
+              setLens(p);
+              setChecked(++done);
+            }),
+          );
+          if (!stop.current) await new Promise((r) => setTimeout(r, PAUSE_MS));
+        }
+      }
+    }
+    const keptNow = () =>
+      all
+        .filter((p) => T[tileKey(p)]?.state === "kept")
+        .sort((a, b) => (T[tileKey(b)].check?.score ?? 0) - (T[tileKey(a)].check?.score ?? 0));
+
     try {
-      const found = await api.pictureCandidates(searches, Math.min(60, tries * 2));
-      const todo = found.slice(0, tries);
-      setTotal(todo.length);
-      if (!todo.length) setNotice("Your search engine found nothing for these searches: change them and try again.");
-      for (let i = 0; i < todo.length && !stop.current; i += atOnce) {
-        const batch: Card[] = todo
-          .slice(i, i + atOnce)
-          .map((c) => ({ ...c, state: pages && canPages ? "opening" : "comparing" }));
-        setCards(batch);
-        const read: Record<string, Record<string, string>> = {};
-        if (pages && canPages && ext?.id) {
+      // round 1: your searches (and Google, with your yes)
+      await scan(await fetchRound(searches, sources));
+      if (!all.length) setNotice("No pictures were found for these searches: change them, or look with another source.");
+
+      // more rounds: learn from the kept pictures, search better, look again
+      const tried = [...searches];
+      for (let n = 2; n <= rounds && !stop.current && useWalaa; n++) {
+        const kept = keptNow();
+        if (!kept.length) {
+          setLearned((l) => [...l, `Round ${n}: no kept pictures to learn from, so it stopped.`]);
+          break;
+        }
+        setLearned((l) => [...l, `Round ${n}: learning from the ${kept.length} kept pictures…`]);
+        const got = await api.pictureLearn(id, {
+          think,
+          titles: kept.slice(0, 8).map((p) => T[tileKey(p)].check?.page?.title || p.title),
+          tried,
+          words,
+          send: CLOUD.has(think),
+          box,
+        });
+        const line = got.searches.length
+          ? `Round ${n}: ${got.learned || "new searches"} → ${got.searches.map((q) => `“${q}”`).join(", ")}`
+          : `Round ${n}: nothing new to search for, so it stopped.`;
+        setLearned((l) => [...l.slice(0, -1), line]);
+        if (!got.searches.length) break;
+        tried.push(...got.searches);
+        await scan(await fetchRound(got.searches, ["walaa"]));
+      }
+
+      // the kept pictures' pages, read in your Chrome (real photo, price, stock)
+      const kept = keptNow();
+      if (pages && canPages && ext?.id && kept.length && !stop.current) {
+        for (let i = 0; i < kept.length && !stop.current; i += atOnce) {
+          const batch = kept.slice(i, i + atOnce);
+          batch.forEach((p) => put(p, { ...T[tileKey(p)], reading: true }));
+          let read: Record<string, Record<string, string>> = {};
           try {
-            const r = await toExtension<{ ok: boolean; pages?: Record<string, string>[]; needs?: string[]; error?: string }>(
-              ext.id,
-              { kind: "walaa-visit", urls: batch.map((c) => c.url) },
-            );
+            const r = await toExtension<Visit>(ext.id, { kind: "walaa-visit", urls: batch.map((p) => p.url) });
             if (r?.needs?.length) {
               await toExtension(ext.id, { kind: "walaa-allow", hosts: r.needs }).catch(() => {});
               setNotice(
-                `Chrome asks you to allow ${r.needs.length} site(s) in the tab that opened. Until then, those cards use the search's picture.`,
+                `Chrome asks you to allow ${r.needs.length} site(s) in the tab that opened. Those pages weren't read this time.`,
               );
             } else if (r && !r.ok && r.error) setNotice(r.error);
-            for (const p of r?.pages ?? []) if (p.url && !p.error) read[p.url] = p; // a page that failed: its card uses the search picture
+            read = Object.fromEntries((r?.pages ?? []).filter((x) => x.url && !x.error).map((x) => [x.url, x]));
           } catch (e) {
-            setNotice(`Your Chrome couldn't open the pages (${messageOf(e)}): the cards use the search's pictures.`);
+            setNotice(`Your Chrome couldn't open the pages (${messageOf(e)}).`);
           }
-          setCards((now) => now.map((c) => ({ ...c, state: "comparing" })));
+          await Promise.all(
+            batch.map(async (p) => {
+              const before = T[tileKey(p)];
+              const page = read[p.url];
+              if (!page) return put(p, { ...before, reading: false });
+              try {
+                const again = await api.pictureCheck(id, {
+                  url: p.url,
+                  image: p.image,
+                  thumb: p.thumb,
+                  page,
+                  see,
+                  engine: "auto",
+                  parts,
+                  box,
+                });
+                const better = (again.score ?? -1) >= (before.check?.score ?? -1);
+                put(p, { state: "kept", reading: false, check: better ? again : { ...before.check!, page: again.page } });
+              } catch {
+                put(p, { ...before, reading: false });
+              }
+            }),
+          );
         }
-        await Promise.all(
-          batch.map(async (c, k) => {
-            let check: PictureChecked;
-            try {
-              check = await api.pictureCheck(id, { url: c.url, image: c.image, page: read[c.url], see, engine: "auto" });
-            } catch (err) {
-              check = { score: null, objects: [], image: "", why: friendlyError(messageOf(err)) };
-            }
-            const card: Card = { ...c, state: "done", check };
-            done.push(card);
-            setCards((now) => now.map((x, j) => (j === k ? card : x)));
-            setChecked([...done]);
-          }),
-        );
-        if (i + atOnce < todo.length && !stop.current) await new Promise((r) => setTimeout(r, 600)); // a moment to see them
       }
-      const items = done.map((c) => ({
-        title: c.check?.page?.title || c.title,
-        url: c.url,
-        image: c.check?.image || c.image,
-        description: c.description,
-        query: c.query,
-        score: c.check?.score,
-        objects: c.check?.objects,
-        price: c.check?.page?.price,
-        currency: c.check?.page?.currency,
-        stock: c.check?.page?.stock,
-        brand: c.check?.page?.brand,
-        read: !!c.check?.page,
-      }));
+
+      // the list, closest first, and the map: shown in the card, and saved
+      const items = all
+        .filter((p) => T[tileKey(p)]?.check && T[tileKey(p)].state !== "failed")
+        .map((p) => {
+          const c = T[tileKey(p)].check!;
+          return {
+            title: c.page?.title || p.title || p.host,
+            url: p.url,
+            image: c.image || p.image,
+            description: p.source === "google" ? "found by Google Cloud Vision" : `${p.host} · ${p.query}`,
+            query: p.query,
+            score: c.score,
+            objects: c.objects,
+            price: c.page?.price,
+            currency: c.page?.currency,
+            stock: c.page?.stock,
+            brand: c.page?.brand,
+            read: !!c.page,
+          };
+        });
+      if (!items.length) return;
       const f = await api.pictureFinish(
         id,
-        { words, kind, think, see, atOnce, tries, close, searches, pages, summary: described?.summary ?? "" },
+        {
+          words,
+          kind,
+          think,
+          see,
+          atOnce,
+          tries,
+          close,
+          searches: tried,
+          pages,
+          sources,
+          box,
+          summary: described?.summary ?? "",
+        },
         items,
       );
+      setResult(f);
+      setTab(G.length); // the "All pictures" tab
       onDone(f.id);
     } catch (err) {
       say(friendlyError(messageOf(err)), true);
@@ -400,12 +450,10 @@ export default function LiveSearch({ id, onDone }: { id: string; onDone: (findId
     }
   }
 
-  const sorted = [...checked].sort((a, b) => (b.check?.score ?? -1) - (a.check?.score ?? -1));
-  const closeN = checked.filter((c) => (c.check?.score ?? 0) >= close / 100).length;
-
+  const cloudSee = CLOUD.has(see);
   return (
     <Stack spacing={2.5}>
-      <Step n={1} title="Understand the picture" done={!!described}>
+      <Step n={1} title={box ? "Understand the part you picked" : "Understand the picture"} done={!!described}>
         <Stack spacing={1.5}>
           <ToggleButtonGroup size="small" exclusive value={kind} onChange={(_, v) => v && setKind(v)} aria-label="What it is">
             {(models?.kinds ?? Object.keys(KIND_LABEL)).map((k) => (
@@ -414,7 +462,7 @@ export default function LiveSearch({ id, onDone }: { id: string; onDone: (findId
               </ToggleButton>
             ))}
           </ToggleButtonGroup>
-          <Stack direction="row" sx={{ gap: 1.5, flexWrap: "wrap", alignItems: "center" }}>
+          <Stack direction="row" sx={{ gap: 1.5, flexWrap: "wrap", alignItems: "flex-start" }}>
             <TextField
               select
               size="small"
@@ -447,15 +495,22 @@ export default function LiveSearch({ id, onDone }: { id: string; onDone: (findId
               startIcon={describing ? <CircularProgress size={16} /> : <AutoAwesomeOutlined />}
               disabled={describing || running || !think}
               onClick={() => void describe()}
-              sx={{ mb: 2.75 }}
+              sx={{ mt: 0.25 }}
             >
               {described ? "Describe again" : "Describe it"}
             </Button>
           </Stack>
-          {described && (
+          {
             <Paper variant="outlined" sx={{ p: 1.5, bgcolor: "action.hover", borderStyle: "dashed" }}>
-              <Typography variant="body2" dir="auto" sx={{ mb: 1 }}>
-                <b>{KIND_LABEL[described.kind] ?? described.kind}:</b> {described.summary}
+              {described && (
+                <Typography variant="body2" dir="auto" sx={{ mb: 1 }}>
+                  <b>{KIND_LABEL[described.kind] ?? described.kind}:</b> {described.summary}
+                </Typography>
+              )}
+              <Typography variant="caption" color="text.secondary" component="div" sx={{ mb: 0.75 }}>
+                {described || searches.length
+                  ? "Each search gets its own tab of pictures:"
+                  : "The model writes the searches, or type your own:"}
               </Typography>
               <Stack direction="row" sx={{ gap: 0.75, flexWrap: "wrap", alignItems: "center" }}>
                 {searches.map((s) => (
@@ -492,13 +547,40 @@ export default function LiveSearch({ id, onDone }: { id: string; onDone: (findId
                 </Box>
               </Stack>
             </Paper>
-          )}
+          }
         </Stack>
       </Step>
 
-      <Step n={2} title="Look at the results, a few at a time">
+      <Step n={2} title="Find the pictures and look at each one">
         <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" } }}>
-          <TextField select size="small" label="Model that sees" value={see} onChange={(e) => choose("see", e.target.value)}>
+          <Labelled label="Where to look for pictures">
+            <Stack direction="row" sx={{ gap: 1, flexWrap: "wrap" }}>
+              {["walaa", "google"].map((s) => (
+                <Chip
+                  key={s}
+                  label={SOURCE_LABEL[s]}
+                  color={sources.includes(s) ? "primary" : "default"}
+                  variant={sources.includes(s) ? "filled" : "outlined"}
+                  disabled={!ready.includes(s) || running}
+                  onClick={() => toggleSource(s)}
+                />
+              ))}
+            </Stack>
+            <Typography variant="caption" color="text.secondary">
+              {!ready.includes("walaa")
+                ? "Walaa search needs a search engine in Settings → AI (SearXNG or Brave)."
+                : !ready.includes("google")
+                  ? "Google needs a Cloud Vision key in Tools → Image search."
+                  : "Walaa search sends only words; Google gets your picture."}
+            </Typography>
+          </Labelled>
+          <TextField
+            select
+            size="small"
+            label="Model that sees (segments each picture)"
+            value={see}
+            onChange={(e) => choose("see", e.target.value)}
+          >
             <MenuItem value="">{SEE[""]}</MenuItem>
             {(models?.see ?? []).map((m) => (
               <MenuItem key={m} value={m}>
@@ -506,29 +588,13 @@ export default function LiveSearch({ id, onDone }: { id: string; onDone: (findId
               </MenuItem>
             ))}
           </TextField>
-          <Box>
-            <Typography variant="caption" color="text.secondary">
-              Close match from <b>{close}%</b>
-            </Typography>
-            <Slider
-              size="small"
-              min={60}
-              max={99}
-              value={close}
-              onChange={(_, v) => setClose(v as number)}
-              aria-label="Close match from"
-            />
-          </Box>
-          <Box>
-            <Typography variant="caption" color="text.secondary" component="div" sx={{ mb: 0.5 }}>
-              Cards at once (what your PC handles well)
-            </Typography>
+          <Labelled label="Pictures looked at together (what your PC handles in real time)">
             <ToggleButtonGroup
               size="small"
               exclusive
               value={atOnce}
               onChange={(_, v) => v && setAtOnce(v)}
-              aria-label="Cards at once"
+              aria-label="Pictures at once"
             >
               {[1, 2, 3, 4, 6, 8].map((n) => (
                 <ToggleButton key={n} value={n} sx={{ px: 1.5 }}>
@@ -536,20 +602,17 @@ export default function LiveSearch({ id, onDone }: { id: string; onDone: (findId
                 </ToggleButton>
               ))}
             </ToggleButtonGroup>
-          </Box>
-          <Box>
-            <Typography variant="caption" color="text.secondary" component="div" sx={{ mb: 0.5 }}>
-              Tries (results to check)
-            </Typography>
+          </Labelled>
+          <Labelled label="Pictures to look at, each round">
             <Stack direction="row" sx={{ gap: 1, alignItems: "center" }}>
               <ToggleButtonGroup
                 size="small"
                 exclusive
-                value={[3, 7, 12, 20].includes(tries) ? tries : null}
+                value={[12, 24, 48, 96].includes(tries) ? tries : null}
                 onChange={(_, v) => v && setTries(v)}
-                aria-label="Tries"
+                aria-label="Pictures in all"
               >
-                {[3, 7, 12, 20].map((n) => (
+                {[12, 24, 48, 96].map((n) => (
                   <ToggleButton key={n} value={n} sx={{ px: 1.5 }}>
                     {n}
                   </ToggleButton>
@@ -559,36 +622,60 @@ export default function LiveSearch({ id, onDone }: { id: string; onDone: (findId
                 size="small"
                 type="number"
                 value={tries}
-                onChange={(e) => setTries(Math.max(1, Math.min(60, Number(e.target.value) || 1)))}
-                slotProps={{ htmlInput: { min: 1, max: 60, "aria-label": "Any number of tries" } }}
-                sx={{ width: 80 }}
+                onChange={(e) => setTries(Math.max(1, Math.min(200, Number(e.target.value) || 1)))}
+                slotProps={{ htmlInput: { min: 1, max: 200, "aria-label": "Any number of pictures" } }}
+                sx={{ width: 84 }}
               />
             </Stack>
-          </Box>
+          </Labelled>
+          <Labelled label="Rounds (each round learns from the kept pictures and searches better)">
+            <ToggleButtonGroup size="small" exclusive value={rounds} onChange={(_, v) => v && setRounds(v)} aria-label="Rounds">
+              {[1, 2, 3].map((n) => (
+                <ToggleButton key={n} value={n} sx={{ px: 1.75 }}>
+                  {n}
+                </ToggleButton>
+              ))}
+            </ToggleButtonGroup>
+          </Labelled>
+          <Labelled label={`Keep a picture from ${close}% alike`}>
+            <Slider
+              size="small"
+              min={60}
+              max={99}
+              value={close}
+              onChange={(_, v) => setClose(v as number)}
+              aria-label="Keep from"
+            />
+          </Labelled>
+          <Stack>
+            <FormControlLabel
+              control={<Switch checked={parts && !!see} disabled={!see} onChange={(e) => setParts(e.target.checked)} />}
+              label={<Typography variant="body2">Compare each thing in a picture too</Typography>}
+            />
+            <FormControlLabel
+              control={<Switch checked={pages && canPages} disabled={!canPages} onChange={(e) => setPages(e.target.checked)} />}
+              label={
+                <Typography variant="body2">
+                  Then read the kept pages in my Chrome{" "}
+                  <Typography component="span" variant="caption" color="text.secondary">
+                    {canPages
+                      ? "· price and stock"
+                      : ext?.policy && !ext.policy.read
+                        ? "· reading pages is off in Tools → Sites & extension"
+                        : "· needs the Walaa extension 0.8.0"}
+                  </Typography>
+                </Typography>
+              }
+            />
+          </Stack>
         </Box>
-        <FormControlLabel
-          sx={{ mt: 1 }}
-          control={<Switch checked={pages && canPages} disabled={!canPages} onChange={(e) => setPages(e.target.checked)} />}
-          label={
-            <Typography variant="body2">
-              Open each page in my Chrome{" "}
-              <Typography component="span" variant="caption" color="text.secondary">
-                {canPages
-                  ? "· the extension reads the real photo and price in a small minimized window, then closes it"
-                  : ext?.policy && !ext.policy.read
-                    ? "· reading pages is off in Tools → Sites & extension"
-                    : "· needs the Walaa extension (0.8.0) connected in this Chrome"}
-              </Typography>
-            </Typography>
-          }
-        />
-        <Stack direction="row" sx={{ gap: 1.5, mt: 1.5, alignItems: "center" }}>
+        <Stack direction="row" sx={{ gap: 1.5, mt: 1.5, alignItems: "center", flexWrap: "wrap" }}>
           {!running ? (
             <Button
               variant="contained"
               size="large"
               startIcon={<PlayArrowRounded />}
-              disabled={!searches.length || !models?.webSearch}
+              disabled={!sources.length || (sources.includes("walaa") && !searches.length)}
               onClick={() => void run()}
               sx={{ px: 4, borderRadius: 6 }}
             >
@@ -596,128 +683,60 @@ export default function LiveSearch({ id, onDone }: { id: string; onDone: (findId
             </Button>
           ) : (
             <Button variant="outlined" color="inherit" startIcon={<StopRounded />} onClick={() => (stop.current = true)}>
-              Stop and show what's checked
+              Stop and show what's kept
             </Button>
           )}
           <Typography variant="caption" color="text.secondary">
-            {!models?.webSearch
-              ? "Choose a search engine in Settings → AI first."
-              : !searches.length
-                ? "Describe the picture first, or add a search."
-                : `${tries} results, ${atOnce} at a time, closest first at the end.`}
+            {sources.includes("walaa") && !searches.length
+              ? "Describe the picture first, or add a search."
+              : `${tries} pictures, ${atOnce} at a time${see ? `, segmented by ${(SEE[see] ?? see).split(" (")[0]}` : ""}${cloudSee ? " (the found pictures are sent)" : ""}.`}
           </Typography>
         </Stack>
       </Step>
 
-      {(running || checked.length > 0) && (
-        <Paper variant="outlined" sx={{ p: 2 }}>
-          <Stack direction="row" sx={{ alignItems: "center", gap: 1, mb: 1 }}>
-            <TravelExploreOutlined color="primary" fontSize="small" />
-            <Typography sx={{ fontWeight: 650 }}>
-              {running ? "Checking" : "Checked"} {checked.length} of {total}
+      {learned.length > 0 && (
+        <Stack spacing={0.5}>
+          {learned.map((l, i) => (
+            <Typography key={i} variant="body2" dir="auto" color="text.secondary">
+              {l}
             </Typography>
-            <Chip size="small" color={closeN ? "success" : "default"} label={`${closeN} close`} />
-            {total > 0 && (
-              <Typography variant="caption" color="text.secondary">
-                · batch {Math.min(Math.ceil((checked.length + 1) / atOnce), Math.ceil(total / atOnce))} of{" "}
-                {Math.ceil(total / atOnce)}
-              </Typography>
-            )}
-          </Stack>
-          <LinearProgress
-            variant="determinate"
-            value={total ? (checked.length / total) * 100 : 0}
-            sx={{ mb: 2, borderRadius: 1 }}
-          />
-          {notice && (
-            <Alert severity="info" sx={{ mb: 2 }} onClose={() => setNotice("")}>
-              {notice}
-            </Alert>
-          )}
-          <Box
-            sx={{
-              display: "grid",
-              gap: 1.5,
-              gridTemplateColumns: `repeat(auto-fill, minmax(${atOnce <= 2 ? 280 : 200}px, 1fr))`,
-            }}
-          >
-            {cards.map((c) => (
-              <LiveCard key={c.url} c={c} close={close / 100} />
-            ))}
-          </Box>
-          {sorted.length > 0 && (
-            <Box sx={{ mt: 2 }}>
-              <Typography variant="overline" color="text.secondary">
-                Closest so far
-              </Typography>
-              <Stack direction="row" sx={{ gap: 1, overflowX: "auto", pb: 0.5 }}>
-                {sorted.slice(0, 24).map((c) => {
-                  const img = c.check?.image || c.image || "";
-                  const s = c.check?.score;
-                  return (
-                    <Tooltip key={c.url} title={`${c.check?.page?.title || c.title || host(c.url)}`}>
-                      <Box
-                        component="a"
-                        href={c.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        sx={{
-                          position: "relative",
-                          width: 64,
-                          height: 64,
-                          flex: "none",
-                          borderRadius: 1.5,
-                          overflow: "hidden",
-                          bgcolor: "action.hover",
-                          outline: typeof s === "number" && s >= close / 100 ? "2px solid" : "none",
-                          outlineColor: "success.main",
-                        }}
-                      >
-                        {img.startsWith("https://") && (
-                          <Box
-                            component="img"
-                            src={img}
-                            alt=""
-                            referrerPolicy="no-referrer"
-                            sx={{ width: 1, height: 1, objectFit: "cover" }}
-                          />
-                        )}
-                        {typeof s === "number" && (
-                          <Box
-                            component="span"
-                            sx={{
-                              position: "absolute",
-                              bottom: 0,
-                              right: 0,
-                              px: 0.5,
-                              fontSize: 10,
-                              fontWeight: 700,
-                              bgcolor: "background.paper",
-                            }}
-                          >
-                            {Math.round(s * 100)}%
-                          </Box>
-                        )}
-                      </Box>
-                    </Tooltip>
-                  );
-                })}
-              </Stack>
-            </Box>
-          )}
-        </Paper>
+          ))}
+        </Stack>
+      )}
+      {notice && (
+        <Alert severity="info" onClose={() => setNotice("")}>
+          {notice}
+        </Alert>
+      )}
+      {(running || groups.length > 0) && (
+        <ImageFinder
+          groups={groups}
+          tiles={tiles}
+          tab={tab}
+          onTab={setTab}
+          close={close / 100}
+          running={running}
+          checked={checked}
+          total={total}
+          lens={lens}
+          onLens={setLens}
+          found={result}
+        />
       )}
 
       <Dialog open={!!ask} onClose={() => setAsk(null)}>
         <DialogTitle>
-          {ask?.what === "think" ? "Send your picture" : "Send the pages' photos"} to{" "}
-          {ask?.model === "claude" ? "Claude" : "Gemini"}?
+          {ask?.what === "google"
+            ? "Send your picture to Google?"
+            : `${ask?.what === "think" ? "Send your picture" : "Send the found pictures"} to ${ask?.model === "claude" ? "Claude" : "Gemini"}?`}
         </DialogTitle>
         <DialogContent>
           <Typography variant="body2">
-            {ask?.what === "think"
-              ? `To describe it, ${ask?.model === "claude" ? "Anthropic" : "Google"} gets this picture with your key, each time you press Describe.`
-              : `To find the things in each result's photo, ${ask?.model === "claude" ? "Anthropic" : "Google"} gets those photos (pictures already on the web; never yours).`}{" "}
+            {ask?.what === "google"
+              ? "Google Cloud Vision gets this picture with your key and finds the same picture, parts of it and look-alikes on the web."
+              : ask?.what === "think"
+                ? `To describe it, ${ask?.model === "claude" ? "Anthropic" : "Google"} gets this picture with your key, each time you press Describe.`
+                : `To find the things in each picture found, ${ask?.model === "claude" ? "Anthropic" : "Google"} gets those pictures (already on the web; never yours).`}{" "}
             Everything else stays on this PC.
           </Typography>
         </DialogContent>
@@ -729,7 +748,8 @@ export default function LiveSearch({ id, onDone }: { id: string; onDone: (findId
               if (!ask) return;
               setAgreed(new Set([...agreed, `${ask.what}:${ask.model}`]));
               if (ask.what === "think") setThink(ask.model);
-              else setSee(ask.model);
+              else if (ask.what === "see") setSee(ask.model);
+              else setSources([...sources, "google"]);
               setAsk(null);
             }}
           >

@@ -1047,6 +1047,29 @@ export interface PictureModels {
   compare: string[];
   kinds: string[];
   webSearch: boolean;
+  /** where Walaa Images can look: walaa (your search engine), google (Cloud Vision, your key) */
+  imageSources?: string[];
+}
+
+/** A picture Walaa Images found for a search. */
+export interface PictureImage {
+  image: string;
+  thumb?: string;
+  /** the page it is on */
+  url: string;
+  title: string;
+  host: string;
+  query: string;
+  source: "walaa" | "google";
+  width?: number;
+  height?: number;
+}
+
+export interface PictureImageGroup {
+  query: string;
+  source: "walaa" | "google";
+  images: PictureImage[];
+  error?: string;
 }
 
 export interface PictureDescribed {
@@ -1065,9 +1088,14 @@ export interface PictureCandidate {
 
 export interface PictureChecked {
   score: number | null;
-  objects: { label: string; name?: string; box: [number, number, number, number] }[];
+  /** each thing found; score: that thing cut out and compared with your picture */
+  objects: { label: string; name?: string; box: [number, number, number, number]; score?: number }[];
   image: string;
   why?: string;
+  /** the whole photo's score, when one of its things was closer (score is then that thing's) */
+  whole?: number | null;
+  /** which thing was the closest */
+  best?: number;
   /** what your Chrome read on the page, checked by Walaa */
   page?: { title?: string; photo?: string; price?: number; currency?: string; stock?: string; brand?: string };
 }
@@ -1498,12 +1526,31 @@ export const api = {
   pictureFind: (id: string) => call<PictureFind>("GET", `/finds/picture/${encodeURIComponent(id)}`),
   deletePictureFind: (id: string) => call<unknown>("DELETE", `/finds/picture/${encodeURIComponent(id)}`),
   pictureModels: () => call<PictureModels>("GET", "/finds/picture/models"),
-  describePicture: (id: string, body: { think: string; kind: string; words: string; send: boolean }) =>
+  describePicture: (id: string, body: { think: string; kind: string; words: string; send: boolean; box?: number[] | null }) =>
     call<PictureDescribed>("POST", `/finds/picture/${encodeURIComponent(id)}/describe`, body),
   pictureCandidates: (searches: string[], count: number) =>
     call<PictureCandidate[]>("POST", "/finds/picture/candidates", { searches, count }),
-  pictureCheck: (id: string, body: { url: string; image?: string; page?: Record<string, string>; see: string; engine: string }) =>
-    call<PictureChecked>("POST", `/finds/picture/${encodeURIComponent(id)}/check`, body),
+  pictureImages: (
+    id: string,
+    body: { searches: string[]; sources: string[]; perSearch: number; send: boolean; box?: number[] | null },
+  ) => call<PictureImageGroup[]>("POST", `/finds/picture/${encodeURIComponent(id)}/images`, body),
+  pictureLearn: (
+    id: string,
+    body: { think: string; titles: string[]; tried: string[]; words: string; send: boolean; box?: number[] | null },
+  ) => call<{ learned: string; searches: string[] }>("POST", `/finds/picture/${encodeURIComponent(id)}/learn`, body),
+  pictureCheck: (
+    id: string,
+    body: {
+      url: string;
+      image?: string;
+      thumb?: string;
+      parts?: boolean;
+      box?: number[] | null;
+      page?: Record<string, string>;
+      see: string;
+      engine: string;
+    },
+  ) => call<PictureChecked>("POST", `/finds/picture/${encodeURIComponent(id)}/check`, body),
   pictureFinish: (id: string, request: Record<string, unknown>, items: Record<string, unknown>[]) =>
     call<PictureFind>("POST", `/finds/picture/${encodeURIComponent(id)}/finish`, { request, items }),
   pages: () => call<GivenPage[]>("GET", "/pages"),

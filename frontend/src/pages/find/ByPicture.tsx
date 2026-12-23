@@ -345,6 +345,7 @@ export default function ByPicture() {
   const [past, setPast] = useState<{ id: string; at: string; summary: string; count: number }[]>([]);
   const [drop, setDrop] = useState(false);
   const [mode, setMode] = useState<"live" | "classic">("live");
+  const [liveOwn, setLiveOwn] = useState(""); // a live search shows its own pictures and map in its card
   const fileInput = useRef<HTMLInputElement>(null);
 
   const loadPast = useCallback(
@@ -629,7 +630,9 @@ export default function ByPicture() {
               {mode === "live" ? (
                 <LiveSearch
                   id={given.id}
+                  box={box}
                   onDone={(findId) => {
+                    setLiveOwn(findId);
                     void loadPast();
                     setParams({ by: "picture", picture: findId });
                   }}
@@ -984,7 +987,7 @@ export default function ByPicture() {
         </Box>
       )}
 
-      {found && !job && (
+      {found && !job && !(mode === "live" && liveOwn === found.id) && (
         <Stack spacing={1.5}>
           <Stack direction="row" sx={{ justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 1 }}>
             <Box sx={{ minWidth: 0 }}>
@@ -1088,7 +1091,10 @@ export default function ByPicture() {
                   outline: p.id === openId ? "2px solid" : "none",
                   outlineColor: "primary.main",
                 }}
-                onClick={() => setParams({ by: "picture", picture: p.id })}
+                onClick={() => {
+                  setLiveOwn("");
+                  setParams({ by: "picture", picture: p.id });
+                }}
               >
                 <Box
                   component="img"

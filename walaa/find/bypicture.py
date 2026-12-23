@@ -26,6 +26,7 @@ from urllib.parse import quote
 
 import httpx
 
+from walaa import __version__
 from walaa.core.store import read_json, to_trash, write_json
 from walaa.find.finder import FINDS
 from walaa.tools.registry import ToolError
@@ -38,6 +39,8 @@ MAX_THUMBS = 30
 MAX_FOLDER = 300
 KINDS = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".gif": "image/gif"}
 TIMEOUT = httpx.Timeout(8.0, connect=5.0)
+# Says what is asking, with the project's public page (Wikimedia and others refuse a bare name).
+USER_AGENT = f"Walaa/{__version__} (+https://github.com/yassinessadi/walaa)"
 
 
 def _step(text: str):
@@ -111,7 +114,7 @@ def _fetch(url: str, limit: int, http=None) -> bytes | None:
         return None
     client = http or httpx
     try:
-        with client.stream("GET", url, timeout=TIMEOUT, follow_redirects=False, headers={"User-Agent": "Walaa"}) as r:
+        with client.stream("GET", url, timeout=TIMEOUT, follow_redirects=False, headers={"User-Agent": USER_AGENT}) as r:
             if r.status_code != 200 or not r.headers.get("content-type", "").startswith("image/"):
                 return None
             data = b""

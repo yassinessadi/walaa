@@ -5,6 +5,7 @@
     "ai.openai": {"group": "AI", "about": "ChatGPT answers (OpenAI Responses API)", "url": "https://api.openai.com/v1/responses", "sendsKey": true},
     "ai.gemini": {"group": "AI", "about": "Gemini answers ({model} is the model's name)", "url": "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent", "sendsKey": true},
     "search.brave": {"group": "Web search", "about": "Brave Search API", "url": "https://api.search.brave.com/res/v1/web/search", "sendsKey": true},
+    "search.brave.images": {"group": "Web search", "about": "Brave Image Search API (Walaa Images)", "url": "https://api.search.brave.com/res/v1/images/search", "sendsKey": true},
     "telegram.api": {"group": "Telegram", "about": "Telegram's Bot API (your bot and channels)", "url": "https://api.telegram.org", "sendsKey": true},
     "google.signin": {"group": "Google", "about": "Google sign-in page (your Google account)", "url": "https://accounts.google.com/o/oauth2/v2/auth"},
     "google.token": {"group": "Google", "about": "Google sign-in tokens", "url": "https://oauth2.googleapis.com/token", "sendsKey": true},

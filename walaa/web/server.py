@@ -1803,6 +1803,16 @@ class DescribeIn(BaseModel):
     kind: str = Field("auto", max_length=30)
     words: str = Field("", max_length=300)
     send: bool = False  # Claude or Gemini: the person said yes to sending the picture
+    box: list[float] | None = Field(None, min_length=4, max_length=4)  # the part you picked, fractions 0..1
+
+
+class LearnIn(BaseModel):
+    think: str = Field("", pattern=r"^(|local|claude|gemini)$")
+    titles: list[str] = Field(default_factory=list, max_length=12)
+    tried: list[str] = Field(default_factory=list, max_length=40)
+    words: str = Field("", max_length=300)
+    send: bool = False
+    box: list[float] | None = Field(None, min_length=4, max_length=4)  # the part you picked, fractions 0..1
 
 
 class CandidatesIn(BaseModel):
@@ -1813,9 +1823,20 @@ class CandidatesIn(BaseModel):
 class CheckIn(BaseModel):
     url: str = Field("", max_length=2000)
     image: str = Field("", max_length=2000)
+    thumb: str = Field("", max_length=2000)
+    parts: bool = True  # compare each thing the model that sees finds, not only the whole photo
+    box: list[float] | None = Field(None, min_length=4, max_length=4)  # the part you picked, fractions 0..1
     page: dict = Field(default_factory=dict)  # what your Chrome read on the page (the extension): checked here
     see: str = Field("", pattern=r"^(|onnx|ultralytics|local|claude|gemini)$")
     engine: str = Field("auto", pattern=r"^(auto|onnx|ultralytics)$")
+
+
+class ImagesIn(BaseModel):
+    searches: list[str] = Field(default_factory=list, max_length=10)
+    sources: list[str] = Field(default_factory=lambda: ["walaa"], max_length=4)
+    perSearch: int = Field(16, ge=1, le=40)
+    send: bool = False  # Google gets the picture: the page asked you first
+    box: list[float] | None = Field(None, min_length=4, max_length=4)  # the part you picked, fractions 0..1
 
 
 class FinishIn(BaseModel):
@@ -1882,7 +1903,17 @@ def picture_describe(pid: str, body: DescribeIn):
 
     if body.think != "local" and not body.send:
         raise HTTPException(400, "Claude and Gemini get the picture: say yes on the page first")
-    return _picture_call(livepicture.describe, pid, body.think, body.kind, body.words)
+    return _picture_call(livepicture.describe, pid, body.think, body.kind, body.words, body.box)
+
+
+@app.post("/finds/picture/{pid}/learn")
+def picture_learn(pid: str, body: LearnIn):
+    """From the pictures you kept: what the model learned, and better searches for another round."""
+    from walaa.find import livepicture
+
+    if body.think in ("claude", "gemini") and not body.send:
+        raise HTTPException(400, "Claude and Gemini get the picture: say yes on the page first")
+    return _picture_call(livepicture.learn, pid, body.think, body.titles, body.tried, body.words, body.box)
 
 
 @app.post("/finds/picture/{pid}/check")
@@ -1890,7 +1921,22 @@ def picture_check(pid: str, body: CheckIn):
     """One result, live: how alike its photo is, and the things the model that sees finds in it."""
     from walaa.find import livepicture
 
-    return _picture_call(livepicture.check, pid, body.model_dump(), body.see, body.engine)
+    return _picture_call(livepicture.check, pid, body.model_dump(), body.see, body.engine, None, body.parts, body.box)
+
+
+@app.post("/finds/picture/{pid}/images")
+def picture_images(pid: str, body: ImagesIn):
+    """Walaa Images: pictures for each search, from your search engine (and Google with your yes)."""
+    from walaa.find import imagesearch, livepicture
+
+    if "google" in body.sources and not body.send:
+        raise HTTPException(400, "Google gets the picture: say yes on the page first")
+
+    def run():
+        picture = livepicture.picture(pid, body.box).read_bytes() if "google" in body.sources else None
+        return imagesearch.search(body.searches, body.sources, body.perSearch, picture)
+
+    return _picture_call(run)
 
 
 @app.post("/finds/picture/{pid}/finish")

@@ -1,6 +1,7 @@
 """Find by picture, live: describe (never people), candidates, a card at a time, then finish."""
 
 import base64
+import io
 
 import pytest
 from fastapi.testclient import TestClient
@@ -9,6 +10,7 @@ from tests.test_bypicture import (
     BLUE,
     PINK,
     RED,
+    Image,
     here,  # noqa: F401 (fixture)
     png,
 )
@@ -100,3 +102,71 @@ def test_routes_ask_before_sending_the_picture(live, monkeypatch):
     assert c.post(f"/finds/picture/{live}/describe", json={"think": "claude", "send": True}).json()["searches"] == ["a cup"]
     assert set(c.get("/finds/picture/models").json()) >= {"think", "see", "compare", "kinds"}
     assert c.post(f"/finds/picture/{live}/check", json={"see": "people"}).status_code == 422
+
+
+def test_the_part_you_picked_is_what_is_described_and_compared(here, monkeypatch):  # noqa: F811
+    livepicture.SESSIONS.clear()
+    monkeypatch.setattr(pictures, "lookers", lambda: ["local"])
+    # your picture: red on the left, blue on the right; you pick the blue half
+    im = Image.new("RGB", (40, 20), RED)
+    im.paste(BLUE, (20, 0, 40, 20))
+    buf = io.BytesIO()
+    im.save(buf, "PNG")
+    pid = bypicture.take(upload=base64.b64encode(buf.getvalue()).decode())["id"]
+    seen = []
+
+    def look(model, p, task, schema, max_tokens=900, client=None):
+        with Image.open(p) as got:
+            seen.append(got.convert("RGB").getpixel((1, 1)))
+        return {"kind": "product", "summary": "A blue bag.", "searches": ["blue bag"]}
+
+    monkeypatch.setattr(pictures, "look_with", look)
+    livepicture.describe(pid, "local", box=[0.5, 0, 1, 1])
+    livepicture.describe(pid, "local")
+    assert seen[0] == BLUE and seen[1] == RED  # the part, then the whole picture
+    thumbs = {"https://img.test/red.png": png(RED), "https://img.test/blue.png": png(BLUE)}
+    monkeypatch.setattr(bypicture, "_fetch", lambda url, limit, http=None: thumbs.get(url))
+    red, blue = (
+        {"url": "https://r.test/", "image": "https://img.test/red.png"},
+        {"url": "https://b.test/", "image": "https://img.test/blue.png"},
+    )
+    part = [0.5, 0, 1, 1]
+    assert livepicture.check(pid, blue, box=part)["score"] > livepicture.check(pid, red, box=part)["score"]
+    livepicture.check(pid, red)  # the whole picture: a session of its own
+    assert len(livepicture.SESSIONS) == 2
+    with pytest.raises(ToolError, match="too small"):
+        livepicture.describe(pid, "local", box=[0.5, 0.5, 0.51, 0.6])
+
+
+def test_a_portrait_is_refused_but_what_a_person_wears_is_searched(live, monkeypatch):
+    asked = []
+
+    def look(model, p, task, schema, max_tokens=900, client=None):
+        asked.append(task)
+        return {"kind": "person", "summary": "", "searches": ["x"]}
+
+    monkeypatch.setattr(pictures, "look_with", look)
+    with pytest.raises(ToolError, match="Draw a box around it"):
+        livepicture.describe(live, "local")
+    assert "never who they are" in asked[0] and "what they wear or hold" in asked[0]
+    assert livepicture.describe(live, "local", "product")["kind"] == "product"  # you said what it is
+
+
+def test_another_round_learns_from_the_kept_pictures(live, monkeypatch):
+    monkeypatch.setattr(
+        pictures,
+        "look_with",
+        lambda *a, **k: {"learned": "These are Kickmaster balls.", "searches": ["red bag", "kickmaster ball 8.5"]},
+    )
+    got = livepicture.learn(live, "local", ["Kickmaster ball red", "Kickmaster ball"], ["red bag"])
+    assert got == {"learned": "These are Kickmaster balls.", "searches": ["kickmaster ball 8.5"]}  # not done before
+    # without a model: the words the kept pictures share
+    got = livepicture.learn(live, "", ["Kickmaster playground ball", "Kickmaster ball pink"], [])
+    assert got["searches"] and "kickmaster" in got["searches"][0]
+    assert livepicture.learn(live, "local", [], []) == {"learned": "", "searches": []}
+    from walaa.web import server
+
+    c = TestClient(server.app, base_url="http://localhost:4317", client=("127.0.0.1", 50000))
+    r = c.post(f"/finds/picture/{live}/learn", json={"think": "claude", "titles": ["a"]})
+    assert r.status_code == 400 and "say yes" in r.json()["detail"]
+    assert c.post(f"/finds/picture/{live}/describe", json={"box": [0, 0, 1]}).status_code == 422
