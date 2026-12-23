@@ -2547,8 +2547,11 @@ def last_run(name):
     return next(({k: r[k] for k in ("status", "startedAt", "endedAt")} for r in runs(50) if r.get("bloc") == name), None)
 
 
-def execute(name: str, inputs: dict | None = None, source: str = "dashboard", text: str | None = None, run_id=None) -> dict:
-    """Run a saved bloc (or `text`) to the end, keeping a log in data/blocs/runs/."""
+def execute(
+    name: str, inputs: dict | None = None, source: str = "dashboard", text: str | None = None, run_id=None, give=None
+) -> dict:
+    """Run a saved bloc (or `text`) to the end, keeping a log in data/blocs/runs/.
+    `give` (a dict) gets the result itself as "value", for a plugin's tool action."""
     text = load_text(name) if text is None else text
     if text is None:
         raise BlocError(0, f"there's no bloc called {name}")
@@ -2572,6 +2575,8 @@ def execute(name: str, inputs: dict | None = None, source: str = "dashboard", te
         ACTIVE[run_id]["run"] = run
         status, result = run.start()
         record["result"] = to_text(result)[:TEXT_LIMIT] if result is not None else None
+        if give is not None:
+            give["value"] = result
     except BlocError as err:
         status = "failed"
         record["error"] = str(err)

@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "name": "openmeteo_daily",
+  "title": "Open-Meteo daily",
+  "about": "The next days' weather from Open-Meteo (free, no key)",
+  "base": "https://api.open-meteo.com/v1",
+  "auth": {"type": "none"},
+  "actions": [
+    {
+      "name": "days",
+      "about": "the next days: lowest and highest temperature, rain",
+      "method": "GET",
+      "path": "/forecast",
+      "params": {"latitude": "e.g. 34.02", "longitude": "e.g. -6.83", "forecast_days": "how many days, 1 to 16"},
+      "required": ["latitude", "longitude"],
+      "fixed": {"daily": "temperature_2m_max,temperature_2m_min,precipitation_sum", "timezone": "auto"}
+    }
+  ]
+}

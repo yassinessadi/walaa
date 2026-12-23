@@ -109,8 +109,14 @@ def private_settings(tmp_path, monkeypatch):
     from walaa.core import connections
 
     monkeypatch.setattr(connections, "ACCOUNTS", tmp_path / "accounts")  # never your real accounts
+    from walaa.core import icons
+
+    monkeypatch.setattr(icons, "MINE", tmp_path / "icons")  # never your real pictures
+    from walaa.core import plugins
+
+    monkeypatch.setattr(plugins, "PLUGINS", tmp_path / "plugins")  # never your real plugins
     connections.reload()
-    connectors.reload()  # only the test's own connectors are tools
+    plugins.reload()  # only the test's own connectors and plugins are tools
     yield
     connections.reload()
-    connectors.reload()  # and they go away after it
+    plugins.reload()  # and they go away after it

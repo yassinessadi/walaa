@@ -2,6 +2,7 @@
   "version": 1,
   "name": "home_assistant",
   "title": "Home Assistant",
+  "icon": "homeassistant",
   "category": "Home & devices",
   "about": "Your Home Assistant at home: read lights, sensors and switches, and turn things on or off (that asks you first). Change the address if it isn't on this computer",
   "base": "http://localhost:8123/api",

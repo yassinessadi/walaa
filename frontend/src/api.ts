@@ -166,11 +166,18 @@ export interface PictureEngines {
 
 /** One thing Walaa saw while you showed it a task on the desktop. */
 export interface DesktopStep {
-  action: "click" | "type";
+  /** click: a button, item or box; type: text left in a field; window: a window that opened. */
+  action: "click" | "type" | "window";
   app: string;
+  /** For a click: a button (or menu item), an item (tab, list), or a check box. */
+  kind?: "button" | "item" | "check";
   name?: string;
   field?: string;
   text?: string;
+  /** The window it happened in: "Save As", "Untitled - Notepad". */
+  window?: string;
+  /** Seconds after Record was pressed. */
+  at?: number;
 }
 
 /** Teach on the desktop: is it watching, what it saw, and the bloc it made (once stopped). */
@@ -179,8 +186,14 @@ export interface DesktopTeach {
   since: number | null;
   apps: string[];
   steps: DesktopStep[];
+  /** The field you are typing in right now (not a step until you leave it). */
+  typing: { app: string; window: string; field: string; text: string } | null;
+  paused: boolean;
+  /** Seconds since Record, while it records. */
+  elapsed: number | null;
   error: string | null;
   maxMinutes: number;
+  version: number;
   bloc?: string;
 }
 
@@ -222,6 +235,7 @@ export interface AccountStatus {
   /** Paste this as an "Authorized redirect URI" in the provider's console. */
   redirect: string;
   console: string;
+  icon?: Icon | null;
   /** Built in (Google): it can't be deleted, only disconnected. */
   builtin: boolean;
   /** A note from the account's file: where to make the client, what to choose. */
@@ -368,10 +382,87 @@ export interface Tool {
   /** env: the .env name that can hold the key instead; fromEnv: it comes from there now. */
   key?: { set: boolean; label: string; hint?: string; help?: string; env?: string | null; fromEnv?: boolean } | null;
   /** Built into Walaa, or a connector you made or installed. */
-  kind?: "built-in" | "connector";
+  kind?: "built-in" | "connector" | "plugin";
   /** The account it uses (Google…), when it uses one. */
   account?: ToolAccount | null;
+  /** Its logo, or your own picture (null: the app draws its icon). */
+  icon?: Icon | null;
 }
+
+/** What a plugin can reach, worked out from its files (not from what it says about itself). */
+export interface PluginReach {
+  /** The web addresses its connectors call. */
+  hosts: string[];
+  /** Connectors that need a key. */
+  keys: string[];
+  /** Your accounts it uses (google, github…). */
+  accounts: string[];
+  /** The tool actions its blocs use. */
+  uses: string[];
+  /** What asks you first before it runs. */
+  risky: string[];
+  /** The sites its skills work on. */
+  sites: string[];
+}
+
+export interface PluginTool {
+  name: string;
+  title: string;
+  about: string;
+  actions: { name: string; about: string; bloc: string; params: Record<string, string>; required: string[]; kind: string }[];
+}
+
+/** An installed plugin (data/plugins/<name>/). */
+export interface InstalledPlugin {
+  name: string;
+  title: string;
+  release: string;
+  about: string;
+  author: string;
+  homepage: string;
+  icon: string;
+  logo?: Icon | null;
+  on: boolean;
+  reach: PluginReach;
+  tools: PluginTool[];
+  added: { connectors: string[]; blocs: string[]; skills: string[]; tools: string[] };
+}
+
+/** A plugin as checked (in the store, or a file you chose), before installing. */
+export interface PluginInfo {
+  name: string;
+  title: string;
+  release: string;
+  about: string;
+  author: string;
+  homepage: string;
+  icon: string;
+  logo?: Icon | null;
+  connectors: Connector[];
+  blocs: { name: string; title: string }[];
+  skills: { name: string }[];
+  tools: PluginTool[];
+  reach: PluginReach;
+  /** What it would replace that is yours (it isn't installed then). */
+  conflicts?: string[];
+  installed?: boolean;
+  installedRelease?: string | null;
+  /** A store plugin that doesn't read well. */
+  error?: string;
+}
+
+/** A logo that comes with Walaa (Simple Icons, CC0). */
+export interface BrandIcon {
+  slug: string;
+  title: string;
+  /** Its color, without # ("181717"). */
+  hex: string;
+  /** The SVG path on a 24 × 24 square. */
+  path: string;
+}
+
+/** What to show for a tool or account: a logo, or your own picture. mine: you chose it. */
+export type Icon = ({ kind: "brand" } & BrandIcon & { mine?: boolean }) | { kind: "file"; url: string; mine?: boolean };
 
 /** What a value may be: the apps you allowed, an open window's buttons, your folders… */
 export interface ToolChoices {
@@ -411,6 +502,8 @@ export interface Connector {
     account?: string;
     scopes?: string[];
   };
+  /** Its logo's short name (github): see api.brandIcons. */
+  icon?: string;
   actions: ConnectorAction[];
   on?: boolean;
   from?: string;
@@ -419,7 +512,13 @@ export interface Connector {
 /** GET /connectors: a broken file is listed with what's wrong. */
 export type ConnectorFile = (Connector & { ok: true }) | { ok: false; name: string; title: string; error: string };
 
-export type GalleryConnector = Connector & { installed: boolean; needsKey: boolean; account?: string; category?: string };
+export type GalleryConnector = Connector & {
+  installed: boolean;
+  needsKey: boolean;
+  account?: string;
+  category?: string;
+  logo?: Icon | null;
+};
 
 export interface BlocInfo {
   name: string;
@@ -1188,6 +1287,9 @@ export const api = {
   desktopTeach: () => call<DesktopTeach>("GET", "/desktop/teach"),
   startDesktopTeach: () => call<DesktopTeach>("POST", "/desktop/teach/start"),
   stopDesktopTeach: () => call<DesktopTeach>("POST", "/desktop/teach/stop"),
+  pauseDesktopTeach: (paused: boolean) => call<DesktopTeach>("PUT", "/desktop/teach/pause", { paused }),
+  /** The address the live view listens to (server-sent events, the same state as desktopTeach). */
+  desktopTeachLive: "/desktop/teach/live",
   removeDesktopStep: (index: number) => call<DesktopTeach>("DELETE", `/desktop/teach/steps/${index}`),
   forgetDesktopTeach: () => call<DesktopTeach>("POST", "/desktop/teach/forget"),
   openWith: () => call<OpenWith>("GET", "/files/open-with"),
@@ -1200,6 +1302,39 @@ export const api = {
   saveAccountClient: (name: string, clientId: string, clientSecret: string) =>
     call<AccountStatus>("PUT", `/accounts/${encodeURIComponent(name)}/client`, { clientId, clientSecret }),
   forgetAccount: (name: string) => call<AccountStatus>("DELETE", `/accounts/${encodeURIComponent(name)}/client`),
+  plugins: () => call<{ installed: InstalledPlugin[]; store: PluginInfo[] }>("GET", "/plugins"),
+  /** What a plugin .zip (as base64) would add and reach, without installing it. */
+  previewPlugin: (file: string) => call<PluginInfo>("POST", "/plugins/preview", { file }),
+  installPlugin: (file: string, update = false) => call<InstalledPlugin>("POST", "/plugins", { file, update }),
+  installStorePlugin: (name: string, update = false) =>
+    call<InstalledPlugin>("POST", `/plugins/store/${encodeURIComponent(name)}${update ? "?update=true" : ""}`),
+  turnPlugin: (name: string, on: boolean) => call<InstalledPlugin>("PUT", `/plugins/${encodeURIComponent(name)}/on`, { on }),
+  removePlugin: (name: string) => call<InstalledPlugin>("DELETE", `/plugins/${encodeURIComponent(name)}`),
+  /** A plugin .zip from your connectors, blocs and skills, to share. */
+  makePlugin: async (spec: {
+    name: string;
+    title?: string;
+    about?: string;
+    connectors: string[];
+    blocs: string[];
+    skills: string[];
+  }) => {
+    const res = await fetch("/plugins/make", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(spec),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(typeof data.detail === "string" ? data.detail : `The server said ${res.status}`);
+    }
+    return res.blob();
+  },
+  brandIcons: (q = "", limit = 60) => call<BrandIcon[]>("GET", `/icons/brands?q=${encodeURIComponent(q)}&limit=${limit}`),
+  /** Give a tool (or "account:<name>") another logo, or your own SVG/PNG as base64. */
+  setToolIcon: (name: string, choice: { brand?: string; file?: string }) =>
+    call<{ icon: Icon | null }>("PUT", `/icons/tool/${encodeURIComponent(name)}`, choice),
+  resetToolIcon: (name: string) => call<{ icon: Icon | null }>("DELETE", `/icons/tool/${encodeURIComponent(name)}`),
   accountPresets: () => call<AccountSpec[]>("GET", "/accounts/presets"),
   saveAccount: (spec: AccountSpec) => call<AccountStatus>("PUT", `/accounts/${encodeURIComponent(spec.name)}`, spec),
   deleteAccount: (name: string) => call<{ deleted: string }>("DELETE", `/accounts/${encodeURIComponent(name)}`),

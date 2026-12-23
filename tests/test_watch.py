@@ -70,3 +70,52 @@ def test_a_wrong_step_can_be_taken_out():
     with pytest.raises(ToolError, match="stop recording first"):
         watch.remove_step(0)
     watch.STATE["on"] = False
+
+
+def test_windows_become_notes_and_steps_keep_their_time():
+    watch.STATE["since"] = 1000.0
+    watch.add_step({"action": "click", "app": "notepad", "name": "Save", "window": "Untitled - Notepad", "at": 2.5})
+    watch.add_step({"action": "window", "app": "notepad", "name": "Save As"})
+    watch.add_step({"action": "window", "app": "notepad", "name": "Save As"})  # reported twice: once
+    watch.add_step({"action": "type", "app": "notepad", "window": "Save As", "field": "File name:", "text": "a.txt"})
+    steps = watch.status()["steps"]
+    assert [s["action"] for s in steps] == ["click", "window", "type"] and steps[0]["at"] == 2.5
+    assert all("at" in s for s in steps)
+    text = watch.to_bloc(steps)
+    assert bloc.check(text)["ok"], bloc.check(text)["errors"]
+    assert "# the window “Save As” opens" in text and 'input file_name = "a.txt"' in text
+    with pytest.raises(ToolError, match="nothing to make a bloc"):
+        watch.to_bloc([{"action": "window", "app": "notepad", "name": "Save As"}])
+
+
+def test_typing_shows_live_and_every_change_is_counted():
+    before = watch.status()["version"]
+    watch.set_typing({"app": "notepad", "window": "", "field": "Subject", "text": "Hel"})
+    watch.set_typing({"app": "notepad", "window": "", "field": "Subject", "text": "Hel"})  # no change, no push
+    got = watch.status()
+    assert got["typing"]["text"] == "Hel" and got["version"] == before + 1
+    watch.add_step({"action": "click", "app": "notepad", "name": "Send"})
+    assert watch.status()["version"] == before + 2
+
+
+def test_pause_and_the_live_view(env, monkeypatch):
+    import json
+    import sys
+
+    c = env["client"]
+    assert c.put("/desktop/teach/pause", json={"paused": True}).status_code == 400  # not recording
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(watch, "_watch", lambda apps, stop: None)
+    c.put("/desktop/apps", json={"apps": ["notepad"]})
+    c.post("/desktop/teach/start")
+    watch.set_typing({"app": "notepad", "window": "", "field": "", "text": "x"})
+    got = c.put("/desktop/teach/pause", json={"paused": True}).json()
+    assert got["paused"] and got["typing"] is None and got["elapsed"] is not None
+    assert not c.put("/desktop/teach/pause", json={"paused": False}).json()["paused"]
+    watch.add_step({"action": "click", "app": "notepad", "name": "Save"})
+    with c.stream("GET", "/desktop/teach/live") as live:
+        assert live.headers["content-type"].startswith("text/event-stream")
+        line = next(x for x in live.iter_lines() if x.startswith("data: "))
+    state = json.loads(line[6:])
+    assert state["recording"] and state["steps"][0]["name"] == "Save"
+    c.post("/desktop/teach/stop")

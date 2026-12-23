@@ -2,6 +2,7 @@
   "version": 3,
   "name": "google_drive",
   "title": "Google Drive",
+  "icon": "googledrive",
   "category": "Everyday",
   "about": "Find files in your Google Drive by name or type (names and links only, not what is in them)",
   "base": "https://www.googleapis.com/drive/v3",

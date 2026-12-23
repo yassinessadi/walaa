@@ -467,22 +467,19 @@ OWNER_ONLY = (  # (method or "*", path regex): what only an owner may do
     ("PUT|POST|DELETE|PATCH", r"/settings(/.*)?"),
     ("PUT|DELETE", r"/tools/[^/]+/key"),
     ("PUT", r"/tools/[^/]+/[^/]+/on"),
-    (
-        "PUT|DELETE",
-        r"/addresses/[^/]+",
-    ),  # where the built-in tools send your keys  # which actions blocs, agents and Telegram may use
+    ("PUT|DELETE", r"/addresses/[^/]+"),  # where the built-in tools send your keys
     # where data may go and what Walaa may touch: web addresses, Google, your folders and desktop apps
     ("PUT|POST|DELETE", r"/webhooks/[^/]+(/test)?"),
     ("PUT|POST|DELETE", r"/google(/.*)?"),
     ("PUT|POST|DELETE", r"/accounts/[^/]+(/.*)?"),  # your Google… account, used by every tool that needs it
+    ("PUT|DELETE", r"/icons/[^/]+(/.*)?"),  # a picture anyone using Walaa sees
+    ("POST|PUT|DELETE", r"/plugins(/(?!preview$).*)?"),  # they add tools, blocs and skills for everyone
     ("*", r"/oauth/[^/]+/(start|callback)"),
     ("PUT|POST|DELETE", r"/files/(folders|open-with)(/.*)?"),
     ("*", r"/files/picture"),  # your pictures, shown as thumbnails while you review
-    ("PUT|POST|DELETE", r"/desktop/(apps|teach/(start|stop|forget|steps/\d+))"),
-    (
-        "PUT|POST|DELETE",
-        r"/pictures/engines(/.*)?",
-    ),  # installs packages and downloads models  # watching the desktop is the owner's
+    ("PUT|POST|DELETE", r"/desktop/apps"),
+    ("*", r"/desktop/teach(/.*)?"),  # watching the desktop (and what you type there, live) is the owner's
+    ("PUT|POST|DELETE", r"/pictures/engines(/.*)?"),  # installs packages and downloads models
     ("POST|PUT|PATCH|DELETE", r"/connectors/(?!check$)[^/]+(/[^/]+)?"),  # they hold keys
     ("POST", r"/trash/empty"),
     ("DELETE", r"/trash/[^/]+"),  # for good; putting back is for members too

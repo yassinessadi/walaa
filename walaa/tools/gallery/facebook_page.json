@@ -2,6 +2,7 @@
   "version": 1,
   "name": "facebook_page",
   "title": "Facebook Page",
+  "icon": "facebook",
   "category": "Posting",
   "about": "Your Facebook Page, through Meta's official Graph API: post text, a link or a photo (every post asks you first), and read its latest posts",
   "base": "https://graph.facebook.com/v23.0",

@@ -157,6 +157,79 @@ def cmd_bloc(parser, args):
     sys.exit(0 if record["status"] == "done" else 2)
 
 
+def cmd_plugin(parser, args):
+    from pathlib import Path
+
+    from walaa.core import plugins
+
+    try:
+        what = args.plugin_command
+        if what == "new":
+            if not args.target:
+                parser.error("give the new plugin's name: walaa plugin new my_plugin")
+            root = plugins.scaffold(Path(args.folder or "."), args.target, args.title or "")
+            print(f"✓ A new plugin in {root}\n  Change plugin.json, the connector and the bloc, then: walaa plugin check {root}")
+        elif what == "make":
+            if not args.target:
+                parser.error("give the plugin's name: walaa plugin make my_plugin --connector x --bloc y --skill z")
+            data = plugins.make(args.target, args.title or "", "", args.connector, args.bloc, args.skill)
+            out = Path(args.folder or ".") / f"{args.target}-1.0.0.zip"
+            out.write_bytes(data)
+            print(f"✓ {out} ({len(data) // 1024 + 1} KB): share it, or install it with walaa plugin install {out}")
+        elif what == "check":
+            p = plugins.preview(Path(args.target or "."))
+            print(f"✓ {p['title']} {p['release']} ({p['name']}) reads well")
+            print_plugin(p)
+            for c in p["conflicts"]:
+                print(f"  ! here it would replace your {c}")
+        elif what == "pack":
+            file_name, data = plugins.pack(Path(args.target or "."))
+            out = Path(args.folder or ".") / file_name
+            out.write_bytes(data)
+            print(f"✓ {out} ({len(data) // 1024 + 1} KB)")
+        elif what == "install":
+            if not args.target:
+                parser.error("give a plugin folder or .zip: walaa plugin install shop_helper-1.0.0.zip")
+            target = Path(args.target)
+            source = target if target.exists() else None
+            if source is None:
+                rec = plugins.install_from_gallery(args.target, replace=args.update)
+            else:
+                print_plugin(plugins.preview(source))
+                rec = plugins.install(source, replace=args.update)
+            print(f"✓ {rec['title']} {rec['release']} is installed (a server that is running picks it up when it starts again)")
+        elif what == "remove":
+            rec = plugins.remove(args.target or "")
+            print(f"✓ {rec['title']} removed: what it added is in the trash")
+        else:  # list
+            found = plugins.installed()
+            for rec in found:
+                print(f"{rec['name']:<24} {rec['release']:<10} {'on ' if rec.get('on', True) else 'off'}  {rec['title']}")
+            if not found:
+                print("No plugins yet. Try: walaa plugin install weather_report")
+            ready = [g for g in plugins.gallery() if not g.get("installed") and not g.get("error")]
+            if ready:
+                print("\nIn the store: " + ", ".join(g["name"] for g in ready))
+    except plugins.PluginError as err:
+        print(f"✗ {err}")
+        sys.exit(2)
+
+
+def print_plugin(p: dict):
+    adds = [f"{len(p[k])} {k}" for k in ("connectors", "blocs", "skills", "tools") if p.get(k)]
+    print("  adds: " + ", ".join(adds))
+    r = p["reach"]
+    print("  calls: " + (", ".join(r["hosts"]) or "no web address"))
+    if r["keys"]:
+        print("  needs keys for: " + ", ".join(r["keys"]))
+    if r["accounts"]:
+        print("  uses your accounts: " + ", ".join(r["accounts"]))
+    if r["sites"]:
+        print("  its skills work on: " + ", ".join(r["sites"]))
+    if r["risky"]:
+        print("  asks you first before: " + ", ".join(r["risky"]))
+
+
 def main(argv=None):
     for stream in (sys.stdout, sys.stderr):  # Windows consoles, for ✓ and Arabic text
         if stream.encoding and stream.encoding.lower() not in ("utf-8", "utf8"):
@@ -169,6 +242,8 @@ def main(argv=None):
     p.add_argument("--port", type=int, default=4317)
     p.add_argument("--host", default=None, help="the address to listen on (default 127.0.0.1; 0.0.0.0 inside Docker)")
     p.add_argument("--no-scheduler", action="store_true", help="don't run scheduled skills")
+    p.add_argument("--no-build", action="store_true", help="don't build the app (frontend/) even if its code changed")
+    p.add_argument("--open", action="store_true", help="open the app in your browser once the server is ready")
 
     sub.add_parser("list", help="show recordings and skills")
 
@@ -223,12 +298,22 @@ def main(argv=None):
     p.add_argument("target", nargs="?", help="a bloc name, or a path to a .bloc file")
     p.add_argument("-v", "--var", action="append", default=[], metavar="NAME=VALUE", help="set an input")
 
+    p = sub.add_parser("plugin", help="plugins (docs/PLUGINS.md): make, check, pack, install, list, remove")
+    p.add_argument("plugin_command", choices=["new", "make", "check", "pack", "install", "list", "remove"])
+    p.add_argument("target", nargs="?", help="a plugin's name, folder or .zip")
+    p.add_argument("--folder", help="where to write (new, make, pack); default: here")
+    p.add_argument("--title", help="the plugin's title (new, make)")
+    p.add_argument("--connector", action="append", default=[], help="make: one of your connectors to put in it")
+    p.add_argument("--bloc", action="append", default=[], help="make: one of your blocs to put in it")
+    p.add_argument("--skill", action="append", default=[], help="make: one of your skills to put in it")
+    p.add_argument("--update", action="store_true", help="install: replace an older release of the same plugin")
+
     args = parser.parse_args(argv)
 
     if args.command == "server":
         from walaa.web.server import serve
 
-        serve(args.port, scheduler=not args.no_scheduler, host=args.host)
+        serve(args.port, scheduler=not args.no_scheduler, host=args.host, build=not args.no_build, open_app=args.open)
     elif args.command == "list":
         cmd_list(args)
     elif args.command == "skill":
@@ -265,6 +350,8 @@ def main(argv=None):
         cmd_approvals(args)
     elif args.command == "bloc":
         cmd_bloc(parser, args)
+    elif args.command == "plugin":
+        cmd_plugin(parser, args)
     elif args.command == "mcp":
         from walaa.channels.mcp_server import main as mcp_main
 

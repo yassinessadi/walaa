@@ -5,6 +5,7 @@ import DeleteOutlineOutlined from "@mui/icons-material/DeleteOutlineOutlined";
 import DownloadOutlined from "@mui/icons-material/DownloadOutlined";
 import EditOutlined from "@mui/icons-material/EditOutlined";
 import ExtensionOutlined from "@mui/icons-material/ExtensionOutlined";
+import Inventory2Outlined from "@mui/icons-material/Inventory2Outlined";
 import KeyOutlined from "@mui/icons-material/KeyOutlined";
 import ManageAccountsOutlined from "@mui/icons-material/ManageAccountsOutlined";
 import LinkRounded from "@mui/icons-material/LinkRounded";
@@ -15,6 +16,7 @@ import {
   Alert,
   Box,
   Button,
+  ButtonBase,
   Card,
   CardActionArea,
   Chip,
@@ -42,6 +44,8 @@ import { useConfirm } from "../components/Confirm";
 import { messageOf, useNotify } from "../notify";
 import { KeyForm } from "./settings/AiCard";
 import Builder, { blankConnector } from "./tools/Builder";
+import IconPicker from "./tools/IconPicker";
+import Plugins from "./tools/Plugins";
 import { CopyLine, Empty, MethodChip, ToolIcon, TryAction } from "./tools/parts";
 import DesktopAppsPanel from "./tools/DesktopApps";
 import PictureEnginesPanel from "./tools/PictureEngines";
@@ -83,7 +87,7 @@ function ToolCard({ t, onOpen }: { t: Tool; onOpen: () => void }) {
         }}
       >
         <Stack direction="row" spacing={1.5} sx={{ alignItems: "center", mb: 1.25 }}>
-          <ToolIcon name={t.name} />
+          <ToolIcon name={t.name} icon={t.icon} />
           <Box sx={{ minWidth: 0, flex: 1 }}>
             <Typography sx={{ fontWeight: 700 }} noWrap>
               {t.title}
@@ -104,7 +108,7 @@ function ToolCard({ t, onOpen }: { t: Tool; onOpen: () => void }) {
         <Stack direction="row" spacing={0.75} sx={{ mt: 1.5, flexWrap: "wrap", rowGap: 0.75 }}>
           <Chip
             size="small"
-            label={t.kind === "connector" ? "Connector" : "Built in"}
+            label={t.kind === "connector" ? "Connector" : t.kind === "plugin" ? "Plugin" : "Built in"}
             variant={t.kind === "connector" ? "filled" : "outlined"}
             color={t.kind === "connector" ? "primary" : "default"}
           />
@@ -143,6 +147,7 @@ function Details(props: { t: Tool; spec?: Connector; onClose: () => void; onChan
   const navigate = useNavigate();
   const [ask, dialog] = useConfirm();
   const [open, setOpen] = useState<string | null>(t.actions[0]?.name ?? null);
+  const [picking, setPicking] = useState(false);
   const run = async (job: () => Promise<unknown>, ok?: string) => {
     try {
       await job();
@@ -169,7 +174,23 @@ function Details(props: { t: Tool; spec?: Connector; onClose: () => void; onChan
     <Box sx={{ width: { xs: "100vw", sm: 560 }, display: "flex", flexDirection: "column", height: "100%" }}>
       {dialog}
       <Stack direction="row" spacing={1.5} sx={{ p: 2.5, alignItems: "center", borderBottom: 1, borderColor: "divider" }}>
-        <ToolIcon name={t.name} size={52} />
+        <Tooltip title="Change its icon">
+          <ButtonBase onClick={() => setPicking(true)} sx={{ borderRadius: 2.5 }} aria-label="Change its icon">
+            <ToolIcon name={t.name} icon={t.icon} size={52} />
+          </ButtonBase>
+        </Tooltip>
+        {picking && (
+          <IconPicker
+            name={t.name}
+            current={t.icon}
+            onClose={() => setPicking(false)}
+            onPicked={() => {
+              setPicking(false);
+              say("Icon changed.");
+              props.onChanged();
+            }}
+          />
+        )}
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <Typography variant="h6" noWrap>
             {t.title}
@@ -472,7 +493,7 @@ function Gallery(props: { items: GalleryConnector[] | null; onInstalled: (name: 
         {shown.map((g) => (
           <Card key={g.name} variant="outlined" sx={{ p: 2, display: "flex", flexDirection: "column" }}>
             <Stack direction="row" spacing={1.5} sx={{ alignItems: "center", mb: 1 }}>
-              <ToolIcon name={g.name} />
+              <ToolIcon name={g.name} icon={g.logo} />
               <Box sx={{ flex: 1, minWidth: 0 }}>
                 <Typography sx={{ fontWeight: 700 }}>{g.title}</Typography>
                 <Typography variant="caption" color="text.secondary" sx={{ fontFamily: "'JetBrains Mono', monospace" }}>
@@ -576,8 +597,8 @@ export default function Tools() {
   const specs = useMemo(() => new Map(files.flatMap((f) => (f.ok ? [[f.name, f] as const] : []))), [files]);
   const broken = files.filter((f) => !f.ok);
   const shown = (tools ?? []).filter((t) => {
-    if (show === "built-in" && t.kind === "connector") return false;
-    if (show === "connector" && t.kind !== "connector") return false;
+    if (show === "built-in" && t.kind !== "built-in" && t.kind !== undefined) return false;
+    if (show === "connector" && t.kind !== "connector" && t.kind !== "plugin") return false;
     if (show === "setup" && t.ready) return false;
     const hay = `${t.title} ${t.name} ${t.about} ${t.actions.map((a) => `${a.name} ${a.about}`).join(" ")}`.toLowerCase();
     return query
@@ -644,6 +665,7 @@ export default function Tools() {
           label={`Installed${tools ? ` · ${tools.length}` : ""}`}
         />
         <Tab value="gallery" icon={<StorefrontOutlined />} iconPosition="start" label="Store" />
+        <Tab value="plugins" icon={<Inventory2Outlined />} iconPosition="start" label="Plugins" />
         <Tab value="accounts" icon={<ManageAccountsOutlined />} iconPosition="start" label="Accounts" />
         <Tab value="addresses" icon={<LinkRounded />} iconPosition="start" label="Addresses" />
         <Tab
@@ -715,6 +737,8 @@ export default function Tools() {
       )}
 
       {view === "accounts" && <Accounts onChanged={() => void load()} />}
+
+      {view === "plugins" && <Plugins onChanged={() => void load()} />}
 
       {view === "addresses" && <Addresses />}
 

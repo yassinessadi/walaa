@@ -2,6 +2,7 @@
   "version": 1,
   "name": "maps",
   "title": "Maps (OpenStreetMap)",
+  "icon": "openstreetmap",
   "category": "Maps & places",
   "about": "Find a place, an address or things nearby (\"pharmacy near Rabat\"), and the address of a point, from OpenStreetMap's Nominatim (free, no key, light personal use, as its rules ask)",
   "base": "https://nominatim.openstreetmap.org",

@@ -23,7 +23,7 @@ import {
   Typography,
 } from "@mui/material";
 import { useCallback, useEffect, useRef, useState, type ComponentType } from "react";
-import { api, type ToolAction } from "../../api";
+import { api, type Icon, type ToolAction } from "../../api";
 import { messageOf, useNotify } from "../../notify";
 import ChoiceButton from "../../editor/Choices";
 
@@ -44,10 +44,20 @@ export function hueOf(name: string): string {
   return HUES[h % HUES.length];
 }
 
-/** The square with a tool's icon (or the first letter of a connector). */
-export function ToolIcon({ name, size = 44 }: { name: string; size?: number }) {
-  const Icon = ICONS[name] ?? ApiOutlined;
-  const c = name === "youtube" ? "#ef4444" : hueOf(name);
+/** How light a color is, 0 (black) to 1 (white). */
+function lightness(hex: string): number {
+  const n = parseInt(hex, 16);
+  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+}
+
+/** The square with a tool's icon: its logo, your own picture, a drawn icon, or a plain one. */
+export function ToolIcon({ name, size = 44, icon }: { name: string; size?: number; icon?: Icon | null }) {
+  const brand = icon?.kind === "brand" ? icon : null;
+  // near-black logos (GitHub, X…) take the text color, so they show in dark mode too
+  const dark = brand ? lightness(brand.hex) < 0.2 : false;
+  const c = brand && !dark ? `#${brand.hex}` : icon || dark ? "#64748b" : name === "youtube" ? "#ef4444" : hueOf(name);
+  const Drawn = ICONS[name] ?? ApiOutlined;
   return (
     <Box
       sx={{
@@ -57,12 +67,28 @@ export function ToolIcon({ name, size = 44 }: { name: string; size?: number }) {
         borderRadius: 2.5,
         display: "grid",
         placeItems: "center",
-        color: c,
+        color: dark ? "text.primary" : c,
         bgcolor: `color-mix(in srgb, ${c} 13%, transparent)`,
         border: `1px solid color-mix(in srgb, ${c} 30%, transparent)`,
+        overflow: "hidden",
       }}
     >
-      <Icon sx={{ fontSize: size * 0.52 }} />
+      {brand ? (
+        <Box
+          component="svg"
+          viewBox="0 0 24 24"
+          role="img"
+          aria-label={brand.title}
+          sx={{ width: size * 0.5, height: size * 0.5 }}
+        >
+          <title>{brand.title}</title>
+          <path d={brand.path} fill={dark ? "currentColor" : c} />
+        </Box>
+      ) : icon?.kind === "file" ? (
+        <Box component="img" src={icon.url} alt="" sx={{ width: size * 0.62, height: size * 0.62, objectFit: "contain" }} />
+      ) : (
+        <Drawn sx={{ fontSize: size * 0.52 }} />
+      )}
     </Box>
   );
 }

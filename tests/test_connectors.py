@@ -1,5 +1,6 @@
 """Connectors: your own tools from a web API, checked, saved as files, called safely."""
 
+import importlib.util
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -343,7 +344,8 @@ def test_a_company_api_becomes_a_connector_to_review(env):  # noqa: F811
     assert r.status_code == 200 and r.json()["spec"]["name"] == "acme_orders"
     for body, why in [
         ({"text": "{}"}, "isn't an OpenAPI"),
-        ({"text": "openapi: 3.0.0"}, "JSON"),
+        # YAML needs PyYAML (optional): without it, Walaa asks for JSON; with it, the file has no paths
+        ({"text": "openapi: 3.0.0"}, "no paths" if importlib.util.find_spec("yaml") else "JSON"),
         ({}, "Paste the OpenAPI"),
         ({"url": "http://10.0.0.5/openapi.json"}, "public https://"),
     ]:

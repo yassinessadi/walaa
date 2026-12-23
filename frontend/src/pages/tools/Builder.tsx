@@ -8,6 +8,7 @@ import {
   Alert,
   Box,
   Button,
+  ButtonBase,
   Checkbox,
   Dialog,
   DialogActions,
@@ -25,8 +26,9 @@ import {
   Typography,
 } from "@mui/material";
 import { useEffect, useState } from "react";
-import { api, type AccountStatus, type Connector, type ConnectorAction } from "../../api";
+import { api, type AccountStatus, type Connector, type ConnectorAction, type Icon } from "../../api";
 import { messageOf, useNotify } from "../../notify";
+import IconPicker from "./IconPicker";
 import { ToolIcon } from "./parts";
 
 type Param = { name: string; about: string; required: boolean };
@@ -87,6 +89,19 @@ export default function Builder(props: {
   const [busy, setBusy] = useState(false);
   const [importing, setImporting] = useState<string | null>(null);
   const [accounts, setAccounts] = useState<AccountStatus[]>([]);
+  const [logo, setLogo] = useState<Icon | null>(null);
+  const [picking, setPicking] = useState(false);
+  useEffect(() => {
+    const slug = form.icon || form.name;
+    if (!slug) return setLogo(null);
+    api
+      .brandIcons(slug, 200)
+      .then((found) => {
+        const b = found.find((x) => x.slug === slug);
+        setLogo(b ? { kind: "brand", ...b } : null);
+      })
+      .catch(() => setLogo(null));
+  }, [form.icon, form.name]);
   useEffect(() => {
     api
       .accounts()
@@ -169,7 +184,21 @@ export default function Builder(props: {
       <Stack spacing={2.5}>
         <Paper variant="outlined" sx={{ p: 2.5 }}>
           <Stack direction="row" spacing={2} sx={{ alignItems: "center", mb: 2 }}>
-            <ToolIcon name={form.name || "new"} />
+            <Tooltip title="Choose its logo">
+              <ButtonBase onClick={() => setPicking(true)} sx={{ borderRadius: 2.5 }} aria-label="Choose its logo">
+                <ToolIcon name={form.name || "new"} icon={logo} />
+              </ButtonBase>
+            </Tooltip>
+            {picking && (
+              <IconPicker
+                current={logo}
+                onClose={() => setPicking(false)}
+                onPicked={(_icon, slug) => {
+                  setPicking(false);
+                  set({ icon: slug || undefined });
+                }}
+              />
+            )}
             <Box sx={{ flex: 1 }}>
               <Typography variant="h6">{props.editing ? `Change “${form.title || form.name}”` : "A new connector"}</Typography>
               <Typography variant="body2" color="text.secondary">

@@ -56,6 +56,9 @@ if errorlevel 1 (
   popd
 )
 
+rem Called by start.bat: Walaa starts next, nothing more to say or open.
+if /i "%~1"=="--from-start" exit /b 0
+
 echo.
 echo  Done. Opening the project in VS Code...
 where code >nul 2>nul
@@ -69,6 +72,7 @@ if errorlevel 1 (
 echo.
 echo  Next:
 echo   1. In Chrome open chrome://extensions , turn on Developer mode, Load unpacked, pick the "extension" folder.
-echo   2. In VS Code, choose the .venv Python when asked, open a terminal and run:  python -m walaa server
+echo   2. Double-click start.bat: it starts Walaa and opens it in your browser.
+echo      (Or in a terminal: python -m walaa server . It builds the app again by itself when its code changed.)
 echo.
 pause

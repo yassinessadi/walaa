@@ -117,7 +117,7 @@ export default function Abilities(props: {
           <Stack spacing={1}>
             {tools.map((t) => (
               <Stack key={t.name} direction="row" spacing={1.25} sx={{ alignItems: "flex-start", minWidth: 0 }}>
-                <ToolIcon name={t.name} size={32} />
+                <ToolIcon name={t.name} icon={t.icon} size={32} />
                 <Box sx={{ flex: 1, minWidth: 0 }}>
                   <Typography variant="body2" sx={{ fontWeight: 600 }}>
                     {t.title}

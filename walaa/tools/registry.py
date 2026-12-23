@@ -53,6 +53,7 @@ class Tool:
     choice_params: tuple = ()
     # The account it uses and the permissions it needs: ("google", (scope, …)), walaa/core/connections.py
     account: tuple | None = None
+    icon: str = ""  # its logo: a slug in walaa/icons/brands.json (github); walaa/core/icons.py
 
     def add(self, action: Action):
         self.actions[action.name] = action
@@ -197,7 +198,8 @@ def describe() -> list:
                 "why": "" if ready else why,
                 "key": key_status(t.key),
                 "account": account_of(t),
-                "kind": "connector" if t.name in mine() else "built-in",
+                "icon": icon_of(t),
+                "kind": "connector" if t.name in mine() else "plugin" if t.name in plugin_tools() else "built-in",
                 "actions": [
                     {
                         "name": a.name,
@@ -220,10 +222,22 @@ def describe() -> list:
     return out
 
 
+def icon_of(t: Tool) -> dict | None:
+    from walaa.core import icons
+
+    return icons.of(t.name, t.icon)
+
+
 def account_of(t: Tool) -> dict | None:
     from walaa.core import connections
 
     return connections.need_of(t)
+
+
+def plugin_tools() -> set:
+    from walaa.core import plugins
+
+    return plugins.PLUGIN_TOOLS
 
 
 def mine() -> set:
@@ -295,6 +309,6 @@ def load_built_in():
 
     for name in BUILT_IN:
         importlib.import_module(f"walaa.tools.{name}")
-    from walaa.tools import connectors  # your own tools from web APIs (data/connectors/)
+    from walaa.core import plugins  # your own tools from web APIs (data/connectors/) and plugins (data/plugins/)
 
-    connectors.reload()
+    plugins.reload()

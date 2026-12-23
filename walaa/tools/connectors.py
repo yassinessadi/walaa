@@ -205,6 +205,9 @@ def check(spec) -> dict:
                 **({"live": False} if a.get("live") is False else {}),
             }
         )
+    icon = str(spec.get("icon") or "").strip().lower()
+    if icon and not re.fullmatch(r"[a-z0-9]{1,40}", icon):
+        raise ConnectorError("Icon: a logo's short name, like github (see Tools → a tool → Icon)")
     return {
         "version": ACCOUNT_VERSION if clean_auth["type"] == "account" else 2,
         "name": name,
@@ -214,6 +217,7 @@ def check(spec) -> dict:
         "auth": clean_auth,
         "actions": clean_actions,
         "on": spec.get("on", True) is not False,
+        **({"icon": icon} if icon else {}),
         **({"from": str(spec["from"])[:40]} if spec.get("from") else {}),
     }
 
@@ -343,6 +347,10 @@ def to_tool(spec: dict) -> Tool:
     )
     if spec["auth"]["type"] == "account":
         tool.account = (spec["auth"]["account"], tuple(spec["auth"]["scopes"]))
+    from walaa.core import icons
+
+    # its logo: the one its file names, or the brand with its name (github, shopify…)
+    tool.icon = spec.get("icon") or (spec["name"] if icons.brand(spec["name"]) else "")
     for a in spec["actions"]:
         tool.add(
             Action(
@@ -430,6 +438,8 @@ def delete(name: str) -> bool:
 
 def gallery() -> list[dict]:
     """Ready connectors you can install with one click (walaa/tools/gallery/*.json)."""
+    from walaa.core import icons
+
     installed = {c["name"] for c in load_all()}
     out = []
     for f in sorted(GALLERY.glob("*.json")):
@@ -439,6 +449,8 @@ def gallery() -> list[dict]:
         spec["installed"] = spec["name"] in installed
         spec["needsKey"] = spec["auth"]["type"] not in ("none", "account")
         spec["account"] = spec["auth"].get("account", "")
+        logo = icons.brand(spec.get("icon") or spec["name"])
+        spec["logo"] = {"kind": "brand", **logo} if logo else None
         out.append(spec)
     return out
 

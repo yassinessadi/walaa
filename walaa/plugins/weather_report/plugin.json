@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "name": "weather_report",
+  "title": "Weather report",
+  "release": "1.0.0",
+  "about": "Today's weather for a place in one line, from Open-Meteo (free, no key). An example of a plugin: a connector, a bloc and a tool that runs it.",
+  "author": "Walaa",
+  "icon": "",
+  "walaa": "0.3.11",
+  "tools": [
+    {
+      "name": "weather_report",
+      "title": "Weather report",
+      "about": "Today's weather in one line",
+      "actions": [
+        {
+          "name": "today",
+          "about": "today's lowest and highest temperature and rain at a place, in one line",
+          "bloc": "weather-report-today",
+          "params": {
+            "city": "the place's name, for the line",
+            "latitude": "e.g. 34.02",
+            "longitude": "e.g. -6.83"
+          },
+          "required": ["latitude", "longitude"],
+          "kind": "read"
+        }
+      ]
+    }
+  ]
+}

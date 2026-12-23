@@ -28,7 +28,7 @@ from typing import Annotated, Any
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from walaa import DATA, RECORDINGS, ROOT, RUNS, SKILLS, __version__
@@ -2237,6 +2237,47 @@ def desktop_teach_start():
         raise HTTPException(400, str(err)) from None
 
 
+@app.get("/desktop/teach/live")
+async def desktop_teach_live(request: Request):
+    """The same state as GET /desktop/teach, pushed the moment it changes (server-sent events):
+    each button you press and what you type show up while you do the task, not seconds later."""
+    import asyncio
+
+    from walaa.tools import watch
+
+    async def events():
+        seen, quiet = None, 0.0
+        while not await request.is_disconnected():
+            version = watch.STATE["version"]
+            if version != seen:
+                seen, quiet = version, 0.0
+                yield f"data: {json.dumps(watch.status(), ensure_ascii=False)}\n\n"
+            elif quiet >= 15:
+                quiet = 0.0
+                yield ": still here\n\n"  # keeps proxies from closing a quiet stream
+            await asyncio.sleep(0.1)
+            quiet += 0.1
+
+    return StreamingResponse(
+        events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+    )
+
+
+class TeachPause(BaseModel):
+    paused: bool
+
+
+@app.put("/desktop/teach/pause")
+def desktop_teach_pause(body: TeachPause):
+    """Pause while you do something Walaa shouldn't see; Resume to go on."""
+    from walaa.tools import watch
+
+    try:
+        return watch.pause(body.paused)
+    except watch.ToolError as err:
+        raise HTTPException(400, str(err)) from None
+
+
 @app.post("/desktop/teach/stop")
 def desktop_teach_stop():
     from walaa.tools import watch
@@ -2447,6 +2488,211 @@ def account_callback(name: str, state: str = "", code: str = "", error: str = ""
     except connections.AccountError as err:
         return RedirectResponse(f"{back}{sep}account={quote(str(err))}", status_code=303)
     return RedirectResponse(f"{back}{sep}account=connected", status_code=303)
+
+
+# ------------------------------------------------------------------ plugins
+
+
+class PluginFile(BaseModel):
+    file: str = Field(min_length=10, max_length=7_200_000)  # base64 of a .zip (at most 5 MB)
+    update: bool = False
+
+
+def plugin_call(job):
+    from walaa.core import plugins
+
+    try:
+        return job()
+    except plugins.PluginError as err:
+        raise HTTPException(400, str(err)) from None
+
+
+def plugin_bytes(body: PluginFile) -> bytes:
+    import base64
+
+    try:
+        return base64.b64decode(body.file.split(",", 1)[-1], validate=True)
+    except ValueError:
+        raise HTTPException(400, "the plugin file didn't arrive whole: try again") from None
+
+
+@app.get("/plugins")
+def plugins_list():
+    """Installed plugins and the ones in the store (walaa/plugins/)."""
+    from walaa.core import plugins
+
+    return {"installed": plugins.installed(), "store": plugins.gallery()}
+
+
+@app.post("/plugins/preview")
+def plugin_preview(body: PluginFile):
+    """What a plugin .zip would add and reach, without installing it."""
+    from walaa.core import plugins
+
+    return plugin_call(lambda: plugins.preview(plugin_bytes(body)))
+
+
+@app.post("/plugins")
+def plugin_install(body: PluginFile):
+    from walaa.core import plugins
+
+    return plugin_call(lambda: plugins.install(plugin_bytes(body), replace=body.update))
+
+
+@app.post("/plugins/store/{name}")
+def plugin_install_store(name: str, update: bool = False):
+    from walaa.core import plugins
+
+    return plugin_call(lambda: plugins.install_from_gallery(name, replace=update))
+
+
+class PluginOn(BaseModel):
+    on: bool
+
+
+@app.put("/plugins/{name}/on")
+def plugin_on(name: str, body: PluginOn):
+    from walaa.core import plugins
+
+    return plugin_call(lambda: plugins.set_on(name, body.on))
+
+
+@app.delete("/plugins/{name}")
+def plugin_remove(name: str):
+    from walaa.core import plugins
+
+    return plugin_call(lambda: plugins.remove(name))
+
+
+class PluginMake(BaseModel):
+    name: str = Field(min_length=2, max_length=30)
+    title: str = Field("", max_length=60)
+    about: str = Field("", max_length=500)
+    connectors: list[str] = Field(default_factory=list, max_length=100)
+    blocs: list[str] = Field(default_factory=list, max_length=100)
+    skills: list[str] = Field(default_factory=list, max_length=100)
+
+
+def zip_response(file_name: str, data: bytes):
+    from fastapi.responses import Response
+
+    return Response(
+        data,
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{file_name}"', "X-Content-Type-Options": "nosniff"},
+    )
+
+
+@app.post("/plugins/make")
+def plugin_make(body: PluginMake):
+    """A plugin .zip from your connectors, blocs and skills, to share (keys never go in it)."""
+    from walaa.core import plugins
+
+    data = plugin_call(lambda: plugins.make(body.name, body.title, body.about, body.connectors, body.blocs, body.skills))
+    return zip_response(f"{body.name}-1.0.0.zip", data)
+
+
+@app.get("/plugins/{name}/download")
+def plugin_download(name: str):
+    """An installed plugin as it came, as a .zip."""
+    from walaa.core import plugins
+
+    if not plugins.NAME_RE.match(name) or not (plugins.PLUGINS / name / "plugin.json").is_file():
+        raise HTTPException(404, "no such plugin")
+    file_name, data = plugin_call(lambda: plugins.pack(plugins.PLUGINS / name))
+    return zip_response(file_name, data)
+
+
+@app.get("/plugins/{name}/icon")
+def plugin_icon(name: str):
+    from fastapi.responses import Response
+
+    from walaa.core import plugins
+
+    found = plugins.icon_file(name)
+    if not found:
+        raise HTTPException(404, "no picture")
+    return Response(found[0], media_type=found[1], headers=PICTURE_HEADERS)
+
+
+# ------------------------------------------------------------------ icons
+
+
+@app.get("/icons/brands")
+def icon_brands(q: str = "", limit: int = 60):
+    """Logos that come with Walaa (Simple Icons, CC0), for the icon picker."""
+    from walaa.core import icons
+
+    return icons.search(q, max(1, min(limit, 200)))
+
+
+PICTURE_HEADERS = {
+    # a picture opened on its own can't run anything, whatever is in it
+    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+    "X-Content-Type-Options": "nosniff",
+    "Cache-Control": "private, max-age=86400",
+}
+
+
+@app.get("/icons/brand/{slug}.svg")
+def icon_brand(slug: str):
+    from fastapi.responses import Response
+
+    from walaa.core import icons
+
+    try:
+        return Response(icons.brand_svg(slug), media_type="image/svg+xml", headers=PICTURE_HEADERS)
+    except icons.IconError as err:
+        raise HTTPException(404, str(err)) from None
+
+
+@app.get("/icons/mine/{name}")
+def icon_mine(name: str):
+    """Your own picture for a tool."""
+    from fastapi.responses import Response
+
+    from walaa.core import icons
+
+    found = icons.mine_file(name)
+    if not found:
+        raise HTTPException(404, "no picture for that tool")
+    return Response(found[0], media_type=found[1], headers=PICTURE_HEADERS)
+
+
+class IconChoice(BaseModel):
+    brand: str = Field("", max_length=40)
+    file: str = Field("", max_length=400_000)  # base64 of an SVG or PNG
+
+
+def icon_default(name: str) -> str:
+    from walaa.tools.registry import TOOLS
+
+    t = TOOLS.get(name)
+    return t.icon if t else ""
+
+
+@app.put("/icons/tool/{name}")
+def icon_set(name: str, body: IconChoice):
+    """Give a tool another logo (brand) or your own picture (file)."""
+    from walaa.core import icons
+
+    try:
+        if body.file:
+            return {"icon": icons.upload(name, body.file)}
+        return {"icon": icons.choose(name, body.brand)}
+    except icons.IconError as err:
+        raise HTTPException(400, str(err)) from None
+
+
+@app.delete("/icons/tool/{name}")
+def icon_reset(name: str):
+    """Back to the tool's own icon."""
+    from walaa.core import icons
+
+    try:
+        return {"icon": icons.reset(name, icon_default(name))}
+    except icons.IconError as err:
+        raise HTTPException(400, str(err)) from None
 
 
 # ------------------------------------------------------------------ sheets
@@ -3302,9 +3548,15 @@ def disconnect_claude_desktop():
     return claude_desktop.status()
 
 
-def serve(port: int = 4317, scheduler: bool = True, host: str | None = None):
+def serve(port: int = 4317, scheduler: bool = True, host: str | None = None, build: bool = False, open_app: bool = False):
     import uvicorn
 
+    if build:  # on your computer: the app is built again when its code changed (walaa/web/appbuild.py)
+        from walaa.web import appbuild
+
+        appbuild.ensure_built()
+    if open_app:
+        open_when_ready(port)
     SETTINGS["scheduler"] = scheduler
     print(f"Walaa is listening on http://localhost:{port}")
     print(f"Dashboard: http://localhost:{port}")
@@ -3313,6 +3565,26 @@ def serve(port: int = 4317, scheduler: bool = True, host: str | None = None):
     # Requests must still say Host: localhost (see guard), so other sites can't reach it through your browser.
     # The same settings as the production command (see docs/GUIDE.md, "Running in production").
     uvicorn.run(app, **UVICORN, host=host or os.environ.get("WALAA_HOST") or "127.0.0.1", port=port)
+
+
+def open_when_ready(port: int, wait_s: float = 60.0):
+    """Open the app in the browser as soon as the server answers (start.bat)."""
+    import threading
+    import time
+    import urllib.request
+    import webbrowser
+
+    def wait():
+        until = time.time() + wait_s
+        while time.time() < until:
+            try:
+                urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=2).close()
+                webbrowser.open(f"http://localhost:{port}/app/")
+                return
+            except OSError:
+                time.sleep(0.5)
+
+    threading.Thread(target=wait, daemon=True, name="open-app").start()
 
 
 # How uvicorn runs Walaa. One process only: runs, the scheduler and Telegram live in it (core/lock.py checks).

@@ -23,7 +23,7 @@ import { useEffect, useState } from "react";
 import { Link as RouterLink, useSearchParams } from "react-router";
 import { api, type AccountSpec, type AccountStatus, type ToolAccount } from "../../api";
 import { messageOf, useNotify } from "../../notify";
-import { CopyLine } from "./parts";
+import { CopyLine, ToolIcon } from "./parts";
 
 /** The sign-in page, asking for these permissions (or the ones a tool needs) on top of what it gave before. */
 export function signInLink(account: string, scopes: string[], tool?: string): string {
@@ -215,7 +215,8 @@ function AccountCard({
 
   return (
     <Paper variant="outlined" sx={{ p: 2 }}>
-      <Stack direction="row" spacing={1} sx={{ alignItems: "center", mb: 1.5 }}>
+      <Stack direction="row" spacing={1.5} sx={{ alignItems: "center", mb: 1.5 }}>
+        <ToolIcon name={a.name} icon={a.icon} size={36} />
         <Typography variant="h6" sx={{ flex: 1 }}>
           {a.title}
         </Typography>

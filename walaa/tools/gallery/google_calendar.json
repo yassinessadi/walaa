@@ -2,6 +2,7 @@
   "version": 3,
   "name": "google_calendar",
   "title": "Google Calendar",
+  "icon": "googlecalendar",
   "category": "Everyday",
   "about": "Your Google Calendar events (read only), with your Google account: no key to paste",
   "base": "https://www.googleapis.com/calendar/v3",

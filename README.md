@@ -57,7 +57,7 @@ Install ready tools in one click, then use them from blocs, agents, Telegram and
 | Home & devices | **Home Assistant** |
 | Developers | GitHub, **Dokploy** |
 
-Not there? **Make a connector**: add any web API with a key in a form, without code. Built-in tools add YouTube, web search, the browser, spreadsheets, lists and notes, and SSH.
+Not there? **Make a connector**: add any web API with a key in a form, without code. Every tool shows its brand's logo (a picked set from Simple Icons, never downloaded), or your own SVG or PNG. **Plugins** bundle connectors, Bloc logic, skills and tools of their own as plain files (no code runs inside Walaa): install one from the store or a `.zip`, see what it can reach first, or share yours. Make one with `walaa plugin new` ([Plugins](docs/PLUGINS.md)). Built-in tools add YouTube, web search, the browser, spreadsheets, lists and notes, and SSH.
 
 ![The tool store: shelves, search, install or remove](docs/images/store.png)
 
@@ -108,7 +108,7 @@ flowchart LR
 | Where | How |
 |---|---|
 | **Your computer, with Docker** | `docker compose up -d` in a folder with [`docker-compose.yml`](docker-compose.yml), then open http://localhost:4317 |
-| **Your Windows computer** | Python 3.11+ and Chrome, then double-click `setup.bat` and run `python -m walaa server` |
+| **Your Windows computer** | Python 3.11+, Node.js and Chrome, then double-click **`start.bat`**: the first time it sets everything up, then it starts Walaa and opens it in your browser |
 | **A server** (Dokploy, Coolify, any VPS) | The same `docker-compose.yml` with `WALAA_PUBLIC_HOSTS=your.domain` and `WALAA_TRUST_PROXY=1`, behind https |
 
 Then open the app. **Setup** walks you through the rest: where your keys are kept, your AI (a key or a local model), Telegram, the tool store, servers and people. Load the Chrome extension from `extension/` (**Developer mode → Load unpacked**) to teach tasks.
@@ -140,7 +140,7 @@ More in [Safety rules built in](docs/GUIDE.md#safety-rules-built-in) and [SECURI
 The [full guide](docs/GUIDE.md) covers every page and command:
 
 - [The dashboard](docs/GUIDE.md#the-dashboard) · [Find for me](docs/GUIDE.md#find-for-me-find-anything) · [Telegram](docs/GUIDE.md#telegram-walaa-on-your-phone) · [Claude Desktop](docs/GUIDE.md#claude-desktop-manage-walaa-by-chatting)
-- [Blocs (lang-bloc)](docs/GUIDE.md#blocs-lang-bloc-your-own-little-programs-in-plain-words) · [The Bloc language](docs/BLOC.md) · [Tools and connectors](docs/GUIDE.md#tools-youtube-web-browser-spreadsheets) · [Run a skill on a schedule](docs/GUIDE.md#run-a-skill-on-a-schedule)
+- [Blocs (lang-bloc)](docs/GUIDE.md#blocs-lang-bloc-your-own-little-programs-in-plain-words) · [The Bloc language](docs/BLOC.md) · [Plugins](docs/PLUGINS.md) · [Tools and connectors](docs/GUIDE.md#tools-youtube-web-browser-spreadsheets) · [Run a skill on a schedule](docs/GUIDE.md#run-a-skill-on-a-schedule)
 - [People & access](docs/GUIDE.md#people--access-accounts-roles-and-tokens) · [Servers (SSH)](docs/GUIDE.md#servers-ssh-commands-on-your-own-servers) · [Try it on the practice page](docs/GUIDE.md#try-it-on-the-practice-page)
 
 ## For developers
@@ -149,7 +149,8 @@ The [full guide](docs/GUIDE.md) covers every page and command:
 python -m venv .venv && .venv\Scripts\activate
 pip install -r requirements.txt && python -m playwright install chromium
 python -m walaa server                      the server and the app on :4317
-cd frontend && npm install && npm run build the app, into frontend/dist
+                                            (it builds frontend/ into frontend/dist by itself
+                                             when its code changed; --no-build to skip)
 python -m pytest -q                         the tests
 ```
 

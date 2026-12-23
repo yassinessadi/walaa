@@ -1,0 +1,11 @@
+bloc "Weather report: today"
+about "Today's weather at a place in one line: the logic of weather_report.today"
+input city = "Rabat"
+input latitude = 34.02
+input longitude = -6.83
+
+use tool openmeteo_daily.days with latitude = latitude, longitude = longitude, forecast_days = 1 -> w
+set low = w.daily.temperature_2m_min[1]
+set high = w.daily.temperature_2m_max[1]
+set rain = w.daily.precipitation_sum[1]
+return "{city} today: {low}° to {high}°, rain {rain} mm"

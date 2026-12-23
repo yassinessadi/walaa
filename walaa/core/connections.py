@@ -211,6 +211,11 @@ def check_spec(spec) -> dict:
         "clientAuth": spec.get("clientAuth", "post"),
         "permissions": perms,
         "help": str(spec.get("help") or "").strip()[:500],
+        **(
+            {"icon": icon}
+            if (icon := str(spec.get("icon") or "").strip().lower()) and re.fullmatch(r"[a-z0-9]{1,40}", icon)
+            else {}
+        ),
         **({"from": str(spec["from"])[:40]} if spec.get("from") else {}),
     }
 
@@ -451,6 +456,7 @@ def status(name: str, redirect: str) -> dict:
         "redirect": redirect,
         "console": p.console,
         "help": (p.spec or {}).get("help", ""),
+        "icon": icon_of(p),
         "spec": p.spec,
         "permissions": [
             {
@@ -463,6 +469,12 @@ def status(name: str, redirect: str) -> dict:
             for s in scopes
         ],
     }
+
+
+def icon_of(p: Provider) -> dict | None:
+    from walaa.core import icons
+
+    return icons.of(f"account:{p.name}", "google" if p.builtin else (p.spec or {}).get("icon") or p.name)
 
 
 # --- connecting (OAuth) ---
