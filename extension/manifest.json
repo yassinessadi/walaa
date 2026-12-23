@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Walaa",
   "short_name": "Walaa",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "description": "Show Walaa a task once on the sites you allow, or hand it the page you are on. Nothing is allowed until you say so.",
   "permissions": ["storage", "scripting", "contextMenus", "activeTab", "alarms"],
   "optional_permissions": ["webNavigation"],
@@ -10,6 +10,7 @@
   "optional_host_permissions": ["https://*/*", "http://*/*"],
   "background": { "service_worker": "background.js" },
   "chrome_url_overrides": { "newtab": "search.html" },
+  "externally_connectable": { "matches": ["http://localhost:4317/*", "http://127.0.0.1:4317/*"] },
   "omnibox": { "keyword": "w" },
   "action": {
     "default_popup": "popup.html",

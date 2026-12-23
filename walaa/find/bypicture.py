@@ -179,7 +179,7 @@ def engines() -> dict:
         "vectors": [n for n in ("onnx", "ultralytics") if ready.get(n)],
         "naming": bool(ready.get("ollama")),
         "objects": [n for n in ("onnx", "ultralytics", "ollama") if ready.get(n)]
-        + (["claude"] if _s.api_key("claude") else []),  # Claude: only when chosen (the picture leaves)
+        + [n for n in ("claude", "gemini") if _s.api_key(n)],  # only when chosen (the picture leaves)
         "words": bool(ready.get("onnx")),  # only CLIP puts words and pictures in one space
         "webSearch": bool(_s.search_engine()),
         "google": bool(images._key()),
@@ -245,8 +245,8 @@ def objects(pid: str, engine: str = "auto") -> list[dict]:
     saved = read_json(kept, {}) or {}
     if isinstance(saved.get(pick), list):
         return saved[pick]
-    if pick in ("ollama", "claude"):  # boxes come as fractions, with a search for each thing
-        boxes = pictures.ollama_boxes(p) if pick == "ollama" else pictures.claude_boxes(p)
+    if pick in ("ollama", "claude", "gemini"):  # boxes come as fractions, with a search for each thing
+        boxes = {"ollama": pictures.ollama_boxes, "claude": pictures.claude_boxes, "gemini": pictures.gemini_boxes}[pick](p)
         out = sorted(boxes, key=lambda o: -(o["box"][2] - o["box"][0]) * (o["box"][3] - o["box"][1]))
         write_json(kept, {**saved, pick: out})
         return out
@@ -763,8 +763,8 @@ def _read_pages(rows, req, q, vector, words_v, publish, query="", http=None):
         _ai_prices(got, by_url, publish, rows, query)
 
 
-SEERS = {"onnx": "ONNX", "ultralytics": "YOLO", "ollama": "the local model", "claude": "Claude"}
-SEE_WAIT = {"onnx": 15, "ultralytics": 20, "ollama": 120, "claude": 60}  # seconds, after the last page
+SEERS = {"onnx": "ONNX", "ultralytics": "YOLO", "ollama": "the local model", "claude": "Claude", "gemini": "Gemini"}
+SEE_WAIT = {"onnx": 15, "ultralytics": 20, "ollama": 120, "claude": 60, "gemini": 60}  # seconds, after the last page
 
 
 def _seer(want: str):
@@ -788,8 +788,10 @@ def _seer(want: str):
             with tempfile.TemporaryDirectory() as tmp:
                 f = Path(tmp) / "photo.png"
                 im.convert("RGB").save(f)
-                if want in ("ollama", "claude"):  # fractions already, with a name for each thing
-                    found = (pictures.ollama_boxes if want == "ollama" else pictures.claude_boxes)(f, 6)
+                if want in ("ollama", "claude", "gemini"):  # fractions already, with a name for each thing
+                    found = {"ollama": pictures.ollama_boxes, "claude": pictures.claude_boxes, "gemini": pictures.gemini_boxes}[
+                        want
+                    ](f, 6)
                     return [{"label": o["label"], "name": o.get("name", ""), "box": o["box"]} for o in found]
                 found = pictures.onnx_detect(f) if want == "onnx" else pictures.yolo_detect(f)
         out = []

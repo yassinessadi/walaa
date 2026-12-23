@@ -729,6 +729,7 @@ def set_extension_policy(body: ExtensionPolicy):
 
 class ExtensionHello(BaseModel):
     version: str = Field("", max_length=20)
+    id: str = Field("", max_length=32)
     granted: list[str] = Field(default_factory=list, max_length=500)
 
 
@@ -737,7 +738,7 @@ def extension_hello(body: ExtensionHello):
     """The extension says it is there (each time Chrome starts it, and from its popup)."""
     from walaa.core import extension
 
-    extension.hello(body.version, body.granted)
+    extension.hello(body.version, body.granted, body.id)
     return extension.policy()
 
 
@@ -1772,8 +1773,8 @@ class PictureSearchIn(BaseModel):
     watch: bool = False  # the live view: what the browser sees on each page, in the app
     window: bool = False  # and the pages in a browser window on this computer
     everything: bool = False  # one search for each thing in the picture, side by side
-    finder: str = Field("auto", pattern=r"^(auto|onnx|ultralytics|ollama|claude)$")  # what finds the things
-    seeWith: str = Field("auto", pattern=r"^(auto|onnx|ultralytics|ollama|claude)$")  # the things in each page's photo
+    finder: str = Field("auto", pattern=r"^(auto|onnx|ultralytics|ollama|claude|gemini)$")  # what finds the things
+    seeWith: str = Field("auto", pattern=r"^(auto|onnx|ultralytics|ollama|claude|gemini)$")  # the things in each page's photo
     close: int = Field(83, ge=50, le=99)  # % alike from which a result counts as close
     google: bool = False  # sends the picture to Google: the page asks first
     engine: str = Field("auto", pattern=r"^(auto|onnx|ultralytics)$")
@@ -1795,6 +1796,47 @@ def find_picture_engines():
     from walaa.find import bypicture
 
     return bypicture.engines()
+
+
+class DescribeIn(BaseModel):
+    think: str = Field("local", pattern=r"^(local|claude|gemini)$")
+    kind: str = Field("auto", max_length=30)
+    words: str = Field("", max_length=300)
+    send: bool = False  # Claude or Gemini: the person said yes to sending the picture
+
+
+class CandidatesIn(BaseModel):
+    searches: list[str] = Field(default_factory=list, max_length=10)
+    count: int = Field(24, ge=1, le=60)
+
+
+class CheckIn(BaseModel):
+    url: str = Field("", max_length=2000)
+    image: str = Field("", max_length=2000)
+    page: dict = Field(default_factory=dict)  # what your Chrome read on the page (the extension): checked here
+    see: str = Field("", pattern=r"^(|onnx|ultralytics|local|claude|gemini)$")
+    engine: str = Field("auto", pattern=r"^(auto|onnx|ultralytics)$")
+
+
+class FinishIn(BaseModel):
+    request: dict = Field(default_factory=dict)
+    items: list[dict] = Field(default_factory=list, max_length=200)
+
+
+@app.get("/finds/picture/models")
+def picture_models():
+    """The live search's choices: what can think, what can see, what compares (as ready here)."""
+    from walaa.find import livepicture
+
+    return livepicture.models()
+
+
+@app.post("/finds/picture/candidates")
+def picture_candidates(body: CandidatesIn):
+    """Your search engine runs the searches (all at once): the results to check, a few at a time."""
+    from walaa.find import livepicture
+
+    return _picture_call(livepicture.candidates, body.searches, body.count)
 
 
 @app.get("/finds/picture/searches")
@@ -1831,6 +1873,32 @@ def picture_objects(pid: str, engine: str = "auto"):
     from walaa.find import bypicture
 
     return _picture_call(bypicture.objects, pid, engine)
+
+
+@app.post("/finds/picture/{pid}/describe")
+def picture_describe(pid: str, body: DescribeIn):
+    """The model that thinks: what the picture shows, and searches to find it (you can change them)."""
+    from walaa.find import livepicture
+
+    if body.think != "local" and not body.send:
+        raise HTTPException(400, "Claude and Gemini get the picture: say yes on the page first")
+    return _picture_call(livepicture.describe, pid, body.think, body.kind, body.words)
+
+
+@app.post("/finds/picture/{pid}/check")
+def picture_check(pid: str, body: CheckIn):
+    """One result, live: how alike its photo is, and the things the model that sees finds in it."""
+    from walaa.find import livepicture
+
+    return _picture_call(livepicture.check, pid, body.model_dump(), body.see, body.engine)
+
+
+@app.post("/finds/picture/{pid}/finish")
+def picture_finish(pid: str, body: FinishIn):
+    """The checked results, closest first, and the map: saved with the picture."""
+    from walaa.find import livepicture
+
+    return _picture_call(livepicture.finish, pid, body.request, body.items)
 
 
 @app.post("/finds/picture/{pid}/start")

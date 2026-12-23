@@ -214,6 +214,8 @@ export interface ExtensionState {
   granted: string[];
   outdated: boolean;
   policy: ExtensionPolicy;
+  /** Its id in Chrome (the app's pages talk to it by this id), from its last hello. */
+  id?: string | null;
 }
 
 /** What Walaa lets the extension do, and where ([] sites: any you allow in Chrome). */
@@ -1038,6 +1040,38 @@ export interface PageScreen {
   stock?: string | null;
 }
 
+/** Find by picture, live: what can think, see and compare here (GET /finds/picture/models). */
+export interface PictureModels {
+  think: string[];
+  see: string[];
+  compare: string[];
+  kinds: string[];
+  webSearch: boolean;
+}
+
+export interface PictureDescribed {
+  kind: string;
+  summary: string;
+  searches: string[];
+}
+
+export interface PictureCandidate {
+  title?: string;
+  url: string;
+  image?: string;
+  description?: string;
+  query?: string;
+}
+
+export interface PictureChecked {
+  score: number | null;
+  objects: { label: string; name?: string; box: [number, number, number, number] }[];
+  image: string;
+  why?: string;
+  /** what your Chrome read on the page, checked by Walaa */
+  page?: { title?: string; photo?: string; price?: number; currency?: string; stock?: string; brand?: string };
+}
+
 /** One round of a deep picture search. */
 export interface SearchRound {
   n: number;
@@ -1463,6 +1497,15 @@ export const api = {
     call<FindJob>("POST", `/finds/picture/${encodeURIComponent(id)}/start`, body),
   pictureFind: (id: string) => call<PictureFind>("GET", `/finds/picture/${encodeURIComponent(id)}`),
   deletePictureFind: (id: string) => call<unknown>("DELETE", `/finds/picture/${encodeURIComponent(id)}`),
+  pictureModels: () => call<PictureModels>("GET", "/finds/picture/models"),
+  describePicture: (id: string, body: { think: string; kind: string; words: string; send: boolean }) =>
+    call<PictureDescribed>("POST", `/finds/picture/${encodeURIComponent(id)}/describe`, body),
+  pictureCandidates: (searches: string[], count: number) =>
+    call<PictureCandidate[]>("POST", "/finds/picture/candidates", { searches, count }),
+  pictureCheck: (id: string, body: { url: string; image?: string; page?: Record<string, string>; see: string; engine: string }) =>
+    call<PictureChecked>("POST", `/finds/picture/${encodeURIComponent(id)}/check`, body),
+  pictureFinish: (id: string, request: Record<string, unknown>, items: Record<string, unknown>[]) =>
+    call<PictureFind>("POST", `/finds/picture/${encodeURIComponent(id)}/finish`, { request, items }),
   pages: () => call<GivenPage[]>("GET", "/pages"),
   deletePage: (id: string) => call<unknown>("DELETE", `/pages/${encodeURIComponent(id)}`),
   setAi: (body: {

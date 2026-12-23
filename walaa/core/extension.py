@@ -89,9 +89,11 @@ def check(ability: str, hosts: list) -> str | None:
     return None
 
 
-def hello(version: str, granted: list) -> dict:
-    """The extension says it is there: its version and the sites Chrome lets it touch."""
+def hello(version: str, granted: list, ext_id: str = "") -> dict:
+    """The extension says it is there: its version, the sites Chrome lets it touch and its id (the
+    app's pages talk to it by that id, for Find by picture's page reading)."""
     v = str(version or "")[:20]
+    ext_id = ext_id if re.fullmatch(r"[a-p]{32}", ext_id or "") else ""
     sites = []
     for g in (granted or [])[:MAX_SITES]:
         try:
@@ -99,7 +101,7 @@ def hello(version: str, granted: list) -> dict:
         except ExtensionError:
             continue
     with _WRITING:
-        write_json(HELLO, {"version": v, "at": time.time(), "granted": sorted(set(sites))})
+        write_json(HELLO, {"version": v, "at": time.time(), "granted": sorted(set(sites)), "id": ext_id})
     return status()
 
 
@@ -115,6 +117,7 @@ def status() -> dict:
         "lastSeen": at,
         "connected": bool(at and time.time() - at < QUIET_S * 2.5),
         "granted": seen.get("granted") or [],
+        "id": seen.get("id") or None,
         "outdated": bool(seen.get("version") and m.get("version") and seen["version"] != m["version"]),
         "policy": policy(),
     }

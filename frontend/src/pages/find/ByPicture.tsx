@@ -43,6 +43,7 @@ import {
 } from "../../api";
 import { messageOf, useNotify } from "../../notify";
 import { friendlyError, plural, when } from "../../words";
+import LiveSearch from "./LiveSearch";
 import Rounds from "./Rounds";
 import Screens from "./Screens";
 import SimilarityMap from "./SimilarityMap";
@@ -343,6 +344,7 @@ export default function ByPicture() {
   const [view, setView] = useState<"grid" | "map">("grid");
   const [past, setPast] = useState<{ id: string; at: string; summary: string; count: number }[]>([]);
   const [drop, setDrop] = useState(false);
+  const [mode, setMode] = useState<"live" | "classic">("live");
   const fileInput = useRef<HTMLInputElement>(null);
 
   const loadPast = useCallback(
@@ -609,240 +611,271 @@ export default function ByPicture() {
               </Typography>
             </Stack>
             <Stack spacing={1.75} sx={{ minWidth: 0 }}>
-              <TextField
+              <ToggleButtonGroup
                 size="small"
-                label="Add words (optional)"
-                placeholder="e.g. but in red, under 500 DH, the same brand…"
-                value={words}
-                onChange={(e) => setWords(e.target.value)}
-                slotProps={{ htmlInput: { maxLength: 300, dir: "auto" } }}
-              />
-              <Box>
-                <Typography variant="overline" color="text.secondary">
-                  Where to look
-                </Typography>
-                <Stack direction="row" sx={{ flexWrap: "wrap", gap: 1, mt: 0.5 }}>
-                  {(eng?.folders ?? []).map((name) => (
-                    <Chip
-                      key={name}
-                      label={`📁 ${name}`}
-                      color={folders.includes(name) ? "primary" : "default"}
-                      variant={folders.includes(name) ? "filled" : "outlined"}
-                      onClick={() => toggle(name)}
-                      disabled={!ready}
-                    />
-                  ))}
-                  {eng && !eng.folders.length && (
-                    <Typography variant="body2" color="text.secondary">
-                      No folders yet (
-                      <Link component={RouterLink} to="/tools">
-                        Tools → Files
-                      </Link>
-                      ).
-                    </Typography>
-                  )}
-                </Stack>
-                <Stack sx={{ mt: 0.5 }}>
-                  <FormControlLabel
-                    control={<Checkbox checked={web} disabled={!eng?.webSearch} onChange={(e) => setWeb(e.target.checked)} />}
-                    label={
-                      <Typography variant="body2">
-                        The web, privately{" "}
-                        <Typography component="span" variant="caption" color="text.secondary">
-                          {eng?.webSearch
-                            ? eng.naming
-                              ? "· your local model names it, your search engine finds it"
-                              : "· your words are searched (a local vision model can name it for you)"
-                            : "· choose a search engine in Settings → AI"}
-                        </Typography>
-                      </Typography>
-                    }
+                exclusive
+                value={mode}
+                onChange={(_, v) => v && setMode(v)}
+                aria-label="How to search"
+                sx={{ alignSelf: "flex-start" }}
+              >
+                <ToggleButton value="live" sx={{ px: 2, textTransform: "none" }}>
+                  Live search
+                </ToggleButton>
+                <ToggleButton value="classic" sx={{ px: 2, textTransform: "none" }}>
+                  Classic (folders, Google, deep)
+                </ToggleButton>
+              </ToggleButtonGroup>
+              {mode === "live" ? (
+                <LiveSearch
+                  id={given.id}
+                  onDone={(findId) => {
+                    void loadPast();
+                    setParams({ by: "picture", picture: findId });
+                  }}
+                />
+              ) : (
+                <>
+                  <TextField
+                    size="small"
+                    label="Add words (optional)"
+                    placeholder="e.g. but in red, under 500 DH, the same brand…"
+                    value={words}
+                    onChange={(e) => setWords(e.target.value)}
+                    slotProps={{ htmlInput: { maxLength: 300, dir: "auto" } }}
                   />
-                  {web && eng?.webSearch && (
-                    <Stack direction="row" sx={{ alignItems: "center", gap: 1, pl: 4, flexWrap: "wrap" }}>
+                  <Box>
+                    <Typography variant="overline" color="text.secondary">
+                      Where to look
+                    </Typography>
+                    <Stack direction="row" sx={{ flexWrap: "wrap", gap: 1, mt: 0.5 }}>
+                      {(eng?.folders ?? []).map((name) => (
+                        <Chip
+                          key={name}
+                          label={`📁 ${name}`}
+                          color={folders.includes(name) ? "primary" : "default"}
+                          variant={folders.includes(name) ? "filled" : "outlined"}
+                          onClick={() => toggle(name)}
+                          disabled={!ready}
+                        />
+                      ))}
+                      {eng && !eng.folders.length && (
+                        <Typography variant="body2" color="text.secondary">
+                          No folders yet (
+                          <Link component={RouterLink} to="/tools">
+                            Tools → Files
+                          </Link>
+                          ).
+                        </Typography>
+                      )}
+                    </Stack>
+                    <Stack sx={{ mt: 0.5 }}>
                       <FormControlLabel
-                        control={<Switch size="small" checked={deep} onChange={(e) => setDeep(e.target.checked)} />}
+                        control={<Checkbox checked={web} disabled={!eng?.webSearch} onChange={(e) => setWeb(e.target.checked)} />}
                         label={
                           <Typography variant="body2">
-                            Think deeper{" "}
+                            The web, privately{" "}
                             <Typography component="span" variant="caption" color="text.secondary">
-                              {eng.naming
-                                ? "· plans several searches, then learns from the closest look-alikes"
-                                : "· searches again with the words the closest results share"}
+                              {eng?.webSearch
+                                ? eng.naming
+                                  ? "· your local model names it, your search engine finds it"
+                                  : "· your words are searched (a local vision model can name it for you)"
+                                : "· choose a search engine in Settings → AI"}
                             </Typography>
                           </Typography>
                         }
                       />
-                      {deep && (
-                        <ToggleButtonGroup
-                          size="small"
-                          exclusive
-                          value={rounds}
-                          onChange={(_, v) => v && setRounds(v)}
-                          aria-label="Rounds"
-                        >
-                          {[2, 3].map((n) => (
-                            <ToggleButton key={n} value={n} sx={{ py: 0.25, px: 1.25 }}>
-                              {n} rounds
-                            </ToggleButton>
-                          ))}
-                        </ToggleButtonGroup>
+                      {web && eng?.webSearch && (
+                        <Stack direction="row" sx={{ alignItems: "center", gap: 1, pl: 4, flexWrap: "wrap" }}>
+                          <FormControlLabel
+                            control={<Switch size="small" checked={deep} onChange={(e) => setDeep(e.target.checked)} />}
+                            label={
+                              <Typography variant="body2">
+                                Think deeper{" "}
+                                <Typography component="span" variant="caption" color="text.secondary">
+                                  {eng.naming
+                                    ? "· plans several searches, then learns from the closest look-alikes"
+                                    : "· searches again with the words the closest results share"}
+                                </Typography>
+                              </Typography>
+                            }
+                          />
+                          {deep && (
+                            <ToggleButtonGroup
+                              size="small"
+                              exclusive
+                              value={rounds}
+                              onChange={(_, v) => v && setRounds(v)}
+                              aria-label="Rounds"
+                            >
+                              {[2, 3].map((n) => (
+                                <ToggleButton key={n} value={n} sx={{ py: 0.25, px: 1.25 }}>
+                                  {n} rounds
+                                </ToggleButton>
+                              ))}
+                            </ToggleButtonGroup>
+                          )}
+                        </Stack>
                       )}
-                    </Stack>
-                  )}
-                  {web && eng?.webSearch && (
-                    <Stack direction="row" sx={{ alignItems: "center", gap: 1, pl: 4, flexWrap: "wrap" }}>
+                      {web && eng?.webSearch && (
+                        <Stack direction="row" sx={{ alignItems: "center", gap: 1, pl: 4, flexWrap: "wrap" }}>
+                          <FormControlLabel
+                            control={
+                              <Switch
+                                size="small"
+                                checked={everything && !box}
+                                disabled={!!box || !eng.objects.length}
+                                onChange={(e) => setEverything(e.target.checked)}
+                              />
+                            }
+                            label={
+                              <Typography variant="body2">
+                                Every thing at once{" "}
+                                <Typography component="span" variant="caption" color="text.secondary">
+                                  {!eng.objects.length
+                                    ? "· needs a local vision model (Ollama) or ONNX in Tools → Pictures on this PC"
+                                    : box
+                                      ? "· for the whole picture (you drew a box)"
+                                      : "· finds each thing in the picture and searches for each, side by side"}
+                                </Typography>
+                              </Typography>
+                            }
+                          />
+                        </Stack>
+                      )}
+                      {(web || google) && (
+                        <Stack direction="row" sx={{ alignItems: "center", gap: 1, pl: 4, flexWrap: "wrap" }}>
+                          <FormControlLabel
+                            control={<Switch size="small" checked={read} onChange={(e) => setRead(e.target.checked)} />}
+                            label={
+                              <Typography variant="body2">
+                                Read the best pages{" "}
+                                <Typography component="span" variant="caption" color="text.secondary">
+                                  · the real photo, price and stock, in a hidden browser with no cookies
+                                </Typography>
+                              </Typography>
+                            }
+                          />
+                          {read && (
+                            <ToggleButtonGroup
+                              size="small"
+                              exclusive
+                              value={readCount}
+                              onChange={(_, v) => v && setReadCount(v)}
+                              aria-label="Pages to read"
+                            >
+                              {[4, 6, 8].map((n) => (
+                                <ToggleButton key={n} value={n} sx={{ py: 0.25, px: 1.25 }}>
+                                  {n} pages
+                                </ToggleButton>
+                              ))}
+                            </ToggleButtonGroup>
+                          )}
+                          {read && (
+                            <FormControlLabel
+                              control={<Switch size="small" checked={watch} onChange={(e) => setWatch(e.target.checked)} />}
+                              label={
+                                <Tooltip title="Shows here what the browser sees on each page: the product photo, the things in it and how alike it is">
+                                  <Typography variant="body2">Watch it work</Typography>
+                                </Tooltip>
+                              }
+                            />
+                          )}
+                          {read && watch && (
+                            <TextField
+                              select
+                              size="small"
+                              label="See the things with"
+                              value={seeWith}
+                              onChange={(e) => (e.target.value === "claude" ? setAskClaude("see") : setSeeWith(e.target.value))}
+                              sx={{ minWidth: 190 }}
+                            >
+                              <MenuItem value="auto">auto (ONNX or YOLO: fast)</MenuItem>
+                              {(eng?.objects ?? []).map((n) => (
+                                <MenuItem key={n} value={n}>
+                                  {FINDERS[n] ?? n}
+                                </MenuItem>
+                              ))}
+                            </TextField>
+                          )}
+                          {read && watch && (
+                            <FormControlLabel
+                              control={
+                                <Checkbox size="small" checked={inWindow} onChange={(e) => setInWindow(e.target.checked)} />
+                              }
+                              label={<Typography variant="body2">also in a window</Typography>}
+                            />
+                          )}
+                        </Stack>
+                      )}
                       <FormControlLabel
                         control={
-                          <Switch
-                            size="small"
-                            checked={everything && !box}
-                            disabled={!!box || !eng.objects.length}
-                            onChange={(e) => setEverything(e.target.checked)}
-                          />
+                          <Checkbox checked={google} disabled={!eng?.google} onChange={(e) => setGoogle(e.target.checked)} />
                         }
                         label={
                           <Typography variant="body2">
-                            Every thing at once{" "}
+                            Google Cloud Vision{" "}
                             <Typography component="span" variant="caption" color="text.secondary">
-                              {!eng.objects.length
-                                ? "· needs a local vision model (Ollama) or ONNX in Tools → Pictures on this PC"
-                                : box
-                                  ? "· for the whole picture (you drew a box)"
-                                  : "· finds each thing in the picture and searches for each, side by side"}
+                              {eng?.google
+                                ? "· the same picture, parts of it, pages with it (the picture goes to Google)"
+                                : "· add your key in Tools → Image search"}
                             </Typography>
                           </Typography>
                         }
                       />
                     </Stack>
+                  </Box>
+                  <Stack direction="row" sx={{ gap: 2, alignItems: "center", flexWrap: "wrap" }}>
+                    <Typography variant="body2" sx={{ whiteSpace: "nowrap" }}>
+                      Close match from <b>{closeAt}%</b>
+                    </Typography>
+                    <Slider
+                      size="small"
+                      min={60}
+                      max={99}
+                      value={closeAt}
+                      onChange={(_, v) => setCloseAt(v as number)}
+                      aria-label="Close match from, in % alike"
+                      sx={{ maxWidth: 220, flex: 1 }}
+                    />
+                    <Typography variant="caption" color="text.secondary" sx={{ flexBasis: "100%", mt: -1.5 }}>
+                      From here a result is close: shown green, kept by “Only close matches”, and what Think deeper learns from.
+                    </Typography>
+                  </Stack>
+                  <Stack direction="row" sx={{ gap: 1.5, alignItems: "center", flexWrap: "wrap" }}>
+                    <TextField
+                      select
+                      size="small"
+                      label="Compare pictures with"
+                      value={engine}
+                      onChange={(e) => setEngine(e.target.value)}
+                      sx={{ minWidth: 220 }}
+                      disabled={!ready}
+                    >
+                      <MenuItem value="auto">auto (the best ready one)</MenuItem>
+                      {(eng?.vectors ?? []).map((v) => (
+                        <MenuItem key={v} value={v}>
+                          {v === "onnx" ? "CLIP (ONNX, light)" : "YOLO (Ultralytics)"}
+                        </MenuItem>
+                      ))}
+                    </TextField>
+                    <Button variant="contained" size="large" disabled={!!job} onClick={() => void search()} sx={{ px: 4 }}>
+                      {job ? "Searching…" : "Search"}
+                    </Button>
+                  </Stack>
+                  {eng && !ready && (
+                    <Alert severity="info">
+                      {Object.values(eng.whyNot ?? {})[0] ? (
+                        <>ONNX isn&apos;t working yet: {Object.values(eng.whyNot ?? {})[0]}. </>
+                      ) : null}
+                      To find look-alikes and sort by how they look, get ONNX or Ultralytics ready in{" "}
+                      <Link component={RouterLink} to="/tools">
+                        Tools → Pictures on this PC
+                      </Link>
+                      . The web and Google still work without it.
+                    </Alert>
                   )}
-                  {(web || google) && (
-                    <Stack direction="row" sx={{ alignItems: "center", gap: 1, pl: 4, flexWrap: "wrap" }}>
-                      <FormControlLabel
-                        control={<Switch size="small" checked={read} onChange={(e) => setRead(e.target.checked)} />}
-                        label={
-                          <Typography variant="body2">
-                            Read the best pages{" "}
-                            <Typography component="span" variant="caption" color="text.secondary">
-                              · the real photo, price and stock, in a hidden browser with no cookies
-                            </Typography>
-                          </Typography>
-                        }
-                      />
-                      {read && (
-                        <ToggleButtonGroup
-                          size="small"
-                          exclusive
-                          value={readCount}
-                          onChange={(_, v) => v && setReadCount(v)}
-                          aria-label="Pages to read"
-                        >
-                          {[4, 6, 8].map((n) => (
-                            <ToggleButton key={n} value={n} sx={{ py: 0.25, px: 1.25 }}>
-                              {n} pages
-                            </ToggleButton>
-                          ))}
-                        </ToggleButtonGroup>
-                      )}
-                      {read && (
-                        <FormControlLabel
-                          control={<Switch size="small" checked={watch} onChange={(e) => setWatch(e.target.checked)} />}
-                          label={
-                            <Tooltip title="Shows here what the browser sees on each page: the product photo, the things in it and how alike it is">
-                              <Typography variant="body2">Watch it work</Typography>
-                            </Tooltip>
-                          }
-                        />
-                      )}
-                      {read && watch && (
-                        <TextField
-                          select
-                          size="small"
-                          label="See the things with"
-                          value={seeWith}
-                          onChange={(e) => (e.target.value === "claude" ? setAskClaude("see") : setSeeWith(e.target.value))}
-                          sx={{ minWidth: 190 }}
-                        >
-                          <MenuItem value="auto">auto (ONNX or YOLO: fast)</MenuItem>
-                          {(eng?.objects ?? []).map((n) => (
-                            <MenuItem key={n} value={n}>
-                              {FINDERS[n] ?? n}
-                            </MenuItem>
-                          ))}
-                        </TextField>
-                      )}
-                      {read && watch && (
-                        <FormControlLabel
-                          control={<Checkbox size="small" checked={inWindow} onChange={(e) => setInWindow(e.target.checked)} />}
-                          label={<Typography variant="body2">also in a window</Typography>}
-                        />
-                      )}
-                    </Stack>
-                  )}
-                  <FormControlLabel
-                    control={<Checkbox checked={google} disabled={!eng?.google} onChange={(e) => setGoogle(e.target.checked)} />}
-                    label={
-                      <Typography variant="body2">
-                        Google Cloud Vision{" "}
-                        <Typography component="span" variant="caption" color="text.secondary">
-                          {eng?.google
-                            ? "· the same picture, parts of it, pages with it (the picture goes to Google)"
-                            : "· add your key in Tools → Image search"}
-                        </Typography>
-                      </Typography>
-                    }
-                  />
-                </Stack>
-              </Box>
-              <Stack direction="row" sx={{ gap: 2, alignItems: "center", flexWrap: "wrap" }}>
-                <Typography variant="body2" sx={{ whiteSpace: "nowrap" }}>
-                  Close match from <b>{closeAt}%</b>
-                </Typography>
-                <Slider
-                  size="small"
-                  min={60}
-                  max={99}
-                  value={closeAt}
-                  onChange={(_, v) => setCloseAt(v as number)}
-                  aria-label="Close match from, in % alike"
-                  sx={{ maxWidth: 220, flex: 1 }}
-                />
-                <Typography variant="caption" color="text.secondary" sx={{ flexBasis: "100%", mt: -1.5 }}>
-                  From here a result is close: shown green, kept by “Only close matches”, and what Think deeper learns from.
-                </Typography>
-              </Stack>
-              <Stack direction="row" sx={{ gap: 1.5, alignItems: "center", flexWrap: "wrap" }}>
-                <TextField
-                  select
-                  size="small"
-                  label="Compare pictures with"
-                  value={engine}
-                  onChange={(e) => setEngine(e.target.value)}
-                  sx={{ minWidth: 220 }}
-                  disabled={!ready}
-                >
-                  <MenuItem value="auto">auto (the best ready one)</MenuItem>
-                  {(eng?.vectors ?? []).map((v) => (
-                    <MenuItem key={v} value={v}>
-                      {v === "onnx" ? "CLIP (ONNX, light)" : "YOLO (Ultralytics)"}
-                    </MenuItem>
-                  ))}
-                </TextField>
-                <Button variant="contained" size="large" disabled={!!job} onClick={() => void search()} sx={{ px: 4 }}>
-                  {job ? "Searching…" : "Search"}
-                </Button>
-              </Stack>
-              {eng && !ready && (
-                <Alert severity="info">
-                  {Object.values(eng.whyNot ?? {})[0] ? (
-                    <>ONNX isn&apos;t working yet: {Object.values(eng.whyNot ?? {})[0]}. </>
-                  ) : null}
-                  To find look-alikes and sort by how they look, get ONNX or Ultralytics ready in{" "}
-                  <Link component={RouterLink} to="/tools">
-                    Tools → Pictures on this PC
-                  </Link>
-                  . The web and Google still work without it.
-                </Alert>
+                </>
               )}
             </Stack>
           </Box>

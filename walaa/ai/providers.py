@@ -149,7 +149,8 @@ def gemini_request(system, content, schema=None, web=False, http=None, model=Non
     prompt = system + (JSON_NOTE + json.dumps(schema) if schema is not None else "")
     body = {
         "systemInstruction": {"parts": [{"text": prompt}]},
-        "contents": [{"role": "user", "parts": [{"text": content}]}],
+        # content: text, or Gemini parts already (a picture as inline_data, then the words)
+        "contents": [{"role": "user", "parts": content if isinstance(content, list) else [{"text": content}]}],
         "generationConfig": {"maxOutputTokens": 16000},
     }
     if web:

@@ -80,7 +80,11 @@ async function hello() {
     const res = await walaa("/extension/hello", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ version: chrome.runtime.getManifest().version, granted: await grantedHosts() }),
+      body: JSON.stringify({
+        version: chrome.runtime.getManifest().version,
+        granted: await grantedHosts(),
+        id: chrome.runtime.id,
+      }),
     });
     if (res.ok) await chrome.storage.local.set({ policy: await res.json() });
   } catch {
@@ -322,3 +326,151 @@ chrome.omnibox.onInputEntered.addListener((text, disposition) => {
   if (disposition === "currentTab") chrome.tabs.update({ url });
   else chrome.tabs.create({ url, active: disposition === "newForegroundTab" });
 });
+
+// Find by picture, live (the Walaa app's own page asks, by this extension's id): open a few
+// result pages in your Chrome, in a small minimized window, read each page's product photo and
+// price, then close them. Only when Walaa lets the extension read pages, only on sites you allowed
+// in Chrome (you are asked for the others), and nothing is clicked, typed or sent.
+const APP_ORIGINS = ["http://localhost:4317", "http://127.0.0.1:4317"];
+const MAX_VISIT = 8;
+const PAGE_WAIT_MS = 15000;
+
+chrome.runtime.onMessageExternal.addListener((msg, sender, reply) => {
+  if (!APP_ORIGINS.includes(sender.origin)) return false;
+  if (msg?.kind === "walaa-ping") {
+    reply({ ok: true, version: chrome.runtime.getManifest().version });
+    return false;
+  }
+  if (msg?.kind === "walaa-visit") {
+    visit(msg.urls).then(reply, (e) => reply({ ok: false, error: String(e?.message || e) }));
+    return true;
+  }
+  if (msg?.kind === "walaa-allow") {
+    const hosts = (msg.hosts || []).filter((h) => /^[a-z0-9.-]+(:\d+)?$/i.test(h)).slice(0, 40);
+    chrome.tabs.create({ url: chrome.runtime.getURL(`allow.html?hosts=${encodeURIComponent(hosts.join(","))}`) });
+    reply({ ok: true });
+    return false;
+  }
+  return false;
+});
+
+const hostOf = (u) => {
+  try {
+    const url = new URL(u);
+    return /^https?:$/.test(url.protocol) ? url.host : "";
+  } catch {
+    return "";
+  }
+};
+
+async function visit(urls) {
+  urls = (urls || []).filter((u) => hostOf(u)).slice(0, MAX_VISIT);
+  if (!urls.length) return { ok: true, pages: [] };
+  const p = await policy();
+  if (!p.read) return { ok: false, error: "Reading pages is turned off in Walaa (Tools → Sites & extension)." };
+  const allowedBy = (h) => !p.sites.length || p.sites.some((s) => h.split(":")[0] === s || h.split(":")[0].endsWith("." + s));
+  const hosts = [...new Set(urls.map(hostOf))];
+  const refused = hosts.filter((h) => !allowedBy(h));
+  urls = urls.filter((u) => allowedBy(hostOf(u)));
+  const needs = [];
+  for (const h of hosts.filter(allowedBy)) {
+    const ok = await chrome.permissions.contains({ origins: [`*://${h.split(":")[0]}/*`] });
+    if (!ok) needs.push(h);
+  }
+  if (needs.length) return { ok: false, needs, refused };
+  if (!urls.length) return { ok: true, pages: [], refused };
+  const win = await chrome.windows.create({ url: urls, state: "minimized", focused: false });
+  try {
+    const pages = await Promise.all(
+      (win.tabs || []).map(async (tab, i) => {
+        const url = urls[i];
+        try {
+          await loaded(tab.id);
+          const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: readProduct });
+          return { url, ...(res?.result || {}) };
+        } catch (e) {
+          return { url, error: String(e?.message || e).slice(0, 200) };
+        }
+      }),
+    );
+    return { ok: true, pages, refused };
+  } finally {
+    chrome.windows.remove(win.id).catch(() => {});
+  }
+}
+
+function loaded(tabId) {
+  return new Promise((resolve, reject) => {
+    const start = Date.now();
+    const tick = async () => {
+      try {
+        const t = await chrome.tabs.get(tabId);
+        if (t.status === "complete") return setTimeout(resolve, 700); // a moment for script-made product data
+      } catch (e) {
+        return reject(e);
+      }
+      if (Date.now() - start > PAGE_WAIT_MS) return resolve(); // read what is there
+      setTimeout(tick, 250);
+    };
+    tick();
+  });
+}
+
+// Runs in the page: the product's own data (JSON-LD, og:/product: tags, microdata), nothing else.
+function readProduct() {
+  const out = {};
+  const meta = (names) => {
+    for (const n of names) {
+      const el = document.querySelector(`meta[property="${n}"], meta[name="${n}"], meta[itemprop="${n}"]`);
+      if (el && el.getAttribute("content")) return el.getAttribute("content").trim();
+    }
+    return "";
+  };
+  const items = [];
+  const walk = (x) => {
+    if (!x || typeof x !== "object") return;
+    if (Array.isArray(x)) return x.forEach(walk);
+    items.push(x);
+    if (x["@graph"]) walk(x["@graph"]);
+  };
+  for (const s of document.querySelectorAll('script[type="application/ld+json"]')) {
+    try {
+      walk(JSON.parse(s.textContent));
+    } catch {}
+  }
+  const isType = (x, t) => [].concat(x["@type"] || []).some((v) => String(v).toLowerCase() === t);
+  const product = items.find((x) => isType(x, "product")) || items.find((x) => isType(x, "productgroup"));
+  const pick = (v) => (Array.isArray(v) ? v[0] : v);
+  if (product) {
+    out.title = product.name || "";
+    const b = pick(product.brand);
+    out.brand = typeof b === "string" ? b : (b && b.name) || "";
+    const img = pick(product.image);
+    out.photo = typeof img === "string" ? img : (img && (img.url || img.contentUrl)) || "";
+    let offer = pick(product.offers);
+    if (offer && offer.offers) offer = pick(offer.offers);
+    if (offer) {
+      out.price = offer.price ?? offer.lowPrice ?? "";
+      out.currency = offer.priceCurrency || "";
+      out.stock = offer.availability || "";
+    }
+  }
+  out.title = out.title || meta(["og:title", "twitter:title"]) || document.title || "";
+  out.photo = out.photo || meta(["og:image", "og:image:url", "twitter:image", "image"]);
+  out.price = out.price || meta(["product:price:amount", "og:price:amount", "price"]);
+  out.currency = out.currency || meta(["product:price:currency", "og:price:currency", "priceCurrency"]);
+  out.stock = out.stock || meta(["product:availability", "og:availability", "availability"]);
+  out.brand = out.brand || meta(["product:brand", "og:brand", "brand"]);
+  if (!out.price) {
+    const el = document.querySelector('[itemprop="price"]');
+    if (el) out.price = el.getAttribute("content") || el.textContent;
+  }
+  try {
+    out.photo = out.photo ? new URL(out.photo, location.href).href : "";
+  } catch {
+    out.photo = "";
+  }
+  out.landed = location.href;
+  for (const k of Object.keys(out)) out[k] = String(out[k] ?? "").slice(0, 600);
+  return out;
+}

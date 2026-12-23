@@ -470,19 +470,52 @@ def ollama_boxes(p: Path, limit: int = 8) -> list[dict]:
 
 def claude_boxes(p: Path, limit: int = 8, client=None) -> list[dict]:
     """The same, by Claude (your key in Settings). The picture is sent to Anthropic: only when you ask."""
-    from walaa.ai.core import AIUnavailable, call_json, make_client
+    return _boxes(look_with("claude", p, BOXES_TASK, BOXES_SCHEMA, client=client), limit)
 
+
+def gemini_boxes(p: Path, limit: int = 8) -> list[dict]:
+    """The same, by Gemini (your key in Settings). The picture is sent to Google: only when you ask."""
+    return _boxes(look_with("gemini", p, BOXES_TASK, BOXES_SCHEMA), limit)
+
+
+SEEING = "You look at one picture and answer only about what you see in it."
+LOOKERS = {"local": "the local model", "claude": "Claude", "gemini": "Gemini"}
+
+
+def lookers() -> list[str]:
+    """The models that can look at a picture here: the local one (Ollama), and Claude or Gemini with a key."""
+    from walaa.core import settings
+
+    ready = ["local"] if engine_ready("ollama")[0] else []
+    return ready + [n for n in ("claude", "gemini") if settings.api_key(n)]
+
+
+def look_with(model: str, p: Path, task: str, schema: dict, max_tokens: int = 900, client=None) -> dict:
+    """One model looks at the picture and answers in `schema`: local (Ollama, on this PC), claude or
+    gemini (the picture is sent to Anthropic or Google: callers ask the person first)."""
+    from walaa.ai.core import AIUnavailable
+
+    if model == "local":
+        return ask_picture(p, task, schema, max_tokens=max_tokens)
     data = base64.b64encode(_small_bytes(p)).decode("ascii")
     kind = "image/jpeg" if _has("PIL") or p.suffix.lower() in (".jpg", ".jpeg") else f"image/{p.suffix.lower().lstrip('.')}"
-    content = [
-        {"type": "image", "source": {"type": "base64", "media_type": kind, "data": data}},
-        {"type": "text", "text": BOXES_TASK},
-    ]
-    system = "You look at one picture and answer only about what you see in it."
     try:
-        return _boxes(call_json(make_client(client), system, BOXES_SCHEMA, content), limit)
+        if model == "claude":
+            from walaa.ai.core import call_json, make_client
+
+            content = [
+                {"type": "image", "source": {"type": "base64", "media_type": kind, "data": data}},
+                {"type": "text", "text": task},
+            ]
+            return call_json(make_client(client), SEEING, schema, content)
+        if model == "gemini":
+            from walaa.ai.providers import gemini_request
+
+            parts = [{"inline_data": {"mime_type": kind, "data": data}}, {"text": task}]
+            return gemini_request(SEEING, parts, schema)
     except AIUnavailable as e:
-        raise ToolError(f"Claude couldn't look at it: {e}") from e
+        raise ToolError(f"{LOOKERS[model]} couldn't look at it: {e}") from e
+    raise ToolError(f"no such model: {model} (local, claude or gemini)")
 
 
 def _boxes(a: dict, limit: int) -> list[dict]:

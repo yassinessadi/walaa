@@ -27,6 +27,8 @@ Walaa is an assistant that runs on your own computer. This extension connects Ch
 - Walaa search, your new tab: search with your own search engine (SearXNG or Brave, set in
   Walaa) through your Walaa, web or pictures; or open Google in the tab as usual. Type w and a
   space in the address bar to search from there.
+- Find by picture, live: when you ask in Walaa, the extension opens each result's page in a small
+  minimized window, reads its photo, price and stock, and closes it. Only on sites you allowed.
 
 Your choice, twice: in Walaa you choose what the extension may do (teach, read) and on which
 sites; in Chrome you allow each site when the extension first needs it, and you can take it back
@@ -51,6 +53,7 @@ Productivity
 | New tab page and omnibox keyword “w”                      | Walaa search: your words go to your Walaa, which asks your search engine. Google opens only when you press its button.                     |
 | webNavigation (optional, asked the first time you record) | An address you type while recording becomes a “go to” step.                                                                                |
 | Host permissions: localhost:4317                          | Your Walaa on this computer.                                                                                                               |
+| externally_connectable: localhost:4317                    | Only Walaa's own page may ask the extension to read result pages for Find by picture, on sites you allowed.                                |
 | Optional host permissions (asked per site)                | The sites you choose to record on. Chrome asks you for each one; none is allowed when you install it.                                      |
 
 ## Single purpose
