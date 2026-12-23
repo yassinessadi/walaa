@@ -24,6 +24,7 @@ import {
 } from "../api";
 import { useRole } from "../auth";
 import { usePendingContext } from "../Shell";
+import { useAdvanced } from "../mode";
 import { RUN_STATUS, cronText, duration, hhmm, nextText, plural, sourceText, when } from "../words";
 import AskCard from "./home/AskCard";
 import { StatusChip } from "./History";
@@ -186,16 +187,18 @@ function greeting(now = new Date()) {
   return h < 5 ? "Good night" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
 }
 
-const QUICK: [string, string, ReactNode][] = [
+// [label, page, icon, only in advanced mode]
+const QUICK: [string, string, ReactNode, boolean?][] = [
   ["Teach a task", "/teach", <AddCircleOutlineOutlined key="t" />],
-  ["Find for me", "/find", <TravelExploreOutlined key="f" />],
-  ["New bloc", "/editor", <AccountTreeOutlined key="b" />],
-  ["Agents", "/agents", <SmartToyOutlined key="a" />],
+  ["Search", "/search", <TravelExploreOutlined key="f" />],
+  ["New bloc", "/editor", <AccountTreeOutlined key="b" />, true],
+  ["Agents", "/agents", <SmartToyOutlined key="a" />, true],
   ["Lists & notes", "/lists", <ChecklistOutlined key="l" />],
 ];
 
 export default function Home() {
   const navigate = useNavigate();
+  const advanced = useAdvanced();
   const { items: pending, refresh } = usePendingContext();
   const [overview, setOverview] = useState<Overview | null>(null);
   const [skills, setSkills] = useState<SkillSummary[]>([]);
@@ -315,7 +318,7 @@ export default function Home() {
             </Typography>
           )}
           <Stack direction="row" sx={{ flexWrap: "wrap", gap: 1, mt: 2 }}>
-            {QUICK.map(([label, to, icon]) => (
+            {QUICK.filter((q) => advanced || !q[3]).map(([label, to, icon]) => (
               <Button
                 key={to}
                 component={RouterLink}

@@ -114,7 +114,8 @@ Every page is in the app (React + MUI); http://localhost:4317 opens it (`/app`).
 - **History**: skill runs and bloc runs, filtered by skill and by result (worked / didn't work / stopped / waiting). Delete one run with ×, or **Clear history** for one skill, one result, or runs older than N days. Results are in plain words ("The page didn't have what the skill looks for").
 - **Needs you** and **Tools & store → Sites & extension** (the Chrome extension, and each site you allowed: its skills, schedules, recordings and success rate, **Teach a task here** and **Sign in to a site**; everything else stays hidden).
 - **Light or dark**: the moon button at the bottom of the menu, or Settings → Appearance (Auto follows Windows). Kept in this browser only.
-- **Find for me**: see below.
+- **Simple or advanced mode**: the **Advanced mode** switch at the bottom of the menu. Simple (the default) shows what you need every week: Home, Needs you, Lists & notes, Skills, Teach a task, Tools & store, Automations, Search, History and Settings. Advanced also shows the **Blocs editor**, **Agents**, **Servers (SSH)** and **People & access** in the menu, **Plugins**, **Addresses** and **Make a connector** in Tools, and **New bloc** and **Agents** on Home. It only hides menu items and buttons: every page still opens from its link and nothing is turned off. Kept in this browser only.
+- **Search** and **Find for me**: see below.
 
 The orb is Walaa's presence: calm when idle, pulsing while working, amber when it needs you.
 

@@ -23,6 +23,7 @@ import {
   Chip,
   CircularProgress,
   Drawer,
+  FormControlLabel,
   IconButton,
   List,
   ListItemButton,
@@ -33,6 +34,7 @@ import {
   MenuItem,
   Divider,
   Avatar,
+  Switch,
   Toolbar,
   Tooltip,
   Typography,
@@ -47,6 +49,7 @@ import { NavLink, Outlet, useLocation, useOutletContext } from "react-router";
 import { usePending } from "./usePending";
 import { useMe, useRole } from "./auth";
 import WatchOverlay from "./WatchOverlay";
+import { useMode } from "./mode";
 
 const WIDTH = 248;
 
@@ -61,6 +64,7 @@ interface Item {
   to: string;
   label: string;
   icon: ReactNode;
+  advanced?: boolean; // only in advanced mode (mode.ts)
 }
 
 /** The menu, in groups: your day, what you build, what runs, and how Walaa connects. */
@@ -78,8 +82,8 @@ const GROUPS: [string, Item[]][] = [
     [
       { to: "/skills", label: "Skills", icon: <SchoolOutlined /> },
       { to: "/teach", label: "Teach a task", icon: <AddCircleOutlineOutlined /> },
-      { to: "/editor", label: "Blocs editor", icon: <AccountTreeOutlined /> },
-      { to: "/agents", label: "Agents", icon: <SmartToyOutlined /> },
+      { to: "/editor", label: "Blocs editor", icon: <AccountTreeOutlined />, advanced: true },
+      { to: "/agents", label: "Agents", icon: <SmartToyOutlined />, advanced: true },
       { to: "/tools", label: "Tools & store", icon: <ExtensionOutlined /> },
     ],
   ],
@@ -94,8 +98,8 @@ const GROUPS: [string, Item[]][] = [
   [
     "Connect",
     [
-      { to: "/servers", label: "Servers (SSH)", icon: <DnsOutlined /> },
-      { to: "/people", label: "People & access", icon: <GroupOutlined /> },
+      { to: "/servers", label: "Servers (SSH)", icon: <DnsOutlined />, advanced: true },
+      { to: "/people", label: "People & access", icon: <GroupOutlined />, advanced: true },
       { to: "/settings", label: "Settings", icon: <SettingsOutlined /> },
     ],
   ],
@@ -235,6 +239,8 @@ export default function Shell() {
   const wide = useMediaQuery(theme.breakpoints.up("md"));
   const [open, setOpen] = useState(false);
   const { pathname } = useLocation();
+  const [mode, setMode] = useMode();
+  const advanced = mode === "advanced";
   const full = pathname === "/editor"; // the editor uses the whole area, edge to edge
 
   // a note shows in Lists & notes, Find for me in Search (its second tab)
@@ -255,68 +261,84 @@ export default function Shell() {
           "&:hover": { scrollbarColor: (t) => `${t.palette.divider} transparent` },
         }}
       >
-        {GROUPS.map(([title, items]) => (
-          <Box key={title || "day"} sx={{ mb: 1 }}>
-            {title && (
-              <ListSubheader
-                disableSticky
-                sx={{
-                  bgcolor: "transparent",
-                  lineHeight: "28px",
-                  fontSize: 11,
-                  fontWeight: 700,
-                  textTransform: "uppercase",
-                  letterSpacing: "0.08em",
-                }}
-              >
-                {title}
-              </ListSubheader>
-            )}
-            {items
-              .filter((p) => !OWNER_PAGES.includes(p.to) || role === "owner")
-              .map((p) => (
-                <ListItemButton
-                  key={p.to}
-                  component={NavLink}
-                  to={p.to}
-                  end={p.to === "/"}
-                  className={page?.to === p.to ? "active" : undefined}
-                  onClick={() => setOpen(false)}
+        {GROUPS.map(([title, all]) => [title, all.filter((p) => advanced || !p.advanced)] as const)
+          .filter(([, items]) => items.length > 0)
+          .map(([title, items]) => (
+            <Box key={title || "day"} sx={{ mb: 1 }}>
+              {title && (
+                <ListSubheader
+                  disableSticky
                   sx={{
-                    mx: 1.25,
-                    my: 0.25,
-                    borderRadius: 2,
-                    color: "text.secondary",
-                    "&:hover": { color: "text.primary" },
-                    "&.active": {
-                      bgcolor: (t) => `color-mix(in srgb, ${t.palette.primary.main} 12%, transparent)`,
-                      color: "primary.main",
-                      fontWeight: 600,
-                    },
+                    bgcolor: "transparent",
+                    lineHeight: "28px",
+                    fontSize: 11,
+                    fontWeight: 700,
+                    textTransform: "uppercase",
+                    letterSpacing: "0.08em",
                   }}
                 >
-                  <ListItemIcon sx={{ minWidth: 36, color: "inherit" }}>
-                    {p.to === "/waiting" ? (
-                      <Badge color="error" badgeContent={pending.items.length}>
-                        {p.icon}
-                      </Badge>
-                    ) : (
-                      p.icon
-                    )}
-                  </ListItemIcon>
-                  <ListItemText primary={p.label} slotProps={{ primary: { sx: { fontWeight: "inherit", fontSize: 14 } } }} />
-                </ListItemButton>
-              ))}
-          </Box>
-        ))}
+                  {title}
+                </ListSubheader>
+              )}
+              {items
+                .filter((p) => !OWNER_PAGES.includes(p.to) || role === "owner")
+                .map((p) => (
+                  <ListItemButton
+                    key={p.to}
+                    component={NavLink}
+                    to={p.to}
+                    end={p.to === "/"}
+                    className={page?.to === p.to ? "active" : undefined}
+                    onClick={() => setOpen(false)}
+                    sx={{
+                      mx: 1.25,
+                      my: 0.25,
+                      borderRadius: 2,
+                      color: "text.secondary",
+                      "&:hover": { color: "text.primary" },
+                      "&.active": {
+                        bgcolor: (t) => `color-mix(in srgb, ${t.palette.primary.main} 12%, transparent)`,
+                        color: "primary.main",
+                        fontWeight: 600,
+                      },
+                    }}
+                  >
+                    <ListItemIcon sx={{ minWidth: 36, color: "inherit" }}>
+                      {p.to === "/waiting" ? (
+                        <Badge color="error" badgeContent={pending.items.length}>
+                          {p.icon}
+                        </Badge>
+                      ) : (
+                        p.icon
+                      )}
+                    </ListItemIcon>
+                    <ListItemText primary={p.label} slotProps={{ primary: { sx: { fontWeight: "inherit", fontSize: 14 } } }} />
+                  </ListItemButton>
+                ))}
+            </Box>
+          ))}
       </List>
-      <Typography
-        variant="caption"
-        color="text.secondary"
-        sx={{ px: 2.5, py: 1.5, flexShrink: 0, borderTop: 1, borderColor: "divider" }}
-      >
-        {LOCAL ? "Runs on this computer." : "Runs on your server."} Risky steps always ask you.
-      </Typography>
+      <Box sx={{ px: 2.5, py: 1, flexShrink: 0, borderTop: 1, borderColor: "divider" }}>
+        <Tooltip
+          placement="right"
+          title={
+            advanced
+              ? "Also shows the Blocs editor, agents, servers, people, plugins and making connectors"
+              : "Shows only what you need every week. Turn on for the Blocs editor, agents, servers and more"
+          }
+        >
+          <FormControlLabel
+            sx={{ m: 0 }}
+            control={
+              <Switch size="small" checked={advanced} onChange={(e) => setMode(e.target.checked ? "advanced" : "simple")} />
+            }
+            label={<Typography variant="body2">Advanced mode</Typography>}
+          />
+        </Tooltip>
+        <Typography variant="caption" color="text.secondary" component="div" sx={{ mt: 0.5 }}>
+          {LOCAL ? "Runs on this computer." : "Runs on your server."} Risky steps always ask you.
+        </Typography>
+      </Box>
     </Box>
   );
 

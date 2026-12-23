@@ -57,6 +57,7 @@ import Folders from "./tools/Folders";
 import OpenWithPanel from "./tools/OpenWith";
 import Accounts, { AccountNeed } from "./tools/Accounts";
 import WebAddresses from "./tools/WebAddresses";
+import { useAdvanced } from "../mode";
 
 type Show = "all" | "built-in" | "connector" | "setup";
 
@@ -574,6 +575,7 @@ function Gallery(props: { items: GalleryConnector[] | null; onInstalled: (name: 
 /** Tools: what blocs, agents, Telegram and Claude Desktop can use; more from the gallery, or your own connectors. */
 export default function Tools() {
   const { view = "installed", name } = useParams();
+  const advanced = useAdvanced(); // simple mode hides Plugins, Addresses and Make a connector
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const [tools, setTools] = useState<Tool[] | null>(null);
@@ -670,16 +672,22 @@ export default function Tools() {
           label={`Installed${tools ? ` · ${tools.length}` : ""}`}
         />
         <Tab value="gallery" icon={<StorefrontOutlined />} iconPosition="start" label="Store" />
-        <Tab value="plugins" icon={<Inventory2Outlined />} iconPosition="start" label="Plugins" />
+        {(advanced || view === "plugins") && (
+          <Tab value="plugins" icon={<Inventory2Outlined />} iconPosition="start" label="Plugins" />
+        )}
         <Tab value="sites" icon={<PublicOutlined />} iconPosition="start" label="Sites & extension" />
         <Tab value="accounts" icon={<ManageAccountsOutlined />} iconPosition="start" label="Accounts" />
-        <Tab value="addresses" icon={<LinkRounded />} iconPosition="start" label="Addresses" />
-        <Tab
-          value="new"
-          icon={<AddRounded />}
-          iconPosition="start"
-          label={view === "edit" ? "Change a connector" : "Make a connector"}
-        />
+        {(advanced || view === "addresses") && (
+          <Tab value="addresses" icon={<LinkRounded />} iconPosition="start" label="Addresses" />
+        )}
+        {(advanced || view === "new" || view === "edit") && (
+          <Tab
+            value="new"
+            icon={<AddRounded />}
+            iconPosition="start"
+            label={view === "edit" ? "Change a connector" : "Make a connector"}
+          />
+        )}
       </Tabs>
 
       {view === "installed" && (
