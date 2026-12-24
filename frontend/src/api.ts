@@ -168,11 +168,16 @@ export interface PictureEngines {
 
 /** One thing Walaa saw while you showed it a task on the desktop. */
 export interface DesktopStep {
-  /** click: a button, item or box; type: text left in a field; window: a window that opened. */
-  action: "click" | "type" | "window";
+  /** click: a button, item or box; type: text left in a field; window: a window that opened;
+   * hand: a part you do yourself when it runs (drawing, dragging: what has no name). */
+  action: "click" | "type" | "window" | "hand";
   app: string;
   /** For a click: a button (or menu item), an item (tab, list), or a check box. */
   kind?: "button" | "item" | "check";
+  /** What the control is: button, menu item, tab, list item, check box, option, slider… */
+  control?: string;
+  /** The named part of the app it is in: "Colors", "Tools", a ribbon tab. */
+  section?: string;
   name?: string;
   field?: string;
   text?: string;
@@ -190,6 +195,8 @@ export interface DesktopTeach {
   steps: DesktopStep[];
   /** The field you are typing in right now (not a step until you leave it). */
   typing: { app: string; window: string; field: string; text: string } | null;
+  /** Where you are right now (an allowed app, its window, the control you are on): not a step. */
+  now?: { app: string; window: string; on: string; control: string; away?: boolean } | null;
   paused: boolean;
   /** Seconds since Record, while it records. */
   elapsed: number | null;
@@ -417,10 +424,21 @@ export interface Tool {
   about: string;
   ready: boolean;
   why: string;
+  /** It works only in part without its key: what works, what needs the key. */
+  partly?: { why: string; works: string[]; needsKey: string[] } | null;
   actions: ToolAction[];
   /** A tool's own key (like TMDB's): saved encrypted, only its last 4 characters shown. */
   /** env: the .env name that can hold the key instead; fromEnv: it comes from there now. */
-  key?: { set: boolean; label: string; hint?: string; help?: string; env?: string | null; fromEnv?: boolean } | null;
+  key?: {
+    set: boolean;
+    label: string;
+    /** Without it the tool isn't ready (an optional key only adds to what it does). */
+    required?: boolean;
+    hint?: string;
+    help?: string;
+    env?: string | null;
+    fromEnv?: boolean;
+  } | null;
   /** Built into Walaa, or a connector you made or installed. */
   kind?: "built-in" | "connector" | "plugin";
   /** The account it uses (Google…), when it uses one. */
@@ -878,6 +896,8 @@ export interface Health {
   providerLabel: string;
   /** The language of the app, the server's messages and Telegram (Settings). */
   language?: "en" | "ar";
+  /** Your country's code ("ma"), for searches that take one (Maps); "" = worldwide. */
+  country?: string;
 }
 
 /** One skill run (GET /runs). */
@@ -1617,6 +1637,7 @@ export const api = {
     call<Schedule>("POST", "/schedules", { skill, cron, values, show, in_chrome: inChrome }),
   removeSchedule: (id: string) => call<unknown>("DELETE", `/schedules/${encodeURIComponent(id)}`),
   health: () => call<Health>("GET", "/health"),
+  setCountry: (country: string) => call<{ country: string }>("PUT", "/settings/country", { country }),
   runs: (skill?: string, limit = 200) =>
     call<SkillRun[]>("GET", `/runs?limit=${limit}${skill ? `&skill=${encodeURIComponent(skill)}` : ""}`),
   deleteRun: (id: string) => call<unknown>("DELETE", `/runs/${encodeURIComponent(id)}`),
@@ -1805,6 +1826,7 @@ export const api = {
   pauseDesktopTeach: (paused: boolean) => call<DesktopTeach>("PUT", "/desktop/teach/pause", { paused }),
   /** The address the live view listens to (server-sent events, the same state as desktopTeach). */
   desktopTeachLive: "/desktop/teach/live",
+  handDesktopTeach: (note: string) => call<DesktopTeach>("POST", "/desktop/teach/hand", { note }),
   removeDesktopStep: (index: number) => call<DesktopTeach>("DELETE", `/desktop/teach/steps/${index}`),
   forgetDesktopTeach: () => call<DesktopTeach>("POST", "/desktop/teach/forget"),
   openWith: () => call<OpenWith>("GET", "/files/open-with"),

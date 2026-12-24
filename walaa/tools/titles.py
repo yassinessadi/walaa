@@ -352,6 +352,18 @@ def ready() -> tuple[bool, str]:
     return True, ""  # anime needs nothing; dramas and movies say what's missing when asked
 
 
+def partly() -> dict | None:
+    """Without the TMDB key only anime works: say so, rather than “ready” for all of it."""
+    if vault.get(TMDB_KEY):
+        return None
+    keyed = [k for k, (where, *_) in KINDS.items() if where == "tmdb"]
+    return {
+        "why": f"only anime works now: {', '.join(keyed)} need the TMDB API key (Tools → Top titles)",
+        "works": [k for k in KINDS if k not in keyed],
+        "needsKey": keyed,
+    }
+
+
 register(
     Tool(
         "titles",
@@ -362,7 +374,9 @@ register(
             "name": TMDB_KEY,
             "label": "TMDB API key (for dramas, series and movies)",
             "help": "https://www.themoviedb.org/settings/api",
+            "optional": True,
         },
+        partly=partly,
     ).add(
         Action(
             "top",

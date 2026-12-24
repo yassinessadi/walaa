@@ -5,6 +5,8 @@ import CloseRounded from "@mui/icons-material/CloseRounded";
 import ExpandMoreRounded from "@mui/icons-material/ExpandMoreRounded";
 import FiberManualRecord from "@mui/icons-material/FiberManualRecord";
 import KeyboardRounded from "@mui/icons-material/KeyboardRounded";
+import MyLocationRounded from "@mui/icons-material/MyLocationRounded";
+import PanToolRounded from "@mui/icons-material/PanToolRounded";
 import PauseRounded from "@mui/icons-material/PauseRounded";
 import PlayArrowRounded from "@mui/icons-material/PlayArrowRounded";
 import StopRounded from "@mui/icons-material/StopRounded";
@@ -24,6 +26,7 @@ import {
   IconButton,
   Paper,
   Stack,
+  TextField,
   Tooltip,
   Typography,
 } from "@mui/material";
@@ -31,6 +34,7 @@ import { alpha } from "@mui/material/styles";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
 import { api, type DesktopStep, type DesktopTeach, type DesktopTrial } from "../api";
+import { t, tn } from "../i18n";
 import { messageOf, useNotify } from "../notify";
 
 /** 75 → "1:15". */
@@ -42,30 +46,64 @@ function clock(seconds: number): string {
   return h ? `${h}:${pad(m)}:${pad(s % 60)}` : `${m}:${pad(s % 60)}`;
 }
 
+/** What a control is, in words: "button", "menu item", "tab"… (as the step remembers it). */
+const CONTROLS: Record<string, string> = {
+  button: "button",
+  "menu item": "menu item",
+  tab: "tab",
+  "list item": "list item",
+  item: "item",
+  "check box": "check box",
+  option: "option",
+  link: "link",
+  list: "list",
+  slider: "slider",
+  field: "field",
+  page: "page",
+};
+
+/** "a button in Tools", "a tab", "": what a pressed control was and where, so you can follow it. */
+function placeOf(s: Pick<DesktopStep, "control" | "section">): string {
+  const control = s.control && CONTROLS[s.control] ? t(CONTROLS[s.control]) : "";
+  if (control && s.section) return t("{control} in “{section}”", { control, section: s.section });
+  if (s.section) return t("in “{section}”", { section: s.section });
+  return control;
+}
+
 /** One step in plain words, with its icon: "Pressed “Save”", "Typed in Subject". */
-function said(s: DesktopStep): { icon: ReactNode; what: string; detail?: string } {
-  if (s.action === "window") return { icon: <WebAssetRounded fontSize="small" />, what: `The window “${s.name}” opened` };
+function said(s: DesktopStep): { icon: ReactNode; what: string; where?: string; detail?: string } {
+  if (s.action === "window")
+    return { icon: <WebAssetRounded fontSize="small" />, what: t("The window “{name}” opened", { name: s.name ?? "" }) };
+  if (s.action === "hand")
+    return { icon: <PanToolRounded fontSize="small" />, what: t("You do this by hand: {note}", { note: s.text ?? "" }) };
   if (s.action === "type")
     return {
       icon: <KeyboardRounded fontSize="small" />,
-      what: `Typed in ${s.field ? `“${s.field}”` : "the text"}`,
+      what: s.field ? t("Typed in “{field}”", { field: s.field }) : t("Typed the text"),
       detail: s.text,
     };
-  if (s.kind === "check") return { icon: <CheckBoxRounded fontSize="small" />, what: `Ticked “${s.name}”` };
-  if (s.kind === "item") return { icon: <TabRounded fontSize="small" />, what: `Chose “${s.name}”` };
-  return { icon: <TouchAppRounded fontSize="small" />, what: `Pressed “${s.name}”` };
+  const where = placeOf(s) || undefined;
+  const name = s.name ?? "";
+  const tool = s.control === "button" || s.control === "option"; // Paint's Pencil: a tool you chose, not a box
+  if (s.kind === "check" && !tool)
+    return { icon: <CheckBoxRounded fontSize="small" />, what: t("Ticked “{name}”", { name }), where };
+  if (s.kind === "item" || s.kind === "check" || s.control === "menu item" || s.control === "tab" || s.control === "list item")
+    return { icon: <TabRounded fontSize="small" />, what: t("Chose “{name}”", { name }), where };
+  return { icon: <TouchAppRounded fontSize="small" />, what: t("Pressed “{name}”", { name }), where };
 }
 
 /** The bloc line it is on, in plain words: "Opening calculator", "Pressing “Equals”". */
 function doing(line: string | undefined): string {
-  if (!line) return "Starting…";
+  if (!line) return t("Starting…");
   const app = /app = "([^"]*)"/.exec(line)?.[1] ?? "";
-  if (line.includes("desktop.open")) return `Opening ${app} and waiting for its window`;
-  const button = /button = "([^"]*)"/.exec(line)?.[1];
-  if (line.includes("desktop.click")) return `Pressing “${button}” in ${app}`;
+  if (line.includes("desktop.open")) return t("Opening {app} and waiting for its window", { app });
+  const button = /button = "([^"]*)"/.exec(line)?.[1] ?? "";
+  if (line.includes("desktop.click")) return t("Pressing “{button}” in {app}", { button, app });
   const field = /field = "([^"]*)"/.exec(line)?.[1];
-  if (line.includes("desktop.type")) return `Typing in ${field ? `“${field}”` : "the text"} (${app})`;
-  if (line.startsWith("tell me")) return "Finishing";
+  if (line.includes("desktop.type"))
+    return field ? t("Typing in “{field}” ({app})", { field, app }) : t("Typing the text ({app})", { app });
+  if (line.startsWith("ask me")) return t("Waiting for you to do the part by hand");
+  if (line.startsWith("tell me")) return t("Finishing");
   return line;
 }
 
@@ -161,6 +199,7 @@ export default function TeachDesktop() {
   const onError = useCallback((err: unknown) => say(messageOf(err), true), [say]);
   const { state, take, live, receivedAt } = useTeachState(onError);
   const [busy, setBusy] = useState(false);
+  const [hand, setHand] = useState<string | null>(null);
   const [, tick] = useState(0);
   const end = useRef<HTMLDivElement>(null);
   const seen = useRef(0);
@@ -170,6 +209,7 @@ export default function TeachDesktop() {
   const steps = useMemo(() => state?.steps ?? [], [state?.steps]);
   const groups = useMemo(() => grouped(steps), [steps]);
   const typing = state?.typing ?? null;
+  const now = state?.now ?? null;
   const trial = state?.trial ?? null;
   const trying = trial?.status === "running" || trial?.status === "starting";
 
@@ -187,15 +227,21 @@ export default function TeachDesktop() {
     seen.current = steps.length;
   }, [steps.length, typing, recording]);
 
-  async function act(run: () => Promise<DesktopTeach>) {
+  async function act(run: () => Promise<DesktopTeach>): Promise<boolean> {
     setBusy(true);
     try {
       take(await run());
+      return true;
     } catch (err) {
       onError(err);
+      return false;
     } finally {
       setBusy(false);
     }
+  }
+
+  async function addHand() {
+    if (hand?.trim() && (await act(() => api.handDesktopTeach(hand)))) setHand(null);
   }
 
   const elapsed =
@@ -207,17 +253,20 @@ export default function TeachDesktop() {
   return (
     <Stack spacing={2.5} sx={{ maxWidth: 900 }}>
       <Box>
-        <Typography variant="h4">Teach on the desktop</Typography>
+        <Typography variant="h4">{t("Teach on the desktop")}</Typography>
         <Typography color="text.secondary">
-          Press Record, do the task once in an app you allowed, then press Stop. Each button you press and what you type shows up
-          here as you do it. You read the steps, take out what you didn't mean, and it becomes a bloc Walaa can do by itself.
+          {t(
+            "Press Record, do the task once in an app you allowed, then press Stop. Each button you press, tool or colour you choose and what you type shows up here as you do it, with where it is in the app. You read the steps, take out what you didn't mean, and it becomes a bloc Walaa can do by itself.",
+          )}
         </Typography>
       </Box>
 
       <Alert severity="info">
-        It only watches while you press Record (an hour at most, and never while paused), only in the apps you allowed in{" "}
-        <Link to="/tools">Tools → desktop</Link>. It keeps the names of buttons, fields and windows, never the mouse, the screen
-        or passwords. When it does the task later, pressing send, delete or pay still asks you first.
+        {t("It only watches while you press Record (an hour at most, and never while paused), only in the apps you allowed in")}{" "}
+        <Link to="/tools">{t("Tools → desktop")}</Link>.{" "}
+        {t(
+          "It keeps the names of buttons, fields and windows, never the mouse, the screen or passwords. Drawing or dragging has no name: add it as a step you do by hand. When it does the task later, pressing send, delete or pay still asks you first.",
+        )}
       </Alert>
 
       {state?.error && <Alert severity="warning">{state.error}</Alert>}
@@ -243,7 +292,7 @@ export default function TeachDesktop() {
                 disabled={busy}
                 onClick={() => act(api.stopDesktopTeach)}
               >
-                Stop
+                {t("Stop")}
               </Button>
               <Button
                 variant="outlined"
@@ -252,7 +301,7 @@ export default function TeachDesktop() {
                 disabled={busy}
                 onClick={() => act(() => api.pauseDesktopTeach(!paused))}
               >
-                {paused ? "Resume" : "Pause"}
+                {paused ? t("Resume") : t("Pause")}
               </Button>
               <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
                 <FiberManualRecord
@@ -260,7 +309,7 @@ export default function TeachDesktop() {
                   sx={{ color: paused ? "text.disabled" : "error.main", ...(paused ? {} : pulse) }}
                 />
                 <Typography sx={{ fontVariantNumeric: "tabular-nums", fontWeight: 600 }}>
-                  {paused ? "Paused" : "Recording"} · {clock(elapsed)}
+                  {paused ? t("Paused") : t("Recording")} · {clock(elapsed)}
                 </Typography>
               </Stack>
             </>
@@ -272,43 +321,109 @@ export default function TeachDesktop() {
               disabled={busy}
               onClick={() => act(api.startDesktopTeach)}
             >
-              {steps.length ? "Record again" : "Record"}
+              {steps.length ? t("Record again") : t("Record")}
             </Button>
           )}
+          {(recording || steps.length > 0) && !trying && hand === null && (
+            <Tooltip title={t("For what Walaa can't see: drawing, dragging, a part without a name")}>
+              <Button color="inherit" startIcon={<PanToolRounded />} disabled={busy} onClick={() => setHand("")}>
+                {t("I do this part by hand")}
+              </Button>
+            </Tooltip>
+          )}
           <Box sx={{ flex: 1 }} />
-          <Tooltip title={live ? "Steps show up the moment they happen" : "Checking every 1.5 seconds"}>
+          <Tooltip title={live ? t("Steps show up the moment they happen") : t("Checking every 1.5 seconds")}>
             <Chip
               size="small"
               variant="outlined"
               color={live ? "success" : "default"}
-              label={live ? "Live" : "Not live"}
+              label={live ? t("Live") : t("Not live")}
               icon={<FiberManualRecord sx={{ fontSize: "10px !important" }} />}
             />
           </Tooltip>
           {steps.length > 0 && !recording && (
             <Button color="inherit" disabled={busy} onClick={() => act(api.forgetDesktopTeach)}>
-              Forget it
+              {t("Forget it")}
             </Button>
           )}
         </Stack>
+        {hand !== null && (
+          <Stack direction="row" spacing={1} sx={{ mt: 1.5, alignItems: "flex-start", flexWrap: "wrap", rowGap: 1 }}>
+            <TextField
+              size="small"
+              autoFocus
+              value={hand}
+              onChange={(e) => setHand(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") addHand();
+                if (e.key === "Escape") setHand(null);
+              }}
+              placeholder={t("What you do, like: draw the logo in the corner")}
+              helperText={t("When the bloc runs, it stops here and asks you to do it, then goes on when you answer yes.")}
+              slotProps={{ htmlInput: { maxLength: 200 } }}
+              sx={{ flex: 1, minWidth: 260 }}
+            />
+            <Button variant="contained" disabled={busy || !hand.trim()} onClick={addHand}>
+              {t("Add the step")}
+            </Button>
+            <Button color="inherit" onClick={() => setHand(null)}>
+              {t("Cancel")}
+            </Button>
+          </Stack>
+        )}
         <Stack direction="row" spacing={1} sx={{ mt: 1.5, flexWrap: "wrap", rowGap: 1, alignItems: "center" }}>
           <Typography variant="body2" color="text.secondary">
-            Watching:
+            {t("Watching:")}
           </Typography>
           {(state?.apps ?? []).length ? (
             (state?.apps ?? []).map((a) => <Chip key={a} size="small" label={a} />)
           ) : (
             <Typography variant="body2" color="text.secondary">
-              the apps you allow in <Link to="/tools">Tools → desktop</Link>
+              {t("the apps you allow in")} <Link to="/tools">{t("Tools → desktop")}</Link>
             </Typography>
           )}
           {steps.length > 0 && (
             <Typography variant="body2" color="text.secondary" sx={{ ml: "auto !important" }}>
-              {steps.length} steps · {typed} typed · {apps} {apps === 1 ? "app" : "apps"}
-              {windows ? ` · ${windows} ${windows === 1 ? "window" : "windows"}` : ""}
+              {tn(steps.length, "{n} step", "{n} steps")} · {t("{n} typed", { n: typed })} · {tn(apps, "{n} app", "{n} apps")}
+              {windows ? ` · ${tn(windows, "{n} window", "{n} windows")}` : ""}
             </Typography>
           )}
         </Stack>
+        {recording && !paused && (
+          <Stack
+            direction="row"
+            spacing={1}
+            sx={{ mt: 1.5, pt: 1.5, borderTop: 1, borderColor: "divider", alignItems: "center", minWidth: 0 }}
+          >
+            <MyLocationRounded
+              fontSize="small"
+              color={now && !now.away ? "primary" : "disabled"}
+              sx={now && !now.away ? pulse : undefined}
+            />
+            {now?.away ? (
+              <Typography variant="body2" color="text.secondary" noWrap sx={{ minWidth: 0 }}>
+                {t("Last in {app}: you are in another app now, and nothing there is seen.", { app: now.app })}
+              </Typography>
+            ) : now ? (
+              <Typography variant="body2" noWrap sx={{ minWidth: 0 }}>
+                <strong>{t("You are in {app}", { app: now.app })}</strong>
+                {now.window ? ` · ${now.window}` : ""}
+                {now.on ? (
+                  <Typography component="span" variant="body2" color="text.secondary">
+                    {" · "}
+                    {now.control && CONTROLS[now.control]
+                      ? t("on the {control} “{name}”", { control: t(CONTROLS[now.control]), name: now.on })
+                      : t("on “{name}”", { name: now.on })}
+                  </Typography>
+                ) : null}
+              </Typography>
+            ) : (
+              <Typography variant="body2" color="text.secondary">
+                {t("Not in an app you allowed: nothing there is seen. Switch to one of them.")}
+              </Typography>
+            )}
+          </Stack>
+        )}
       </Paper>
 
       {trial && !recording && (
@@ -318,45 +433,50 @@ export default function TeachDesktop() {
           action={
             trying ? (
               <Button color="inherit" size="small" disabled={busy} onClick={() => act(api.stopTryDesktopTeach)}>
-                Stop
+                {t("Stop")}
               </Button>
             ) : undefined
           }
         >
           {trying && (
             <>
-              <strong>Trying it: </strong>
+              <strong>{t("Trying it:")} </strong>
               {trial.asks ? (
                 <>
-                  waiting for your OK: “{trial.asks}”. Answer it in <Link to="/waiting">Needs you</Link>.
+                  {t("waiting for your OK: “{asks}”. Answer it in", { asks: trial.asks })}{" "}
+                  <Link to="/waiting">{t("Needs you")}</Link>.
                 </>
               ) : (
                 doing(trial.doing)
               )}
             </>
           )}
-          {trial.status === "done" && "It did every step by itself. Open it as a bloc to keep it."}
+          {trial.status === "done" && t("It did every step by itself. Open it as a bloc to keep it.")}
           {trial.status === "failed" && (
             <>
-              <strong>It stopped at the step marked ✗: </strong>
-              {(trial.error ?? "").replace(/^line \d+: /, "")}. Take that step out or record it again; if a name changed, setting
-              up an AI in Settings lets it find the closest button.
+              <strong>{t("It stopped at the step marked ✗:")} </strong>
+              {(trial.error ?? "").replace(/^line \d+: /, "")}.{" "}
+              {t(
+                "Take that step out or record it again; if a name changed, setting up an AI in Settings lets it find the closest button.",
+              )}
             </>
           )}
-          {trial.status === "stopped" && "You stopped it."}
-          {trial.status === "waiting" && "Nobody answered its question in time."}
+          {trial.status === "stopped" && t("You stopped it.")}
+          {trial.status === "waiting" && t("Nobody answered its question in time.")}
         </Alert>
       )}
 
       {steps.length === 0 && !typing ? (
         <Paper variant="outlined" sx={{ p: 4, textAlign: "center", borderStyle: "dashed" }}>
           <Typography variant="h6" sx={{ mb: 0.5 }}>
-            {recording ? (paused ? "Paused: nothing is being watched" : "Watching… do the task now") : "Nothing yet"}
+            {recording ? (paused ? t("Paused: nothing is being watched") : t("Watching… do the task now")) : t("Nothing yet")}
           </Typography>
           <Typography color="text.secondary">
             {recording
-              ? "Switch to the app and work as usual. Each button you press, item you choose and field you type in appears here."
-              : "Press Record, then do the task once in one of your allowed apps."}
+              ? t(
+                  "Switch to the app and work as usual. Each button you press, tool or colour you choose and field you type in appears here. Opening a file or a video, play and pause are buttons too.",
+                )
+              : t("Press Record, then do the task once in one of your allowed apps.")}
           </Typography>
         </Paper>
       ) : (
@@ -380,7 +500,7 @@ export default function TeachDesktop() {
               </Stack>
               <Box>
                 {g.steps.map(({ step, index }) => {
-                  const { icon, what, detail } = said(step);
+                  const { icon, what, where, detail } = said(step);
                   const fresh = recording && index === steps.length - 1;
                   const mark = trial?.steps[index];
                   return (
@@ -408,7 +528,16 @@ export default function TeachDesktop() {
                         <Mark mark={mark} n={index + 1} />
                       </Typography>
                       <Box
-                        sx={{ color: step.action === "window" ? "text.secondary" : "primary.main", pt: 0.25, display: "flex" }}
+                        sx={{
+                          color:
+                            step.action === "window"
+                              ? "text.secondary"
+                              : step.action === "hand"
+                                ? "warning.main"
+                                : "primary.main",
+                          pt: 0.25,
+                          display: "flex",
+                        }}
                       >
                         {icon}
                       </Box>
@@ -418,6 +547,12 @@ export default function TeachDesktop() {
                           color={step.action === "window" ? "text.secondary" : undefined}
                         >
                           {what}
+                          {where && (
+                            <Typography component="span" variant="body2" color="text.secondary">
+                              {" · "}
+                              {where}
+                            </Typography>
+                          )}
                         </Typography>
                         {detail !== undefined && (
                           <Box
@@ -435,7 +570,7 @@ export default function TeachDesktop() {
                               overflow: "auto",
                             }}
                           >
-                            {detail || "(left empty)"}
+                            {detail || t("(left empty)")}
                           </Box>
                         )}
                       </Box>
@@ -447,7 +582,7 @@ export default function TeachDesktop() {
                       {!recording && !trying && (
                         <IconButton
                           size="small"
-                          aria-label={`Remove step ${index + 1}`}
+                          aria-label={t("Remove step {n}", { n: index + 1 })}
                           disabled={busy}
                           onClick={() => act(() => api.removeDesktopStep(index))}
                         >
@@ -467,7 +602,7 @@ export default function TeachDesktop() {
                 <KeyboardRounded fontSize="small" sx={{ color: "primary.main", mt: 0.25, ...pulse }} />
                 <Box sx={{ flex: 1, minWidth: 0 }}>
                   <Typography>
-                    Typing in {typing.field ? `“${typing.field}”` : "the text"}{" "}
+                    {typing.field ? t("Typing in “{field}”", { field: typing.field }) : t("Typing the text")}{" "}
                     <Typography component="span" color="text.secondary">
                       ({typing.app}
                       {typing.window ? ` · ${typing.window}` : ""})
@@ -488,7 +623,7 @@ export default function TeachDesktop() {
                     <Box component="span" sx={{ borderRight: 2, borderColor: "primary.main", ml: 0.25, ...pulse }} />
                   </Box>
                   <Typography variant="caption" color="text.secondary">
-                    Becomes a step when you leave the field or press a button.
+                    {t("Becomes a step when you leave the field or press a button.")}
                   </Typography>
                 </Box>
               </Stack>
@@ -502,10 +637,11 @@ export default function TeachDesktop() {
         <Paper variant="outlined" sx={{ p: 2 }}>
           <Stack direction="row" spacing={1.5} sx={{ alignItems: "center", flexWrap: "wrap", rowGap: 1 }}>
             <Box sx={{ flex: 1, minWidth: 220 }}>
-              <Typography sx={{ fontWeight: 600 }}>Ready to become a bloc</Typography>
+              <Typography sx={{ fontWeight: 600 }}>{t("Ready to become a bloc")}</Typography>
               <Typography variant="body2" color="text.secondary">
-                Try it here to watch Walaa do each step again, lit up as it goes. What you typed becomes an input you can change
-                each run; windows that opened stay as notes.
+                {t(
+                  "Try it here to watch Walaa do each step again, lit up as it goes. What you typed becomes an input you can change each run; windows that opened stay as notes; a part by hand asks you to do it.",
+                )}
               </Typography>
             </Box>
             <Button
@@ -514,15 +650,15 @@ export default function TeachDesktop() {
               disabled={busy || trying}
               onClick={() => act(api.tryDesktopTeach)}
             >
-              {trial ? "Try it again" : "Try it here"}
+              {trial ? t("Try it again") : t("Try it here")}
             </Button>
             <Button variant="contained" onClick={() => navigate("/editor", { state: { draft: state.bloc } })}>
-              Open as a bloc →
+              {t("Open as a bloc →")}
             </Button>
           </Stack>
           <Accordion disableGutters elevation={0} sx={{ mt: 1.5, "&:before": { display: "none" }, bgcolor: "transparent" }}>
             <AccordionSummary expandIcon={<ExpandMoreRounded />} sx={{ px: 0 }}>
-              <Typography variant="body2">Show the bloc</Typography>
+              <Typography variant="body2">{t("Show the bloc")}</Typography>
             </AccordionSummary>
             <AccordionDetails sx={{ px: 0 }}>
               <Box

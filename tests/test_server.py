@@ -305,3 +305,27 @@ def test_the_teach_plan_lives_in_the_data_folder(tmp_path):
         timeout=120,
     ).stdout.strip()
     assert out == str(tmp_path.resolve() / "teach.json")
+
+
+def test_skill_names_duplicates_and_one_recording(client):
+    """Names were cut mid-word (…-anime-e), a second skill with the same name wrote over the first,
+    and a skill from one recording didn't say a second one would make it cleaner."""
+    assert sk.slug("Search YouTube for new anime episodes") == "search_youtube_for_new_anime"
+    assert sk.slug("x" * 40) == "x" * 30  # one long word: cut where it must
+    first = client.post("/skills", json={"recordings": ["r1"], "name": "new order", "ai": False}).json()
+    assert any("one recording" in w for w in first["warnings"])
+    again = client.post("/skills", json={"recordings": ["r1", "r2"], "name": "new order", "ai": False}).json()
+    assert again["name"] == "new-order-2" and any("already have a skill called new-order" in w for w in again["warnings"])
+    assert client.get("/skills/new-order").json()["name"] == "new-order"  # the first one is still there
+    assert not any("one recording" in w for w in again["warnings"])
+
+
+def test_two_fields_with_the_same_label_get_their_own_names():
+    from walaa.skills.build import build_skill
+
+    steps = [
+        {"action": "fill", "value": v, "target": {"label": "Search", "selectors": [f"#s{i}"]}, "host": "a.com"}
+        for i, v in enumerate(["tea", "milk"])
+    ]
+    skill = build_skill([{"steps": steps}], "t")
+    assert sorted(v["label"] for v in skill["variables"].values()) == ["Search", "Search (2)"]

@@ -384,3 +384,83 @@ def test_a_connectors_options_are_a_list_to_pick_from(api):
     bad["actions"][0]["options"] = {"nope": ["x"]}
     with pytest.raises(connectors.ConnectorError, match="options are"):
         connectors.check(bad)
+
+
+def test_a_connector_without_its_key_is_not_ready(env):  # noqa: F811
+    """News, Dokploy and Facebook Page showed ready with no key, then every call failed."""
+    keyed = shop("https://api.shop.example", auth={"type": "header", "name": "X-Api-Key", "label": "Shop key"})
+    connectors.save(keyed)
+    listed = {t["name"]: t for t in toolkit.describe()}
+    assert not listed["shop"]["ready"] and listed["shop"]["why"] == "it needs its Shop key: paste it in Tools → My shop"
+    assert listed["shop"]["key"]["required"] and not listed["shop"]["key"]["set"]
+    with pytest.raises(toolkit.ToolError) as got:
+        toolkit.call("shop", "item", {"id": "1"})
+    assert toolkit.error_code(got.value) == "needs_key"
+    vault.put(connectors.key_name("shop"), "shop-key-1234567890")
+    assert {t["name"]: t for t in toolkit.describe()}["shop"]["ready"]
+    loose = shop("https://api.shop.example", auth={"type": "query", "name": "k", "label": "Key", "optional": True})
+    connectors.save({**loose, "name": "shop2"})
+    listed = {t["name"]: t for t in toolkit.describe()}
+    assert listed["shop2"]["ready"] and not listed["shop2"]["key"]["required"]
+
+
+def test_top_titles_says_only_anime_works_without_its_key(monkeypatch):
+    from walaa.tools import titles
+
+    toolkit.load_built_in()
+    listed = {t["name"]: t for t in toolkit.describe()}
+    assert listed["titles"]["ready"] and not listed["titles"]["key"]["required"]
+    assert listed["titles"]["partly"]["works"] == ["anime"] and "kdrama" in listed["titles"]["partly"]["needsKey"]
+    vault.put(titles.TMDB_KEY, "tmdb-key-1234567890")
+    assert {t["name"]: t for t in toolkit.describe()}["titles"]["partly"] is None
+
+
+def test_maps_look_in_your_country_unless_you_say_all(env):  # noqa: F811
+    """“pharmacy near Rabat” found Rabat, Malta: with no country it now uses yours from Settings."""
+    import json as _json
+
+    from walaa.core import settings
+
+    gallery = _json.loads((connectors.GALLERY / "maps.json").read_text(encoding="utf-8"))
+    find = next(a for a in connectors.check(gallery)["actions"] if a["name"] == "find")
+    assert find["country"] == "countrycodes"
+    spec = connectors.check(gallery)
+    assert "countrycodes" not in connectors.request_of(spec, find, {"q": "pharmacy near Rabat"}, None)["query"]
+    env["client"].put("/settings/country", json={"country": "MA"})
+    assert settings.load()["ui"]["country"] == "ma" and env["client"].get("/health").json()["country"] == "ma"
+    assert connectors.request_of(spec, find, {"q": "pharmacy near Rabat"}, None)["query"]["countrycodes"] == "ma"
+    assert connectors.request_of(spec, find, {"q": "x", "countrycodes": "fr"}, None)["query"]["countrycodes"] == "fr"
+    assert "countrycodes" not in connectors.request_of(spec, find, {"q": "x", "countrycodes": "all"}, None)["query"]
+    # A copy installed before: the gallery's country rule comes with it, in memory only.
+    old = {**gallery, "from": "gallery", "actions": [{k: v for k, v in a.items() if k != "country"} for a in gallery["actions"]]}
+    merged = connectors.with_gallery_search(connectors.check(old) | {"from": "gallery"})
+    assert next(a for a in merged["actions"] if a["name"] == "find")["country"] == "countrycodes"
+    assert env["client"].put("/settings/country", json={"country": "Morocco"}).status_code == 422
+
+
+def test_claude_gets_the_useful_fields_and_blocs_get_everything(env, api):  # noqa: F811
+    """A Wikipedia or GitHub answer was pages long in Claude: now its useful fields, raw = everything."""
+    c = env["client"]
+    base, _ = api
+    spec = shop(base)
+    spec["actions"][0]["short"] = {"where": "path", "nothing": "missing.field"}
+    c.put("/connectors/shop", json={"spec": spec})
+    full = c.post("/tools/shop/item", json={"values": {"id": "9"}}).json()
+    assert full == {"result": {"path": "/items/9?v=2", "body": None}}  # the dashboard and blocs: unchanged
+    short = c.post("/tools/shop/item", json={"values": {"id": "9"}, "raw": False}).json()
+    assert short == {"result": {"where": "/items/9?v=2"}, "short": True}
+    with pytest.raises(connectors.ConnectorError, match="short"):
+        connectors.clean_short("item", {"x": "a b"})
+    # lists are cut item by item, long texts trimmed
+    assert connectors.shorten({"items": "items", "n": "full_name"}, {"items": [{"full_name": "a/b", "x": 1}]}) == [{"n": "a/b"}]
+    assert len(connectors.shorten({"notes": "body"}, {"body": "x" * 5000})["notes"]) == connectors.SHORT_TEXT + 1
+    for name in ("wikipedia", "github", "maps"):
+        gallery = json.loads((connectors.GALLERY / f"{name}.json").read_text(encoding="utf-8"))
+        assert any(a.get("short") for a in connectors.check(gallery)["actions"]), name
+
+
+def test_weather_codes_come_with_words():
+    got = connectors.with_weather_words({"current": {"weather_code": 3}, "daily": {"weather_code": [0, 95, 1234]}})
+    assert got["current"]["weather"] == "overcast"
+    assert got["daily"]["weather"] == ["clear sky", "thunderstorm", "code 1234"]
+    assert got["current"]["weather_code"] == 3  # the number stays for blocs that use it

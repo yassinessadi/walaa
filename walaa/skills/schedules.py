@@ -305,7 +305,11 @@ def bloc_triggers() -> list:
     from walaa.blocs import lang as bloc
 
     try:
-        return [{"name": b["name"], "cron": b["cron"]} for b in bloc.list_blocs() if b["ok"] and b["cron"]]
+        return [
+            {"name": b["name"], "cron": b["cron"]}
+            for b in bloc.list_blocs()
+            if b["ok"] and b["cron"] and not bloc.placeholder_inputs(b["inputs"])  # example.com: not on its own
+        ]
     except OSError:
         return []
 
@@ -313,6 +317,11 @@ def bloc_triggers() -> list:
 def run_bloc_job(name):
     from walaa.blocs import lang as bloc
 
+    text = bloc.load_text(name)
+    waiting = bloc.placeholder_inputs(bloc.check(text).get("inputs", {})) if text else []
+    if waiting:  # changed back to an example value since the schedule was made
+        print(f"[bloc {name}] not run on its schedule: change {', '.join(waiting)} first (it has its example value)", flush=True)
+        return
     bloc.execute(name, source=f"schedule:bloc:{name}")
 
 

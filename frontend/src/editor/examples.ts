@@ -78,19 +78,29 @@ else if {price} < {before}:
     "Page watch",
     "Tells you when a page says something",
     `bloc "Back in stock"
-about "Reads a shop page every hour and tells me once when it's back in stock"
+about "Reads a shop page every hour and tells me once when it's back in stock (English, French and Arabic shops)"
 when every 1 hour
 input url = "https://example.com/product"
-input words = "in stock"
+# Put your product's page in url: until you do, it won't run on its own.
+
+# Sold-out words first ("not in stock" also has "in stock" in it), then the words of a page you can buy from
+set sold_out = ["out of stock", "sold out", "not in stock", "unavailable", "rupture de stock", "épuisé", "epuise", "indisponible", "نفد", "نفذ", "غير متوفر", "غير متاح"]
+set available = ["in stock", "add to cart", "buy now", "en stock", "ajouter au panier", "acheter", "متوفر", "أضف إلى السلة", "اشتر الآن"]
 
 recall told -> already
 if already is yes:
   stop "Already told you"
 try 2 times:
   read page "{url}" -> page
-if {page} contains "{words}":
-  tell me "It says “{words}” now: {url}"
-  remember told = yes`,
+set text = lower("{page}")
+set gone = first_where(sold_out, w => text contains w)
+set back = first_where(available, w => text contains w)
+if gone:
+  stop "Still sold out (the page says “{gone}”)"
+if not back:
+  stop "I can't tell: the page says neither sold out nor in stock. Open it: {url}"
+tell me "Back in stock (the page says “{back}”): {url}"
+remember told = yes`,
   ],
   [
     "Daily brief",
@@ -537,5 +547,124 @@ set summary = "# Sorted {len(moved)} files\\n\\n" + join(moved, "\\n")
 use tool docs.word with path = "{folder}/Documents", title = "Sorted {today()}", text = summary -> doc
 use tool files.open with path = doc.path
 tell me "Sorted {len(moved)} files in {folder}. Summary: {doc.path}"`,
+  ],
+  [
+    "Competitor price watch",
+    "Reads a competitor page for each of your products, finds their price, and warns you in an Excel report where they are cheaper",
+    `bloc "Competitor price watch"
+about "Every Monday: reads my products and a competitor page for each from my Google Sheet, finds the competitor's price on the page, and makes an Excel report that warns me where they are cheaper"
+when monday at 08:00
+input products = "https://docs.google.com/spreadsheets/d/..."
+input report_in = "docs/prices"
+# The sheet has the columns product, my_price and competitor (the page's https:// address).
+# Walaa reads public pages like a visitor: it never signs in. Allow the folder docs in Tools → Files.
+
+use tool gsheets.read with spreadsheet = products -> book
+expect len(book.rows) > 0 else "The sheet has no products"
+set rows = []
+set cheaper = []
+for each p in book.rows:
+  set theirs = ""
+  try:
+    use tool web.read with url = p.competitor -> page
+    set theirs = price(page)
+  if it fails:
+    tell me "Couldn't read the page for {p.product}: {error}"
+  if theirs is "":
+    set note = "no price found"
+  else if number(theirs) < number(p.my_price):
+    set note = "they are cheaper by {number(p.my_price) - number(theirs)}"
+    add "- {p.product}: you {p.my_price}, they {theirs}" to cheaper
+  else:
+    set note = "you are cheaper or the same"
+  add {product: p.product, mine: p.my_price, theirs: theirs, note: note, page: p.competitor} to rows
+
+use tool docs.excel with path = report_in, title = "Prices {today()}", rows = rows -> book_file
+if cheaper is empty:
+  tell me "Prices checked for {len(rows)} products: you are never more expensive. Report: {book_file.path}"
+else:
+  tell me "{len(cheaper)} of {len(rows)} products are cheaper elsewhere:\\n{join(cheaper, "\\n")}\\nReport: {book_file.path}"`,
+  ],
+  [
+    "Weekly offers",
+    "This week's offers from your Google Sheet, the AI writes the post, you check it, it goes to your Telegram channel",
+    `bloc "Weekly offers"
+about "Every Friday: takes this week's offers from my Google Sheet, the AI writes a short post, I check and change it, then it goes to my Telegram channel (it asks before posting)"
+when friday at 11:00
+input offers = "https://docs.google.com/spreadsheets/d/..."
+input channel = "@my_shop_channel"
+input shop = "My shop"
+# The sheet has the columns product, price, old_price and active (yes for this week's offers).
+# Your Walaa bot must be an admin of the channel: Tools → Telegram.
+
+use tool gsheets.read with spreadsheet = offers -> book
+set week = where(book.rows, "active", "yes")
+if week is empty:
+  stop "No offer is marked active this week"
+review "This week's offers" with week -> picked
+expect picked is not empty else "You kept no offer"
+set lines = []
+for each o in picked:
+  add "{o.product}: {o.price} MAD (was {o.old_price})" to lines
+set list_text = join(lines, "\\n")
+ask ai "Write a short, friendly post for the customers of {shop} about this week's offers. Keep every product and price exactly as written, add two or three emojis, and end with how to order. The offers:\\n{list_text}" -> post
+review "The post (change anything you like)" with post -> final
+expect final is not empty else "You left the post empty"
+use tool channel.post with channel = channel, text = final -> sent
+tell me "Posted {len(picked)} offers to {channel}"`,
+  ],
+  [
+    "Restock from stock",
+    "Finds what is below its limit in your stock file, you check, it makes the order sheet and emails your supplier",
+    `bloc "Restock from stock"
+about "Every Thursday: reads my stock in Excel, finds what is below its limit, I check the list, it makes an order sheet in Word and emails it to my supplier (it asks before sending)"
+when thursday at 10:00
+input stock = "docs/stock.xlsx"
+input supplier = "supplier@example.com"
+input shop = "My shop"
+# The workbook has the columns product, in_stock, limit and order (how many to order; empty: twice the limit).
+# Allow the folder docs in Tools → Files.
+
+use tool docs.read with path = stock -> book
+expect len(book.rows) > 0 else "{stock} has no rows"
+set low = filter(book.rows, r => number(r.in_stock) < number(r.limit))
+if low is empty:
+  stop "Everything is above its limit"
+review "Products to order (untick, or change how many)" with low -> picked
+expect picked is not empty else "You ordered nothing"
+set lines = []
+set table = []
+for each r in picked:
+  set how_many = default(r.order, number(r.limit) * 2)
+  add "- {r.product}: {how_many}" to lines
+  add {product: r.product, quantity: how_many, in_stock: r.in_stock} to table
+set text = "Hello,\\n\\nPlease prepare this order for {shop}:\\n\\n" + join(lines, "\\n") + "\\n\\nThank you."
+use tool docs.word with path = "docs/orders", title = "Order {today()}", text = text, rows = table -> doc
+use tool gmail.send with to = supplier, subject = "{shop}: order of {today()}", text = text, attach = doc.path
+tell me "Ordered {len(picked)} products from {supplier}. Order sheet: {doc.path}"`,
+  ],
+  [
+    "Daily orders summary",
+    "Every evening: today's orders, the money and the best sellers, in one short message to you",
+    `bloc "Daily orders summary"
+about "Every evening: reads today's orders from my Google Sheet, counts them, adds up the money, finds the best sellers, and sends me a short summary (on Telegram if it is connected)"
+when daily at 21:00
+input orders = "https://docs.google.com/spreadsheets/d/..."
+# The sheet has the columns date (like 2026-12-24), product, quantity and total.
+
+use tool gsheets.read with spreadsheet = orders -> book
+set todays = where(book.rows, "date", today())
+if todays is empty:
+  stop "No orders today ({today()})"
+set money = sum(pick(todays, "total"))
+set by_product = group_by(todays, o => o.product)
+set sold = []
+for each g in pairs(by_product):
+  add {product: g.key, sold: sum(pick(g.value, "quantity"))} to sold
+set best = take(reverse(sort(sold, "sold")), 3)
+set lines = []
+for each b in best:
+  add "- {b.product}: {b.sold}" to lines
+tell me "Today {today()}: {len(todays)} orders, {format(money, 2)} MAD.\\nBest sellers:\\n{join(lines, "\\n")}"`,
   ],
 ];

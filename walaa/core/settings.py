@@ -99,7 +99,8 @@ DEFAULTS = {
     # Tool actions you switched off in Tools ("gmail.send"), walaa/tools/registry.py: nothing uses them.
     "actions": {"off": []},
     # The language of the app, the server's messages and Telegram: "en" or "ar" (walaa/core/i18n.py).
-    "ui": {"language": "en"},
+    # country: your country's ISO code ("ma"), for searches that ask for one (Maps); "" = worldwide.
+    "ui": {"language": "en", "country": ""},
 }
 
 

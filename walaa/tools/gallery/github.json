@@ -21,7 +21,17 @@
       "required": [
         "owner",
         "repo"
-      ]
+      ],
+      "short": {
+        "name": "full_name",
+        "description": "description",
+        "url": "html_url",
+        "stars": "stargazers_count",
+        "forks": "forks_count",
+        "open_issues": "open_issues_count",
+        "language": "language",
+        "last_push": "pushed_at"
+      }
     },
     {
       "name": "latest_release",
@@ -35,7 +45,15 @@
       "required": [
         "owner",
         "repo"
-      ]
+      ],
+      "short": {
+        "tag": "tag_name",
+        "name": "name",
+        "published": "published_at",
+        "url": "html_url",
+        "prerelease": "prerelease",
+        "notes": "body"
+      }
     },
     {
       "name": "search",
@@ -49,7 +67,15 @@
       },
       "required": [
         "q"
-      ]
+      ],
+      "short": {
+        "items": "items",
+        "name": "full_name",
+        "description": "description",
+        "url": "html_url",
+        "stars": "stargazers_count",
+        "language": "language"
+      }
     }
   ]
 }

@@ -345,6 +345,27 @@ ANSWER_SOURCES = 8
 ANSWER_READ = 3  # pages opened and read for an answer
 
 
+SIGN_IN = re.compile(
+    r"(sign[ _-]?in|log[ _-]?in|sign[ _-]?up|signon|register|my[ _-]?account|/account|/auth|/oauth|password|connexion|تسجيل الدخول)",
+    re.IGNORECASE,
+)
+SMALL_WORDS = set(
+    "the a an of in on at to for and or is are was were be by with what which who how when where why does do "
+    "it its this that from as le la les de des du et est un une en ما من في هي هو على عن".split()
+)
+
+
+def _words(text: str) -> set:
+    return {w for w in re.findall(r"\w{3,}", str(text or "").lower()) if w not in SMALL_WORDS}
+
+
+def _sign_in(row: dict) -> bool:
+    """A page to sign in to an account: never a source for an answer."""
+    from urllib.parse import urlsplit
+
+    return bool(SIGN_IN.search(urlsplit(row["url"]).path) or SIGN_IN.search(row["title"]))
+
+
 def answer(q: str, results: list[dict], read: bool = True, ask=None, reader=None) -> dict:
     """{answer, sources: [{n, title, url}]}: the AI chosen in Settings answers from these results."""
     from walaa.ai.core import AIUnavailable, ask_json
@@ -362,6 +383,7 @@ def answer(q: str, results: list[dict], read: bool = True, ask=None, reader=None
             break
     if not rows:
         raise ToolError("search first: the answer is written from the results")
+    rows = [r for r in rows if not _sign_in(r)] or rows[:1]
     if read:
         try:
             (reader or websearch.read_pages)(rows[:ANSWER_READ])
@@ -378,8 +400,16 @@ def answer(q: str, results: list[dict], read: bool = True, ask=None, reader=None
     real = lambda n: 1 <= n <= len(rows)  # noqa: E731
     cited = sorted({int(n) for n in re.findall(r"\[(\d{1,2})\]", text) if real(int(n))})
     text = re.sub(r"\[(\d{1,2})\]", lambda m: m[0] if real(int(m[1])) else "", text)  # no made-up sources
-    if not cited:  # a small model that gave no numbers: what it said it used, else what it read
+    if not cited:  # a small model that gave no numbers: what it said it used, else the pages that hold its answer
         used = [n for n in got.get("used") or [] if isinstance(n, int) and real(n)]
-        cited = sorted(set(used)) or list(range(1, min(len(rows), ANSWER_READ) + 1))
+        cited = sorted(set(used)) or supporting(text, q, rows)
     sources = [{"n": n, "title": rows[n - 1]["title"], "url": rows[n - 1]["url"]} for n in cited]
     return {"answer": text, "sources": sources}
+
+
+def supporting(text: str, q: str, rows: list[dict]) -> list:
+    """The pages that say what the answer adds to the question ("Rabat" for "capital of Morocco"):
+    a page sharing only the question's words (Capital One) doesn't back the answer."""
+    new = _words(text) - _words(q)
+    found = [i for i, r in enumerate(rows, 1) if new & _words(f"{r['title']} {r['snippet']} {r.get('text', '')}")]
+    return found[:ANSWER_READ] or [1]

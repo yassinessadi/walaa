@@ -304,7 +304,7 @@ def tools(env, monkeypatch):
 
 
 def test_mcp_tools_read_and_run(tools, env):
-    assert tools.list_skills()[0]["name"] == "new-order"
+    assert tools.list_skills()["skills"][0]["name"] == "new-order"
     s = tools.get_skill("new-order")
     assert any(st["asksFirst"] for st in s["steps"])
     out = tools.run_skill("new-order", {"customer_name": "Ali"})
@@ -333,7 +333,7 @@ def test_mcp_save_find_results(tools):
 def test_mcp_plan_and_schedule(tools):
     tools.plan_new_task("Anime", ["www.youtube.com"], 5)
     sch = tools.schedule_skill("new-order", "0 9 * * 1-5")
-    assert tools.list_schedules()[0]["id"] == sch["id"]
+    assert tools.list_schedules()["schedules"][0]["id"] == sch["id"]
     tools.remove_schedule(sch["id"])
     with pytest.raises(mcp_server.WalaaError, match="isn't a site"):
         tools.plan_new_task("Anime", ["javascript:alert(1)"])

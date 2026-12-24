@@ -196,6 +196,8 @@ def value(src: str, line: int, word: bool = False):
         raise BlocError(line, "a value is missing")
     if len(src) >= 2 and src[0] == '"' and src[-1] == '"':
         return ("text", src[1:-1].replace('\\"', '"').replace("\\n", "\n"))
+    if single_quoted(src):  # 'CAT' is "CAT": single quotes around a whole value work as quotes
+        return ("text", src[1:-1].replace("\\n", "\n"))
     if src.startswith('"'):
         raise BlocError(line, "a quote isn't closed")
     m = REF_RE.fullmatch(src)
@@ -210,6 +212,11 @@ def value(src: str, line: int, word: bool = False):
     if word and re.fullmatch(VAR, src):
         return ("word", src)
     return ("text", src)
+
+
+def single_quoted(src: str) -> bool:
+    """'like this': a whole value in single quotes, with no other single quote inside."""
+    return len(src) >= 2 and src[0] == src[-1] == "'" and "'" not in src[1:-1]
 
 
 def tool_action(tool: str, action: str, line: int):
@@ -295,6 +302,8 @@ def expression(src: str, line: int):
     src = src.strip()
     if not src:
         raise BlocError(line, "a value is missing")
+    if single_quoted(src):
+        return ("text", src[1:-1].replace("\\n", "\n"))
     try:
         node = blocexpr.parse(src)
     except blocexpr.ExprError as err:
@@ -517,13 +526,20 @@ def build(kind, n, g):
     elif kind == "ask agent":
         s["agent"], s["value"], s["into"] = g[0].lower(), value(g[1], n), g[2] or DEFAULT_TARGET[kind]
     elif kind == "use tool":
-        tool_action(g[0].lower(), g[1].lower(), n)
+        action = tool_action(g[0].lower(), g[1].lower(), n)
         s["tool"], s["action"], s["with"], s["into"] = (
             g[0].lower(),
             g[1].lower(),
             expr_pairs(g[2], n),
             g[3] or DEFAULT_TARGET[kind],
         )
+        lacking = [k for k in action.required if k not in s["with"]]
+        if lacking:
+            raise BlocError(
+                n,
+                f"{s['tool']}.{s['action']} needs {', '.join(lacking)}: write it like "
+                f"use tool {s['tool']}.{s['action']} with {lacking[0]} = …",
+            )
     elif kind == "schedule skill":
         day, at = g[1].lower(), TIME_RE.match(g[2])
         if day not in DAYS or not at:
@@ -844,19 +860,109 @@ def check_calls(body, functions):
 
 
 def check(text: str) -> dict:
+    """Errors stop the bloc from running; warnings are what will likely go wrong or do nothing
+    (a skill that isn't there, a tool that isn't set up, an answer nobody uses), each with its line."""
     try:
         p = parse(text)
     except BlocError as err:
-        return {"ok": False, "errors": [{"line": err.line, "message": err.message}]}
+        return {"ok": False, "errors": [{"line": err.line, "message": err.message}], "warnings": []}
+    try:
+        found = warnings_of(text, p)
+    except Exception as err:  # noqa: BLE001 - a warning must never make a good bloc fail its check
+        found = [{"line": 0, "message": f"Walaa couldn't look for warnings ({type(err).__name__})"}]
     return {
         "ok": True,
         "errors": [],
+        "warnings": found,
         "name": p["name"],
         "about": p["about"],
         "when": p["when"],
         "cron": p["cron"],
         "inputs": {k: v[1] if v[0] != "ref" else "" for k, v in p["inputs"].items()},
     }
+
+
+QUOTED_KINDS = ("tell me", "ask ai", "ask me", "find")  # what they say or ask goes in quotes
+PLACEHOLDER = re.compile(r"^(…|\.\.\.)$|\bexample\.(com|org|net)\b|/d/(\.\.\.|…)$|^https?://(\.\.\.|…)", re.IGNORECASE)
+
+
+def is_placeholder(value) -> bool:
+    """An input still showing the example value: example.com, a Google Sheet link ending in /d/…, "…"."""
+    return isinstance(value, str) and bool(PLACEHOLDER.search(value.strip()))
+
+
+def placeholder_inputs(inputs: dict) -> list:
+    """The inputs still showing their example value: a schedule waits until they are changed."""
+    return [k for k, v in (inputs or {}).items() if is_placeholder(v)]
+
+
+def warnings_of(text: str, program: dict) -> list:
+    """What will likely go wrong, line by line, without stopping the bloc from running."""
+    from walaa.tools import registry as toolkit
+
+    out = []
+
+    def warn(line, message):
+        if not any(w["line"] == line and w["message"] == message for w in out):
+            out.append({"line": line, "message": message})
+
+    raw = text.replace("\r\n", "\n").split("\n")
+    for m in missing(text):
+        if m.get("via") == "agent":
+            continue
+        warn(m["line"], missing_message(m["kind"], m["name"], m["close"]) + " It will stop there when it runs.")
+    statements = list(iter_statements(program["body"]))
+    for f in program["functions"].values():
+        statements += list(iter_statements(f.get("body") or []))
+    givers: dict[str, list] = {}
+    for st in statements:
+        kind, line = st["kind"], st["line"]
+        if kind == "use tool":
+            tool = toolkit.TOOLS.get(st["tool"])
+            if tool is not None:
+                try:
+                    ready, why = tool.status()
+                except Exception:  # noqa: BLE001
+                    ready, why = True, ""
+                if not ready:
+                    warn(line, f"{tool.title} isn't ready yet: {why}")
+        if kind in QUOTED_KINDS and 0 < line <= len(raw):
+            said = re.match(r"\s*" + kind.replace(" ", r"\s+") + r"\s+(.*?)\s*(?:->\s*\w+)?\s*$", strip_comment(raw[line - 1]))
+            what = (said.group(1) if said else "").strip()
+            if what and what[0] not in "\"'{" and not re.fullmatch(r"-?\d+(\.\d+)?", what):
+                if re.fullmatch(VAR, what):
+                    warn(
+                        line,
+                        f"“{what}” isn't in quotes, so it is the word “{what}” itself. "
+                        f'To use a value, write {kind} "{{{what}}}"; for words, put them in quotes.',
+                    )
+                elif '"' in what:
+                    warn(
+                        line,
+                        f"Only part of this is in quotes, so {kind} says it all as written: “{what[:60]}”. "
+                        "Put the whole message in quotes.",
+                    )
+        into = st.get("into")
+        if isinstance(into, str) and kind in DEFAULT_TARGET:
+            givers.setdefault(into, []).append((line, kind))
+    for name, given in givers.items():
+        kinds = {k for _, k in given}
+        if len(kinds) > 1:
+            lines = ", ".join(str(n) for n, _ in given)
+            warn(given[-1][0], f"“{name}” holds two different things (lines {lines}): give each its own name.")
+    # A result written with -> that nothing reads afterwards.
+    for name, given in givers.items():
+        named = [n for n, _ in given if 0 < n <= len(raw) and re.search(r"->\s*" + re.escape(name) + r"\s*:?\s*$", raw[n - 1])]
+        if not named:
+            continue
+        rest = "\n".join(re.sub(r"->\s*" + re.escape(name) + r"\b", "", strip_comment(x)) for x in raw)
+        if not re.search(r"(?<![\w.])" + re.escape(name) + r"\b", rest):
+            warn(named[0], f'The result goes into “{name}”, but nothing uses it: show it with tell me "{{{name}}}".')
+    for var, value in program["inputs"].items():
+        if value[0] == "text" and is_placeholder(value[1]):
+            n = next((i for i, x in enumerate(raw, 1) if re.match(r"\s*input\s+" + re.escape(var) + r"\b", x)), 0)
+            warn(n, f"The input {var} still has its example value “{value[1][:60]}”: change it before it runs on its own.")
+    return sorted(out, key=lambda w: w["line"])
 
 
 def known_parts() -> dict:
@@ -889,12 +995,14 @@ def missing(text: str, have: dict | None = None) -> list:
     have = have if have is not None else known_parts()
     out, seen = [], set()
 
-    def add(kind, name, line, given=()):
+    def add(kind, name, line, given=(), via=""):
         if (kind, name) in seen or name in have.get(kind, []):
             return
         seen.add((kind, name))
         close = difflib.get_close_matches(name, have.get(kind, []), n=3, cutoff=0.6)
         out.append({"line": line, "kind": kind, "name": name, "values": list(given), "close": close})
+        if via:
+            out[-1]["via"] = via  # an agent may use it: the bloc itself doesn't need it to start
 
     for st in iter_statements(body):
         if st["kind"] == "run skill":
@@ -907,7 +1015,8 @@ def missing(text: str, have: dict | None = None) -> list:
             for t in st.get("tools") or []:
                 m = re.fullmatch(r"(run skill|use bloc|ask agent) ([\w-]+)", t)
                 if m:
-                    add({"run skill": "skill", "use bloc": "bloc", "ask agent": "agent"}[m.group(1)], m.group(2), st["line"])
+                    kind = {"run skill": "skill", "use bloc": "bloc", "ask agent": "agent"}[m.group(1)]
+                    add(kind, m.group(2), st["line"], via="agent")
     return out
 
 
@@ -2512,6 +2621,7 @@ def list_blocs() -> list:
                 "cron": info.get("cron"),
                 "ok": info["ok"],
                 "errors": info["errors"],
+                "warnings": info.get("warnings", []),
                 "inputs": info.get("inputs") or {},
                 "lastRun": last,
                 **looks(text),
@@ -2600,6 +2710,13 @@ def execute(
         ACTIVE[run_id] = {**record, "stop": stop}
     print(f"[bloc {name}] started ({source})", flush=True)
     try:
+        # Checked again now (a skill may have been deleted since it was saved): stop before the
+        # first step rather than halfway, or worse, look done.
+        needed = [m for m in missing(text) if not m.get("via")]
+        if needed:
+            first = needed[0]
+            record["line"] = first["line"]
+            raise BlocError(first["line"], missing_message(first["kind"], first["name"], first["close"]))
         run = Run(text, name, inputs, source, stop_event=stop, on_line=ACTIVE[run_id]["lines"].append)
         run.run_id = run_id
         ACTIVE[run_id]["run"] = run
@@ -2681,7 +2798,7 @@ def stop_run(run_id: str) -> bool:
 
 # ====================================================================== for people and the AI
 
-REFERENCE = """Bloc — one statement per line. Text goes in "quotes"; {…} puts a value in, even a sum: "{price * 0.9}". Lines ending with ":" have indented lines under them. # starts a comment.
+REFERENCE = """Bloc — one statement per line. Text goes in "quotes" ('single quotes' around a whole value work the same, with no ' inside); a message, question or search goes all in quotes (tell me "Done: {answer}"), never partly. {…} puts a value in, even a sum: "{price * 0.9}". Lines ending with ":" have indented lines under them. # starts a comment.
 
 bloc "Morning deals"                 the title (optional)
 about "Checks PS5 prices for me"     what it does (optional)

@@ -198,6 +198,7 @@ def test_a_tool_key_is_saved_never_shown(env):
     assert titles_tool["key"] == {
         "label": "TMDB API key (for dramas, series and movies)",
         "help": "https://www.themoviedb.org/settings/api",
+        "required": False,  # anime works without it
         "set": False,
         "hint": "",
         "env": "TMDB_API_KEY",

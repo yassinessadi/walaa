@@ -4,7 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from walaa.core import settings, vault
-from walaa.find import searchengine
+from walaa.find import searchengine, websearch
 from walaa.tools.registry import ToolError
 from walaa.web import server
 
@@ -232,3 +232,35 @@ def test_the_app_files_are_compressed_and_kept():
     assert page.headers["cache-control"] == "no-cache" and "<html" in page.text.lower()
     assert c.get("/app/assets/../../walaa/web/server.py").status_code in (200, 404)  # never outside the app
     assert "def web_app" not in c.get("/app/assets/../../walaa/web/server.py").text
+
+
+def test_an_answer_cites_only_pages_that_back_it(monkeypatch):
+    """“What is the capital of Morocco?” cited a Capital One sign-in page among its sources."""
+    monkeypatch.setattr(websearch, "public_url", lambda u: u)
+    results = [
+        {
+            "title": "Capital One: Sign In",
+            "url": "https://verified.capitalone.com/auth/signin",
+            "snippet": "Sign in to Capital One",
+        },
+        {
+            "title": "Rabat - Wikipedia",
+            "url": "https://en.wikipedia.org/wiki/Rabat",
+            "snippet": "Rabat is the capital city of Morocco.",
+        },
+        {"title": "Capital One Bank", "url": "https://www.capitalone.com/bank/", "snippet": "Capital One savings and checking."},
+        {
+            "title": "Morocco facts",
+            "url": "https://facts.test/morocco",
+            "snippet": "Morocco's capital is Rabat; its largest city is Casablanca.",
+        },
+    ]
+    seen = {}
+
+    def ask(system, schema, content):
+        seen["content"] = content
+        return {"answer": "The capital of Morocco is Rabat."}  # a small model: no [numbers]
+
+    got = searchengine.answer("What is the capital of Morocco?", results, ask=ask, reader=lambda rows: None)
+    assert [s["url"] for s in got["sources"]] == ["https://en.wikipedia.org/wiki/Rabat", "https://facts.test/morocco"]
+    assert "signin" not in seen["content"]  # never even given to the AI

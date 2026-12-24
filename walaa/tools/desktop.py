@@ -27,6 +27,8 @@ KNOWN = {
     "powerpoint": ("powerpnt", ("powerpnt.exe",)),
     "paint": ("mspaint", ("mspaint.exe",)),
     "calculator": ("calc.exe", ("calculatorapp.exe", "applicationframehost.exe")),
+    "media player": ("ms-media-player:", ("microsoft.media.player.exe",)),
+    "vlc": ("vlc", ("vlc.exe",)),
 }
 # Store apps show their window through ApplicationFrameHost.exe: only its windows with this title count.
 FRAMED = {"calculator": "calculator"}
@@ -355,6 +357,8 @@ def type_text(values: dict) -> dict:
         target = pick_by_ai(w, field, ("Edit", "Document", "ComboBox"))
     if target is None and not field:
         target = next((c for c in controls(w) if kind(c) in ("Document", "Edit")), None)
+        if target is None:
+            return type_as_keys(w, text)  # Calculator: no field, the window takes the keys itself
     if target is None:
         raise ToolError(f"I couldn't find {f'the field “{field}”' if field else 'a place to type'} in {w.window_text()}")
     if is_password(target):
@@ -381,8 +385,49 @@ def escape_keys(text: str) -> str:
     return re.sub(r"([{}+^%~()\[\]])", r"{\1}", text)
 
 
+def type_as_keys(w, text: str) -> dict:
+    """A window with no text field (Calculator): its characters as keys, never Enter, Tab or a
+    shortcut (each special sign is typed as itself), so it can do no more than typing could."""
+    if re.search(r"[\r\n\t]", text):
+        raise ToolError(
+            f"{w.window_text()} has no text field, and this text has a new line or a tab: "
+            "use desktop.keys for {enter} or {tab} (it asks you first)"
+        )
+    try:
+        w.set_focus()
+        w.type_keys(escape_keys(text), with_spaces=True, pause=0.02)
+    except Exception as e:  # noqa: BLE001
+        raise ToolError(f"I couldn't type in {w.window_text()}: {type(e).__name__}") from e
+    return {"window": w.window_text(), "typed": len(text), "as": "keys (this window has no text field)"}
+
+
+KEY_NAMES = {"escape": "ESC", "return": "ENTER", "del": "DELETE", "ins": "INSERT", "pageup": "PGUP", "pagedown": "PGDN"}
+
+
+def pywinauto_keys(keys: str) -> str:
+    """Keys as you write them ({esc}, {enter}, {tab 2}) in the capitals pywinauto knows ({ESC}…).
+    A sign in braces ({+}, {%}) or one letter ({a}) stays as it is: it is that character."""
+
+    def name(m):
+        word = m.group(1)
+        return "{" + KEY_NAMES.get(word.lower(), word.upper()) + (m.group(2) or "") + "}"
+
+    return re.sub(r"\{([A-Za-z][A-Za-z0-9]+)(\s+\d+)?\}", name, keys)
+
+
 def click_question(values: dict) -> str:
     return f"Press “{values.get('button')}” in {values.get('app')}?"
+
+
+def _toggle_on(c) -> bool:
+    """A tool button (Paint's Pencil): turn it on, never off again if it already is. False: it
+    isn't one."""
+    try:
+        if c.get_toggle_state() == 0:
+            c.toggle()
+        return True
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def click(values: dict) -> dict:
@@ -400,11 +445,12 @@ def click(values: dict) -> dict:
     try:
         try:
             c.invoke()
-        except Exception:  # noqa: BLE001 - menus and tabs select instead
-            try:
-                c.select()
-            except Exception:  # noqa: BLE001
-                c.click_input()  # the control's own centre, found by its name
+        except Exception:  # noqa: BLE001 - tool buttons toggle, menus and tabs select instead
+            if not _toggle_on(c):
+                try:
+                    c.select()
+                except Exception:  # noqa: BLE001
+                    c.click_input()  # the control's own centre, found by its name
     except Exception as e:  # noqa: BLE001
         raise ToolError(f"“{actual}” didn't press: {type(e).__name__}") from e
     out = {"window": w.window_text(), "pressed": actual}
@@ -423,7 +469,14 @@ def press_keys(values: dict) -> dict:
     if not keys:
         raise ToolError("which keys? like ^s (Ctrl+S) or {tab}")
     try:
-        w.type_keys(keys, pause=0.02)
+        w.set_focus()
+        w.type_keys(pywinauto_keys(keys), pause=0.02)
+    except RuntimeError as e:
+        if "Unknown code" in str(e):
+            raise ToolError(
+                f"{str(e).split(':', 1)[-1].strip()} isn't a key Walaa knows: use names like {{enter}}, {{tab}}, {{esc}}, {{f5}}"
+            ) from e
+        raise ToolError(f"those keys didn't work: {type(e).__name__}") from e
     except Exception as e:  # noqa: BLE001
         raise ToolError(f"those keys didn't work: {type(e).__name__}") from e
     return {"window": w.window_text(), "pressed": keys}

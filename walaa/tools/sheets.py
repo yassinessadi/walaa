@@ -84,7 +84,10 @@ def sheet_save(values: dict) -> dict:
 
 
 def sheet_read(values: dict) -> list:
-    return sheet_rows(sheet_path(values.get("sheet")))
+    path = sheet_path(values.get("sheet"))
+    if not path.is_file():  # like lists and notes: a wrong name is an error, not an empty sheet
+        raise ToolError(f"There's no sheet called {path.stem} (sheet.list shows yours)", code="not_found")
+    return sheet_rows(path)
 
 
 def sheet_list(_values: dict) -> list:

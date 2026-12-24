@@ -5,6 +5,10 @@ import { t } from "../../i18n";
 
 /** Bigger jobs, ready to open in the editor: several tools, AI agents working together, and you in the loop. */
 const READY = [
+  "Daily orders summary",
+  "Competitor price watch",
+  "Restock from stock",
+  "Weekly offers",
   "Product research desk",
   "COD order confirmation",
   "Reply desk",
@@ -20,13 +24,17 @@ function needs(text: string): string[] {
   const out: string[] = [];
   const has = (re: RegExp) => re.test(text);
   if (has(/^\s*agent /m)) out.push(`${(text.match(/^\s*agent /gm) ?? []).length} agents`);
-  if (has(/^\s*(review|ask me) /m) || has(/gmail\.send|files\.move|files\.download|run skill/)) out.push(t("asks you"));
+  if (has(/^\s*(review|ask me) /m) || has(/gmail\.send|channel\.post|files\.move|files\.download|run skill/))
+    out.push(t("asks you"));
   if (has(/gsheets\./)) out.push(t("Google Sheets"));
   if (has(/gmail\./)) out.push(t("Gmail"));
   if (has(/files\.|docs\./)) out.push(t("your folders"));
   if (has(/docs\.(word|excel)/)) out.push(t("Word / Excel"));
   if (has(/images\./)) out.push(t("image search"));
   if (has(/^\s*find /m)) out.push(t("web search"));
+  if (has(/web\.read/)) out.push(t("reads web pages"));
+  if (has(/channel\.post/)) out.push(t("Telegram channel"));
+  if (has(/^\s*ask ai /m)) out.push(t("the AI writes"));
   if (has(/run skill/)) out.push(t("a skill you teach"));
   if (has(/^\s*when /m)) out.push(t("runs on its own"));
   return out;
@@ -61,7 +69,7 @@ export default function ReadyTasks() {
             </Typography>
             <Stack direction="row" sx={{ flexWrap: "wrap", gap: 0.5 }}>
               {needs(text).map((n) => (
-                <Chip key={n} size="small" variant="outlined" color={n === "asks you" ? "warning" : "default"} label={n} />
+                <Chip key={n} size="small" variant="outlined" color={n === t("asks you") ? "warning" : "default"} label={n} />
               ))}
             </Stack>
             <Box>

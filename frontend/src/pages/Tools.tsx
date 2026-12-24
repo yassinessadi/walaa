@@ -64,6 +64,12 @@ import { plural } from "../words";
 type Show = "all" | "built-in" | "connector" | "setup";
 
 function Status({ t }: { t: Tool }) {
+  if (t.ready && t.partly)
+    return (
+      <Tooltip title={t.partly.why}>
+        <Chip size="small" color="info" variant="outlined" label={tr("Partly ready")} />
+      </Tooltip>
+    );
   if (t.ready) return <Chip size="small" color="success" variant="outlined" icon={<CheckRounded />} label={tr("Ready")} />;
   if (t.why.includes("turned off")) return <Chip size="small" variant="outlined" label={tr("Off")} />;
   return <Chip size="small" color="warning" variant="outlined" label={tr("Needs setup")} />;
@@ -214,6 +220,7 @@ function Details(props: { t: Tool; spec?: Connector; onClose: () => void; onChan
       <Box sx={{ p: 2.5, overflowY: "auto", flex: 1 }}>
         <Stack spacing={2.5}>
           {!t.ready && <Alert severity={t.why.includes("turned off") ? "info" : "warning"}>{t.why}</Alert>}
+          {t.ready && t.partly && <Alert severity="info">{t.partly.why}</Alert>}
           {spec && (
             <Paper variant="outlined" sx={{ p: 1.5 }}>
               <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>

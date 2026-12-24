@@ -15,10 +15,11 @@
       "about": "places matching words: name, address, latitude and longitude, kind",
       "method": "GET",
       "path": "/search",
+      "country": "countrycodes",
       "params": {
         "q": "what and where, e.g. pharmacy near Rabat",
         "limit": "how many (1–40, 10 if left out)",
-        "countrycodes": "optional: only these countries, e.g. ma,fr"
+        "countrycodes": "only these countries, e.g. ma,fr (your country from Settings if left out; all = worldwide)"
       },
       "required": [
         "q"
@@ -28,7 +29,15 @@
         "addressdetails": 1,
         "limit": 10
       },
-      "live": false
+      "live": false,
+      "short": {
+        "name": "name",
+        "address": "display_name",
+        "lat": "lat",
+        "lon": "lon",
+        "kind": "type",
+        "category": "category"
+      }
     },
     {
       "name": "address",

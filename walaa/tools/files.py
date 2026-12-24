@@ -374,6 +374,15 @@ register(
     )
     .add(
         Action(
+            "folders",
+            "the names of the folders you allowed (use them as folder = …); never their place on this computer",
+            {},
+            lambda values: [{"name": f["name"], "exists": f["exists"]} for f in status()],
+            live=True,
+        )
+    )
+    .add(
+        Action(
             "list",
             "what is in a folder",
             {"folder": "a folder's name, like pictures or pictures/2026", "name": "only names like this (*.png)", "limit": ""},

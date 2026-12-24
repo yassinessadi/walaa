@@ -228,3 +228,95 @@ def test_each_bloc_says_what_it_works_with(env):
     lang.save_text("mail-only", 'bloc "M"\nuse tool gmail.send with to = "a"\nuse tool desktop.open with app = "x"\n')
     assert {b["name"]: b for b in lang.list_blocs()}["mail-only"]["icon"]["slug"] == "gmail"
     assert got["asker"]["look"] == "ai" and got["asker"]["icon"] is None
+
+
+def test_a_part_done_by_hand_asks_you_when_it_runs(env, monkeypatch):
+    """Drawing on Paint's canvas has no name Walaa can see: you add it as a step you do yourself."""
+    import sys
+
+    c = env["client"]
+    assert c.post("/desktop/teach/hand", json={"note": "draw"}).status_code == 400  # nothing recorded yet
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(watch, "_watch", lambda apps, stop: None)
+    c.put("/desktop/apps", json={"apps": ["paint"]})
+    c.post("/desktop/teach/start")
+    watch.add_step({"action": "click", "app": "paint", "name": "Brushes", "control": "button", "section": "Tools"})
+    watch.set_now({"app": "paint", "window": "Untitled - Paint", "on": "Canvas", "control": ""})
+    assert c.get("/desktop/teach").json()["now"]["on"] == "Canvas"
+    assert c.post("/desktop/teach/hand", json={"note": "   "}).status_code == 400
+    got = c.post("/desktop/teach/hand", json={"note": "draw  the\nlogo"}).json()
+    assert got["steps"][-1] == {**got["steps"][-1], "action": "hand", "app": "paint", "text": "draw the logo"}
+    watch.add_step({"action": "click", "app": "paint", "name": "Save"})
+    got = c.post("/desktop/teach/stop").json()
+    assert got["now"] is None
+    text = got["bloc"]
+    assert bloc.check(text)["ok"], bloc.check(text)["errors"]
+    assert 'ask me "In Paint: draw the logo (do it yourself, then answer yes)" -> done' in text
+    assert 'if done is no:\n  stop "Stopped before: draw the logo"' in text
+    _, lines = watch._build(got["steps"], "t")
+    assert text.splitlines()[lines[1] - 1].startswith("ask me")  # the step lights up on its question
+    assert text.splitlines()[lines[2] - 1].endswith('button = "Save"')
+
+
+def test_media_players_can_be_allowed(env):
+    c = env["client"]
+    got = c.put("/desktop/apps", json={"apps": ["Media Player", "vlc"]}).json()
+    assert got["apps"] == ["media player", "vlc"] and "media player" in got["known"]
+
+
+def test_a_tool_button_is_turned_on_never_off():
+    """Replaying “Pencil” in Paint: a tool already chosen stays chosen."""
+    from walaa.tools import desktop
+
+    class Tool:
+        def __init__(self, on):
+            self.on, self.toggled = on, 0
+
+        def get_toggle_state(self):
+            return self.on
+
+        def toggle(self):
+            self.on, self.toggled = 1 - self.on, self.toggled + 1
+
+    off, on = Tool(0), Tool(1)
+    assert desktop._toggle_on(off) and off.on == 1 and off.toggled == 1
+    assert desktop._toggle_on(on) and on.on == 1 and on.toggled == 0
+    assert not desktop._toggle_on(object())  # not a toggle: it selects or clicks instead
+
+
+def test_key_names_are_sent_as_pywinauto_knows_them():
+    """{esc} and {enter} failed with “Unknown code” everywhere: pywinauto knows only {ESC}, {ENTER}."""
+    from walaa.tools import desktop
+
+    assert desktop.pywinauto_keys("{esc}20{+}20{enter}") == "{ESC}20{+}20{ENTER}"
+    assert desktop.pywinauto_keys("^s{tab 2}{a}{%}{Escape}{f5}") == "^s{TAB 2}{a}{%}{ESC}{F5}"
+
+
+def test_a_window_without_a_field_takes_text_as_plain_keys(monkeypatch):
+    """Calculator has no text field: type sends the characters, never Enter or a shortcut."""
+    from walaa.tools import desktop
+
+    class Win:
+        sent = []
+
+        def window_text(self):
+            return "Calculator"
+
+        def set_focus(self):
+            pass
+
+        def type_keys(self, keys, **kw):
+            self.sent.append(keys)
+
+    w = Win()
+    monkeypatch.setattr(desktop, "window", lambda values: w)
+    monkeypatch.setattr(desktop, "controls", lambda w: [])
+    assert desktop.type_text({"app": "calculator", "text": "5+2^3"})["as"].startswith("keys")
+    assert w.sent == ["5{+}2{^}3"]
+    with pytest.raises(ToolError, match="has no text field"):
+        desktop.type_text({"app": "calculator", "text": "5\n"})
+    from walaa.tools import registry
+
+    registry.load_built_in()
+    keys = registry.get("desktop", "keys")
+    assert not keys.needs_ok({"keys": "{esc}"}) and keys.needs_ok({"keys": "{enter}"})  # the same rules as before

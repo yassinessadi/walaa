@@ -11,6 +11,7 @@ What it can't do: approve, skip or stop a step that waits for your OK. Only you
 can, in the Walaa dashboard or in Telegram. Claude only sees which steps are waiting."""
 
 import logging
+import re
 
 import httpx
 
@@ -27,8 +28,21 @@ INSTRUCTIONS = """Walaa is the person's local desktop assistant. It learned task
 - Walaa has tools (list_tools): use_tool can search YouTube or keep rows in the person's spreadsheets. A run that stopped can go on with resume_run."""
 
 
-class WalaaError(Exception):
-    pass
+try:  # the MCP library's own kind: its message reaches Claude (any other error shows only "Error executing tool")
+    from mcp.server.mcpserver.exceptions import ToolError as _Shown
+except ImportError:  # pragma: no cover - without the mcp package (tests of the rest)
+    _Shown = Exception
+
+
+class WalaaError(_Shown):
+    """A failure Claude can read: `code` (see walaa.tools.registry.CODES), the reason, what to do next."""
+
+    def __init__(self, message: str, code: str = "", next_step: str = ""):
+        from walaa.tools.registry import CODES
+
+        self.code, self.reason = code or "upstream_error", message
+        self.next_step = next_step or CODES.get(self.code, "")
+        super().__init__(f"{self.code}: {message}" + (f" Next: {self.next_step}" if self.next_step else ""))
 
 
 def machine_token() -> str:
@@ -57,46 +71,92 @@ def api(method: str, path: str, **kwargs):
     try:
         r = client().request(method, path, **kwargs)
     except httpx.ConnectError:
-        raise WalaaError("The Walaa server isn't running. Ask the person to start it: python -m walaa server") from None
+        raise WalaaError(
+            "The Walaa server isn't running.", "not_ready", "Ask the person to start it: python -m walaa server"
+        ) from None
+    except httpx.TimeoutException:
+        raise WalaaError("Walaa took too long to answer.", "timeout") from None
     except httpx.HTTPError as err:
-        raise WalaaError(f"Couldn't talk to Walaa: {type(err).__name__}") from None
+        raise WalaaError(f"Couldn't talk to Walaa: {type(err).__name__}", "upstream_error") from None
     try:
         data = r.json()
     except ValueError:
         data = None
     if r.status_code >= 400:
         detail = data.get("detail") if isinstance(data, dict) else None
-        raise WalaaError(str(detail or f"Walaa answered {r.status_code}"))
+        if isinstance(detail, list):  # FastAPI's check of the values sent
+            detail = "; ".join(f"{'.'.join(map(str, d.get('loc', [])[1:]))}: {d.get('msg')}" for d in detail[:5])
+        raise WalaaError(str(detail or f"Walaa answered {r.status_code}"), code_of(r, str(detail or "")))
     return data
+
+
+def code_of(r: httpx.Response, detail: str) -> str:
+    """The error's code: the one the server sent, or what its status says."""
+    from walaa.tools.registry import ToolError, error_code
+
+    sent = r.headers.get("X-Walaa-Error", "")
+    if sent:
+        return sent
+    if r.status_code in (401, 403):
+        return "not_allowed"
+    if r.status_code == 422:
+        return "missing_value"
+    if r.status_code == 404 or re.search(r"^No (skill|bloc|run|such)", detail):
+        return "not_found"
+    if r.status_code >= 500:
+        return "internal"
+    return error_code(ToolError(detail))
 
 
 # ------------------------------------------------------------------ tools
 
 
 def walaa_status() -> dict:
-    """What Walaa is doing now: the running skill, steps waiting for the person's OK, this week's numbers, and the next scheduled runs."""
-    schedules = api("GET", "/schedules")["schedules"]
+    """What Walaa is doing now: the running skill and blocs, steps waiting for the person's OK, this week's numbers (skills and blocs apart), and the next scheduled runs of both (each with its kind)."""
+    overview = api("GET", "/overview")
+    blocs_week = overview.pop("blocs", {})
+    overview.pop("today", None)
     return {
         "running": api("GET", "/runs/active"),
+        "runningBlocs": [
+            {"id": r["id"], "bloc": r["bloc"], "line": r.get("line"), "waiting": r.get("waiting")}
+            for r in api("GET", "/blocs/runs/now")["running"]
+        ],
         "waitingForYourOK": [
             {"skill": a["skill"], "step": a["step"], "of": a["total"], "description": a["description"], "asked": a["createdAt"]}
             for a in api("GET", "/approvals")
         ],
-        "thisWeek": {k: v for k, v in api("GET", "/overview").items() if k != "today"},
-        "nextRuns": sorted(
-            ({"skill": s["skill"], "at": s["nextRun"], "id": s["id"]} for s in schedules if s.get("nextRun")),
-            key=lambda s: s["at"],
-        )[:5],
+        "thisWeek": {"skills": overview, "blocs": blocs_week},
+        "nextRuns": scheduled()[:5],
         "ai": api("GET", "/health"),
     }
 
 
-def list_skills() -> list:
-    """The skills Walaa has learned: name, task, sites, number of steps, the values that change each time (variables, with defaults), and how many steps ask first."""
-    return [
-        {k: s[k] for k in ("name", "task", "hosts", "steps", "variables", "asks", "learnedFrom", "minutesSaved")}
-        for s in api("GET", "/skills")
+def scheduled() -> list:
+    """Every schedule, skills and blocs, soonest first: {kind, name, at, …}."""
+    out = [
+        {"kind": "skill", "name": s["skill"], "at": s["nextRun"], "id": s["id"], "cron": s["cron"]}
+        for s in api("GET", "/schedules")["schedules"]
+        if s.get("nextRun")
     ]
+    out += [
+        {"kind": "bloc", "name": b["name"], "at": b["nextRun"], "when": b.get("when"), "cron": b["cron"]}
+        for b in api("GET", "/blocs")
+        if b.get("nextRun") and b.get("ok")
+    ]
+    return sorted(out, key=lambda s: s["at"])
+
+
+def list_skills() -> dict:
+    """The skills Walaa has learned: name, task, sites, number of steps, the values that change each time (variables, with defaults), and how many steps ask first.
+    `damaged` lists skill files that can't be used, with the reason (get_skill can't open those)."""
+    return {
+        "skills": [
+            {k: s[k] for k in ("name", "task", "hosts", "steps", "variables", "asks", "learnedFrom", "minutesSaved")}
+            for s in api("GET", "/skills")
+        ],
+        "damaged": api("GET", "/skills/damaged"),
+    }
 
 
 def get_skill(name: str) -> dict:
@@ -126,14 +186,94 @@ def run_skill(name: str, values: dict[str, str] | None = None, show_browser: boo
     return api("POST", "/runs", json={"skill": name, "values": values or {}, "show": show_browser, "source": "claude-desktop"})
 
 
-def list_runs(limit: int = 10) -> list:
-    """The latest runs, newest first: skill, status (done, failed, waiting, stopped), when, and where it stopped."""
-    return api("GET", "/runs", params={"limit": max(1, min(limit, 50))})
+def list_runs(limit: int = 10) -> dict:
+    """The latest runs of skills and blocs, newest first, each with its kind: name, status (done, failed, waiting, stopped, running), when, and where it stopped. get_run shows one in full."""
+    limit = max(1, min(limit, 50))
+    out = [
+        {
+            "kind": "skill",
+            "id": r["id"],
+            "name": r["skill"],
+            "status": r["status"],
+            "startedAt": r.get("startedAt"),
+            "error": r.get("error"),
+            "stoppedAt": r.get("stoppedAt"),
+        }
+        for r in api("GET", "/runs", params={"limit": limit})
+    ]
+    out += [
+        {
+            "kind": "bloc",
+            "id": r["id"],
+            "name": r["bloc"],
+            "status": r.get("status"),
+            "startedAt": r.get("startedAt"),
+            "error": r.get("error"),
+            "stoppedAt": {"line": r.get("line")} if r.get("status") != "done" else None,
+        }
+        for r in api("GET", "/blocs/runs", params={"limit": limit})
+    ]
+    out = sorted(out, key=lambda r: r.get("startedAt") or "", reverse=True)[:limit]
+    return {"runs": out, "count": len(out)}
 
 
-def list_schedules() -> list:
-    """Scheduled skills with their cron, values and next run."""
-    return api("GET", "/schedules")["schedules"]
+def get_run(run_id: str, kind: str = "") -> dict:
+    """One run of a skill or a bloc (its id from list_runs or run_bloc): status, its messages, the error, the line or step where it stopped, and the question it is waiting on. Only the person can answer that question, in the dashboard or Telegram."""
+    tries = [kind] if kind in ("skill", "bloc") else ["bloc", "skill"]
+    for k in tries:
+        try:
+            r = api("GET", f"/blocs/runs/{run_id}" if k == "bloc" else f"/runs/{run_id}")
+        except WalaaError as err:
+            if err.code == "not_found" and len(tries) > 1:
+                continue
+            raise
+        if k == "bloc":
+            waiting = r.get("waiting")
+            return {
+                "kind": "bloc",
+                "id": r.get("id"),
+                "name": r.get("bloc"),
+                "status": r.get("status"),
+                "startedAt": r.get("startedAt"),
+                "endedAt": r.get("endedAt"),
+                "messages": (r.get("lines") or [])[-60:],
+                "result": r.get("result"),
+                "error": r.get("error"),
+                "line": r.get("line"),
+                "waitingForYourOK": waiting and {"question": waiting.get("question"), "line": waiting.get("line")},
+            }
+        return {
+            "kind": "skill",
+            "id": r["id"],
+            "name": r["skill"],
+            "status": r["status"],
+            "startedAt": r.get("startedAt"),
+            "endedAt": r.get("endedAt"),
+            "steps": r.get("steps"),
+            "error": r.get("error"),
+            "stoppedAt": r.get("stoppedAt"),
+            "waitingForYourOK": r.get("waiting"),
+        }
+    raise WalaaError(f'No run called "{run_id}"', "not_found")
+
+
+def list_schedules() -> dict:
+    """Everything that runs on its own: scheduled skills (cron, values) and blocs with a `when` line, each with its kind and next run."""
+    skills = [{"kind": "skill", **s} for s in api("GET", "/schedules")["schedules"]]
+    blocs = [
+        {
+            "kind": "bloc",
+            "name": b["name"],
+            "when": b.get("when"),
+            "cron": b["cron"],
+            "nextRun": b.get("nextRun"),
+            "ok": b.get("ok"),
+            "warnings": b.get("warnings", []),
+        }
+        for b in api("GET", "/blocs")
+        if b.get("cron")
+    ]
+    return {"schedules": skills + blocs, "count": len(skills) + len(blocs)}
 
 
 def schedule_skill(name: str, cron: str, values: dict[str, str] | None = None) -> dict:
@@ -228,16 +368,31 @@ def save_bloc(name: str, text: str) -> dict:
     return api("PUT", f"/blocs/{name}", json={"text": text})
 
 
-def list_tools() -> list:
-    """Walaa's tools (YouTube, web, browser, spreadsheets…): whether each is ready, its actions and the values they take."""
-    return api("GET", "/tools")["tools"]
+TOOL_FIELDS = ("name", "title", "about", "ready", "why", "partly", "kind")
+ACTION_FIELDS = ("name", "about", "params", "required", "risky", "on", "example")
 
 
-def use_tool(tool: str, action: str, values: dict | None = None) -> dict:
+def list_tools(details: bool = False) -> list:
+    """Walaa's tools (YouTube, web, browser, spreadsheets…): whether each is ready (and why not, or what works only in part), its actions and the values they take. details=true adds everything the dashboard shows (icons, accounts…)."""
+    tools = api("GET", "/tools")["tools"]
+    if details:
+        return tools
+    out = []
+    for t in tools:
+        short = {k: t.get(k) for k in TOOL_FIELDS if t.get(k) not in (None, "")}
+        if t.get("key"):
+            short["key"] = {k: t["key"].get(k) for k in ("label", "required", "set")}
+        short["actions"] = [{k: a.get(k) for k in ACTION_FIELDS} for a in t["actions"]]
+        out.append(short)
+    return out
+
+
+def use_tool(tool: str, action: str, values: dict | None = None, raw: bool = False) -> dict:
     """Use one of Walaa's tools, e.g. tool="youtube", action="search", values={"query": "top 10 anime 2026", "count": 10},
     or tool="sheet", action="add_row", values={"sheet": "anime", "title": "…", "link": "…"} (every other value is a column).
+    Answers come back with their useful fields only; raw=true gives the service's whole answer.
     Actions marked risky can't be used from here."""
-    return api("POST", f"/tools/{tool}/{action}", json={"values": values or {}})
+    return api("POST", f"/tools/{tool}/{action}", json={"values": values or {}, "raw": raw})
 
 
 def resume_run(run_id: str, show_browser: bool = True) -> dict:
@@ -247,7 +402,7 @@ def resume_run(run_id: str, show_browser: bool = True) -> dict:
 
 
 def run_bloc(name: str, inputs: dict[str, str] | None = None) -> dict:
-    """Start a saved lang-bloc script in the background. Its messages appear in the Walaa dashboard (and Telegram)."""
+    """Start a saved lang-bloc script in the background. It returns the run's id: get_run(id) shows how it goes (messages, result, error, a question waiting for the person)."""
     return api("POST", f"/blocs/{name}/run", json={"inputs": inputs or {}, "source": "claude-desktop"})
 
 
@@ -256,6 +411,7 @@ READ_ONLY = [
     list_skills,
     get_skill,
     list_runs,
+    get_run,
     list_schedules,
     suggestions,
     list_recordings,

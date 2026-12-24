@@ -150,6 +150,8 @@ def check(spec) -> dict:
     elif kind != "none":
         clean_auth["label"] = str(auth.get("label") or "API key").strip()[:60]
         clean_auth["help"] = str(auth.get("help") or "").strip()[:300]
+        if auth.get("optional") is True:  # it works without the key too (the key only adds to it)
+            clean_auth["optional"] = True
         if any(k in auth for k in ("value", "key", "token", "secret")):
             raise ConnectorError("Key: don't put the key itself in the file. Paste it in Tools: it is kept encrypted")
 
@@ -219,6 +221,10 @@ def check(spec) -> dict:
                 # "live": false: Try it waits for the button, never calls as you type (for APIs that ask that)
                 **({"live": False} if a.get("live") is False else {}),
                 **({"search": hint} if hint else {}),
+                # the value your country goes in when none is given (Settings → Other), "all" for worldwide
+                **({"country": a["country"]} if isinstance(a.get("country"), str) and a["country"] in params else {}),
+                # the fields Claude gets back by default ({name: "path"}); blocs always get the whole answer
+                **({"short": clean_short(an, a["short"])} if a.get("short") else {}),
             }
         )
     icon = str(spec.get("icon") or "").strip().lower()
@@ -309,6 +315,43 @@ def check_search(an: str, hint, params: dict, reads: bool) -> dict | None:
 # ------------------------------------------------------------------ calling an action
 
 
+def clean_short(an: str, short) -> dict:
+    if not isinstance(short, dict) or not short or len(short) > 30:
+        raise ConnectorError(f"Action {an}: short is name → path in the answer (at most 30)")
+    out = {}
+    for k, v in short.items():
+        if not PARAM_RE.match(str(k)) or not isinstance(v, str) or not re.fullmatch(r"[\w.-]{1,120}", v):
+            raise ConnectorError(f"Action {an}: short “{k}” should be a name → a path like content_urls.desktop.page")
+        out[str(k)] = v
+    return out
+
+
+WMO = {
+    0: "clear sky", 1: "mainly clear", 2: "partly cloudy", 3: "overcast", 45: "fog", 48: "freezing fog",
+    51: "light drizzle", 53: "drizzle", 55: "heavy drizzle", 56: "light freezing drizzle", 57: "freezing drizzle",
+    61: "light rain", 63: "rain", 65: "heavy rain", 66: "light freezing rain", 67: "freezing rain",
+    71: "light snow", 73: "snow", 75: "heavy snow", 77: "snow grains", 80: "light showers", 81: "showers",
+    82: "violent showers", 85: "light snow showers", 86: "snow showers", 95: "thunderstorm",
+    96: "thunderstorm with light hail", 99: "thunderstorm with hail",
+}  # fmt: skip
+
+
+def with_weather_words(x):
+    """Open-Meteo's weather_code (a number) gets its words next to it: weather = "clear sky"."""
+    if isinstance(x, dict):
+        for k, v in list(x.items()):
+            with_weather_words(v)
+            if k == "weather_code" and "weather" not in x:
+                if isinstance(v, int):
+                    x["weather"] = WMO.get(v, f"code {v}")
+                elif isinstance(v, list):
+                    x["weather"] = [WMO.get(c, f"code {c}") if isinstance(c, int) else None for c in v]
+    elif isinstance(x, list):
+        for v in x:
+            with_weather_words(v)
+    return x
+
+
 def key_name(name: str) -> str:
     return f"connector:{name}"
 
@@ -317,6 +360,15 @@ def request_of(spec: dict, action: dict, values: dict, secret: str | None) -> di
     """The request an action makes: method, url, query, body, headers, and "shown", the
     address as you may see it (a key in the address is shown as •••, never its value)."""
     values = {k: v for k, v in values.items() if v not in (None, "")}
+    country = action.get("country")  # the value that takes your country (Settings → Other) when none is given
+    if country:
+        if str(values.get(country, "")).strip().lower() in ("all", "world", "*", "any"):
+            values.pop(country)  # worldwide, on purpose
+        elif country not in values:
+            from walaa.core import settings
+
+            if mine := settings.load()["ui"].get("country"):
+                values[country] = mine
     path = action["path"]
     for p in re.findall(r"\{([^}]*)\}", path):
         path = path.replace("{" + p + "}", quote(str(values.pop(p, "")), safe=""))
@@ -385,7 +437,7 @@ def call_api(spec: dict, action: dict, values: dict):
         raise ToolError(f"{spec['title']} said {status}: {text[:300].strip() or 'no details'}")
     if "json" in kind or text[:1] in "[{":
         try:
-            return json.loads(text)
+            return with_weather_words(json.loads(text))
         except ValueError:
             pass
     return text[:20_000]
@@ -410,6 +462,11 @@ def status_of(spec: dict):
             from walaa.core import connections
 
             return connections.has(spec["auth"]["account"], spec["auth"]["scopes"])
+        if spec["auth"]["type"] != "none" and not spec["auth"].get("optional"):
+            from walaa.core import vault
+
+            if not vault.info(key_name(spec["name"])):
+                return False, f"it needs its {spec['auth'].get('label', 'API key')}: paste it in Tools → {spec['title']}"
         return True, ""
 
     return status
@@ -427,6 +484,7 @@ def to_tool(spec: dict) -> Tool:
             "name": key_name(spec["name"]),
             "label": spec["auth"].get("label", "API key"),
             "help": spec["auth"].get("help", ""),
+            "optional": bool(spec["auth"].get("optional")),
         },
     )
     if spec["auth"]["type"] == "account":
@@ -449,9 +507,35 @@ def to_tool(spec: dict) -> Tool:
                 options=a.get("options") or {},
                 search=a.get("search"),
                 live=a["method"] == "GET" and not a["risky"] and a.get("live", True),
+                short=(lambda result, a=a: shorten(a["short"], result)) if a.get("short") else None,
             )
         )
     return tool
+
+
+SHORT_TEXT = 1500  # a long text (a release's notes) is cut here in the short answer
+
+
+def shorten(fields: dict, result):
+    """The answer with only the fields that matter, {name: "path.in.answer"}; a list (or a
+    {"results": […]}-like answer under "items" = path) is shortened item by item."""
+
+    def get(x, path):
+        for part in path.split("."):
+            if isinstance(x, list) and part.isdigit():
+                x = x[int(part)] if int(part) < len(x) else None
+            elif isinstance(x, dict):
+                x = x.get(part)
+            else:
+                return None
+        return x[:SHORT_TEXT] + "…" if isinstance(x, str) and len(x) > SHORT_TEXT else x
+
+    fields = dict(fields)
+    items = fields.pop("items", "")
+    one = lambda x: {k: v for k, v in ((k, get(x, p)) for k, p in fields.items()) if v not in (None, "")}  # noqa: E731
+    if items:
+        result = get(result, items) if isinstance(result, dict) else result
+    return [one(x) for x in result] if isinstance(result, list) else one(result) if isinstance(result, dict) else result
 
 
 def load_all() -> list[dict]:
@@ -547,15 +631,22 @@ def with_gallery_search(spec: dict) -> dict:
     if spec.get("from") != "gallery" or not f.is_file():
         return spec
     try:
-        theirs = {a["name"]: a.get("search") for a in check(json.loads(f.read_text(encoding="utf-8")))["actions"]}
+        gallery_actions = {a["name"]: a for a in check(json.loads(f.read_text(encoding="utf-8")))["actions"]}
     except (ValueError, ConnectorError):
         return spec
+    theirs = {n: a.get("search") for n, a in gallery_actions.items()}
     actions = [
         {**a, "search": theirs[a["name"]]}
         if not a.get("search") and theirs.get(a["name"]) and a["params"].keys() >= set(_needs(theirs[a["name"]]))
         else a
         for a in spec["actions"]
     ]
+    for a in actions:  # and the gallery's "your country" value (Maps: countrycodes) and short answer
+        theirs_a = gallery_actions.get(a["name"]) or {}
+        if theirs_a.get("country") and not a.get("country") and theirs_a["country"] in a["params"]:
+            a["country"] = theirs_a["country"]
+        if theirs_a.get("short") and not a.get("short") and theirs_a.get("path") == a.get("path"):
+            a["short"] = theirs_a["short"]
     return {**spec, "actions": actions}
 
 

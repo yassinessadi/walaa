@@ -1,6 +1,17 @@
 // Settings: trash, appearance, what leaves this computer, and where tools and sign-in went.
 import LanguageSwitch from "../../components/LanguageSwitch";
-import { Box, Button, Chip, Paper, Stack, ToggleButton, ToggleButtonGroup, Typography, useColorScheme } from "@mui/material";
+import {
+  Box,
+  Button,
+  Chip,
+  Paper,
+  Stack,
+  TextField,
+  ToggleButton,
+  ToggleButtonGroup,
+  Typography,
+  useColorScheme,
+} from "@mui/material";
 import { useCallback, useEffect, useState } from "react";
 import { Link as RouterLink } from "react-router";
 import { api, type TrashItem } from "../../api";
@@ -163,7 +174,54 @@ export function AppearanceCard() {
       <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
         {t("For the app, Walaa's messages and your Telegram bot. Arabic reads from right to left.")}
       </Typography>
+      <Country />
     </Paper>
+  );
+}
+
+/** Your country, for searches that take one (Maps: "pharmacy near Rabat" is then Rabat, Morocco). */
+function Country() {
+  const say = useNotify();
+  const [value, setValue] = useState<string | null>(null);
+  useEffect(() => {
+    api
+      .health()
+      .then((h) => setValue(h.country ?? ""))
+      .catch(() => setValue(""));
+  }, []);
+  async function save(next: string) {
+    const code = next.trim().toLowerCase();
+    if (code && !/^[a-z]{2}$/.test(code)) return say(t("Two letters, like ma for Morocco or fr for France"), true);
+    try {
+      await api.setCountry(code);
+      say(code ? t("Saved: searches look in {code} first", { code: code.toUpperCase() }) : t("Saved: searches look worldwide"));
+    } catch (err) {
+      say(messageOf(err), true);
+    }
+  }
+  if (value === null) return null;
+  return (
+    <>
+      <Stack direction="row" sx={{ justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 1, mt: 2 }}>
+        <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
+          {t("Your country")}
+        </Typography>
+        <TextField
+          size="small"
+          value={value}
+          placeholder="ma"
+          onChange={(e) => setValue(e.target.value)}
+          onBlur={() => save(value)}
+          slotProps={{ htmlInput: { maxLength: 2, "aria-label": t("Your country") } }}
+          sx={{ width: 90 }}
+        />
+      </Stack>
+      <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+        {t(
+          "Two letters, like ma for Morocco. Maps searches look there when you don't name a country; leave it empty for the whole world.",
+        )}
+      </Typography>
+    </>
   );
 }
 

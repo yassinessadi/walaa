@@ -43,8 +43,16 @@ RISKY = re.compile(
 
 def slug(text, fallback="value") -> str:
     text = unicodedata.normalize("NFKD", str(text or "")).encode("ascii", "ignore").decode()
-    out = re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_")[:30]
-    return out or fallback
+    return cut_at_word(re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_"), 30, "_") or fallback
+
+
+def cut_at_word(name: str, most: int, sep: str) -> str:
+    """At most `most` characters, cut between words: search-youtube-for-new-anime, not …-anime-e."""
+    if len(name) <= most:
+        return name
+    head = name[: most + 1]
+    cut = head.rsplit(sep, 1)[0] if sep in head else ""
+    return (cut if len(cut) >= most // 3 else name[:most]).strip(sep)
 
 
 def key_of(step: dict) -> str:
@@ -361,7 +369,10 @@ def build_skill(recordings: list, name: str) -> dict:
         n, i = root, 2
         while n in variables:
             n, i = f"{root}_{i}", i + 1
-        variables[n] = {"label": label or n, "default": value}
+        shown, j = label or n, 2
+        while any(v["label"] == shown for v in variables.values()):  # two “Search” fields: “Search”, “Search (2)”
+            shown, j = f"{label or n} ({j})", j + 1
+        variables[n] = {"label": shown, "default": value}
         return n
 
     slip = slips(base)  # looked like a slip while you showed it: kept, but skipped
@@ -429,6 +440,12 @@ def build_skill(recordings: list, name: str) -> dict:
         warnings.append(
             f"I skipped {skipped} step(s) that looked like a slip while you showed me (they're greyed out "
             "in the steps list). Bring any of them back if it's part of the task."
+        )
+
+    if not compare and variables:
+        warnings.append(
+            f"Made from one recording, so all {len(variables)} value(s) you typed became inputs. Show the task "
+            "once more with other values (Make a skill → pick two recordings) and Walaa keeps only what changes."
         )
 
     hosts = []
@@ -502,7 +519,12 @@ def save_skill(skill: dict) -> Path:
 def make_skill(files: list, name: str | None = None, use_ai: bool = True, minutes_saved: float | None = None) -> Path:
     recordings = [json.loads(Path(f).read_text(encoding="utf-8")) for f in files]
     name = slug(name or recordings[0].get("task") or "skill", "skill").replace("_", "-")
+    taken, n = name, 2
+    while (SKILLS / name).exists():  # never write over a skill you already have
+        name, n = f"{taken}-{n}", n + 1
     skill = build_skill(recordings, name)
+    if name != taken:
+        skill["warnings"].append(f"You already have a skill called {taken}, so this one is {name}: rename or remove one.")
     if minutes_saved:
         skill["minutesSaved"] = minutes_saved
     if use_ai:

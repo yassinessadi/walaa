@@ -184,7 +184,17 @@ register(
             "name": YOUTUBE_KEY,
             "label": "YouTube Data API key (optional: views, likes, sort by date)",
             "help": "https://console.cloud.google.com/apis/library/youtube.googleapis.com",
+            "optional": True,
         },
+        partly=lambda: (
+            None
+            if api_key()
+            else {
+                "why": "it searches through your SearXNG: views, likes and sorting by date need the YouTube API key",
+                "works": ["search", "video"],
+                "needsKey": ["order", "views", "likes"],
+            }
+        ),
     )
     .add(
         Action(

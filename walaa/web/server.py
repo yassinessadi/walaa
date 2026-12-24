@@ -672,7 +672,21 @@ def health():
         "provider": p,
         "providerLabel": settings.PROVIDERS[p]["label"],
         "language": i18n.language(),
+        "country": settings.load()["ui"].get("country") or "",
     }
+
+
+class CountryIn(BaseModel):
+    country: str = Field("", pattern="^([a-zA-Z]{2})?$")
+
+
+@app.put("/settings/country")
+def set_country(body: CountryIn):
+    """Your country, for searches that take one when you give none (Maps); "" = worldwide."""
+    from walaa.core import settings
+
+    settings.update("ui", country=body.country.lower())
+    return {"country": body.country.lower()}
 
 
 class LanguageIn(BaseModel):
@@ -923,9 +937,42 @@ def load_skill(name: str) -> dict:
     from walaa.skills.build import migrate
 
     skill = read_json(SKILLS / safe_id(name) / "skill.json")
+    if not isinstance(skill, dict) and SKILLS.is_dir():
+        # its folder may have another name than the one in its file (the list shows the file's)
+        skill = next(
+            (s for f in SKILLS.glob("*/skill.json") if isinstance(s := read_json(f), dict) and s.get("name") == name), None
+        )
     if not isinstance(skill, dict):
         raise HTTPException(404, f'No skill called "{name}"')
+    why = skill_damage(skill)
+    if why:
+        raise HTTPException(422, f'The skill "{name}" is damaged: {why}')
     return migrate(skill)
+
+
+def skill_damage(skill) -> str:
+    """Why a skill.json can't be used ("" when it can): what the app needs to show and run it."""
+    if not isinstance(skill, dict):
+        return "its skill.json isn't readable JSON"
+    if not isinstance(skill.get("name"), str) or not skill["name"]:
+        return "it has no name"
+    if not isinstance(skill.get("steps"), list):
+        return "it has no list of steps"
+    if not isinstance(skill.get("variables", {}), dict):
+        return "its variables aren't a table of names"
+    if any(not isinstance(st, dict) for st in skill["steps"]):
+        return "one of its steps isn't readable"
+    return ""
+
+
+def damaged_skills() -> list:
+    """Skills whose file is broken: listed with the reason, never shown as if they worked."""
+    out = []
+    for f in sorted(SKILLS.glob("*/skill.json")) if SKILLS.is_dir() else []:
+        why = skill_damage(read_json(f))
+        if why:
+            out.append({"folder": f.parent.name, "damaged": why})
+    return out
 
 
 @app.get("/skills")
@@ -936,8 +983,8 @@ def list_skills():
     out = []
     for f in SKILLS.glob("*/skill.json"):
         s = read_json(f)
-        if not isinstance(s, dict):
-            continue
+        if skill_damage(s):
+            continue  # listed by GET /skills/damaged, with the reason
         s = migrate(s)
         out.append(
             {
@@ -956,6 +1003,11 @@ def list_skills():
             }
         )
     return sorted(out, key=lambda s: s.get("createdAt") or "", reverse=True)
+
+
+@app.get("/skills/damaged")
+def list_damaged_skills():
+    return damaged_skills()
 
 
 @app.get("/skills/{name}")
@@ -1615,6 +1667,7 @@ def delete_connector(name: str):
 
 class UseTool(BaseModel):
     values: dict = {}
+    raw: bool = True  # False (Claude): only the useful fields, when the action says which
 
 
 class AddressBody(BaseModel):
@@ -1696,9 +1749,33 @@ def use_tool(tool: str, action: str, body: UseTool):
     from walaa.tools import registry as toolkit
 
     try:
-        return {"result": toolkit.call(tool, action, body.values)}
+        result = toolkit.call(tool, action, body.values)
+        a = toolkit.get(tool, action)
+        if not body.raw and a.short:
+            return {"result": a.short(result), "short": True}  # raw = true gives the whole answer
+        return {"result": result}
     except toolkit.ToolError as err:
-        raise HTTPException(400, str(err)) from None
+        raise HTTPException(400, str(err), headers={"X-Walaa-Error": toolkit.error_code(err)}) from None
+    except Exception as err:  # noqa: BLE001 - a crash: the reason stays here, without secrets
+        code = toolkit.error_code(err)
+        log_crash(f"{tool}.{action}", err)
+        if code == "internal":
+            message = f"{tool}.{action} broke inside Walaa ({type(err).__name__}): the details are in the server log"
+        else:
+            message = f"{tool}.{action}: the service didn't answer ({type(err).__name__})"
+        raise HTTPException(
+            504 if code == "timeout" else 502 if code != "internal" else 500, message, headers={"X-Walaa-Error": code}
+        ) from None
+
+
+def log_crash(where: str, err: Exception):
+    """The full trace of a crash, in the server's own log, with every saved key taken out."""
+    import traceback
+
+    from walaa.core import vault
+
+    trace = "".join(traceback.format_exception(type(err), err, err.__traceback__))
+    print(f"[crash] {where}\n{vault.scrub(trace)}", flush=True)
 
 
 @app.get("/runs/active")
@@ -1728,6 +1805,27 @@ class ClearRuns(BaseModel):
     skill: str | None = Field(None, max_length=80)
     status: str | None = Field(None, pattern="^(done|failed|stopped|waiting)$")
     olderThanDays: int | None = Field(None, ge=1, le=3650)
+
+
+@app.get("/runs/{run_id}")
+def get_run(run_id: str):
+    """One skill run: how it went, each step, where it stopped, and the question it waits on."""
+    from walaa.core import approvals
+
+    found = next((r for r in runs_summary() if r["id"] == run_id), None)
+    if found is None:
+        raise HTTPException(404, f'No run called "{run_id}"')
+    raw = read_json(RUNS / f"{run_id}.json") or {}
+    steps = [
+        {"n": st.get("n"), "description": st.get("description"), "result": st.get("result"), "error": st.get("error")}
+        for st in raw.get("steps", [])
+        if isinstance(st, dict)
+    ]
+    waiting = None
+    if found["status"] in ("running", "waiting"):
+        ask = next((a for a in approvals.list_all("pending") if a.get("skill") == found["skill"]), None)
+        waiting = ask and {"question": ask["description"], "step": ask["step"]}
+    return {**found, "steps": steps, "waiting": waiting}
 
 
 @app.post("/runs/clear")
@@ -2020,7 +2118,29 @@ def all_skills_full() -> list:
 def get_overview():
     from walaa.skills import insights, schedules
 
-    return insights.overview(all_skills_full(), runs_summary(), schedules.load())
+    out = insights.overview(all_skills_full(), runs_summary(), schedules.load())
+    out["blocs"] = bloc_week()  # the numbers above count skills; blocs are counted here, apart
+    return out
+
+
+def bloc_week(now: float | None = None) -> dict:
+    """This week's bloc runs: how many, done, failed (run logs written in the last 7 days)."""
+    from walaa.blocs import lang as bloc
+
+    since = (now or time.time()) - 7 * 24 * 3600
+    out = {"runsWeek": 0, "doneWeek": 0, "failedWeek": 0}
+    for f in bloc.BLOC_RUNS.glob("*.json") if bloc.BLOC_RUNS.is_dir() else []:
+        try:
+            if f.stat().st_mtime < since:
+                continue
+        except OSError:
+            continue
+        r = read_json(f)
+        if isinstance(r, dict):
+            out["runsWeek"] += 1
+            out["doneWeek"] += r.get("status") == "done"
+            out["failedWeek"] += r.get("status") == "failed"
+    return out
 
 
 @app.get("/insights")
@@ -2728,7 +2848,10 @@ def list_blocs():
     out = []
     for b in bloc.list_blocs():
         nxt = None
-        if b["cron"]:
+        waiting = bloc.placeholder_inputs(b["inputs"]) if b["cron"] else []
+        if waiting:
+            b["scheduleWaits"] = f"It won't run on its own until you change {', '.join(waiting)} (still the example value)."
+        elif b["cron"]:
             try:
                 nxt = schedules.next_run(b["cron"]).isoformat()
             except schedules.ScheduleError:
@@ -3225,6 +3348,21 @@ def desktop_teach_pause(body: TeachPause):
 
     try:
         return watch.pause(body.paused)
+    except watch.ToolError as err:
+        raise HTTPException(400, str(err)) from None
+
+
+class TeachHand(BaseModel):
+    note: str
+
+
+@app.post("/desktop/teach/hand")
+def desktop_teach_hand(body: TeachHand):
+    """A part you do by hand (drawing in Paint, dragging): when the bloc runs, it asks you to do it."""
+    from walaa.tools import watch
+
+    try:
+        return watch.add_hand(body.note)
     except watch.ToolError as err:
         raise HTTPException(400, str(err)) from None
 

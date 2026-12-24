@@ -39,6 +39,13 @@
           }
         },
         "example": "wiki Casablanca"
+      },
+      "short": {
+        "title": "title",
+        "description": "description",
+        "extract": "extract",
+        "url": "content_urls.desktop.page",
+        "image": "thumbnail.source"
       }
     }
   ]

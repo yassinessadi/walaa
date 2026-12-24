@@ -11,12 +11,58 @@ with its actions and calls register(), and add it to BUILT_IN below. It then sho
 everywhere by itself: Settings, the bloc reference the AI writes from, the agent,
 Telegram /tools and Claude Desktop."""
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
 
 class ToolError(Exception):
-    """A tool couldn't do it; the message is for a person."""
+    """A tool couldn't do it; the message is for a person. `code` says what kind of problem it is
+    (see CODES), for programs such as Claude: "" lets error_code() work it out from the message."""
+
+    def __init__(self, message="", code: str = ""):
+        super().__init__(message)
+        self.code = code
+
+
+# What went wrong, for programs (Claude Desktop): each with what to do next.
+CODES = {
+    "missing_value": "Give the value it names (list_tools shows each action's values).",
+    "invalid_value": "Use only the values the action takes (list_tools shows them).",
+    "unknown_tool": "list_tools shows the tools there are.",
+    "unknown_action": "list_tools shows what each tool can do.",
+    "needs_key": "The person adds the key in Tools (Walaa dashboard); it never goes through Claude.",
+    "not_ready": "The person sets it up in Tools (Walaa dashboard).",
+    "not_allowed": "The person allows it in Tools (for folders: Tools → Files; files.folders lists the allowed ones).",
+    "not_found": "Check the name: the list of what there is is in the Walaa dashboard.",
+    "needs_approval": "This step needs the person's OK: only a bloc's “ask me”, the dashboard or Telegram can ask for it.",
+    "switched_off": "The person switches it on in Tools.",
+    "upstream_error": "The site or service didn't answer well: try again later or with other values.",
+    "timeout": "It took too long: try again, maybe with fewer results.",
+    "internal": "Something went wrong inside Walaa: the details are in its server log.",
+}
+_GUESS = [
+    ("needs_key", r"\bkey\b.*(paste|add|set|settings|tools)|needs its .*key|didn't accept the key"),
+    ("not_allowed", r"isn't one of your folders|not allowed|allow (it|the|them)|isn't an app walaa knows|never "),
+    (
+        "not_found",
+        r"there's no (list|note|sheet|skill|bloc|file|folder|such)|^no (skill|bloc|list|note) called|not found|doesn't exist|isn't there",
+    ),
+    ("missing_value", r"\bneeds \w+( and \w+)*$|say (what|which)|is missing|give (it|the)|which keys\?"),
+    ("timeout", r"timed? ?out|took too long"),
+]
+
+
+def error_code(err: Exception) -> str:
+    """The code of an error: the one it carries, or a careful guess from its words."""
+    code = getattr(err, "code", "")
+    if code:
+        return code
+    if not isinstance(err, ToolError):
+        name = type(err).__name__.lower()
+        return "timeout" if "timeout" in name else "upstream_error" if "http" in name or "connect" in name else "internal"
+    text = str(err).lower()
+    return next((c for c, pattern in _GUESS if re.search(pattern, text)), "upstream_error")
 
 
 @dataclass
@@ -39,6 +85,8 @@ class Action:
     options: dict = field(default_factory=dict)  # value -> the words it takes (a connector's, from its file)
     # When it answers a search on the Search page (a connector's "search", walaa/find/toolanswers.py).
     search: dict | None = None
+    # Its answer cut to the useful fields, for Claude (use_tool without raw); blocs get it all.
+    short: Callable[[object], object] | None = None
 
 
 @dataclass
@@ -53,6 +101,9 @@ class Tool:
     # choices(param, values) -> {"choices": [{"value", "label"?, "risky"?}], "hint"?, "open"?}. Only reads.
     choices: Callable[[str, dict], dict] | None = None
     choice_params: tuple = ()
+    # A tool that works only in part without its key (Top titles: anime yes, dramas no): what works
+    # and what doesn't yet, {"why", "works", "needsKey"}; None when it all works.
+    partly: Callable[[], dict | None] | None = None
     # The account it uses and the permissions it needs: ("google", (scope, …)), walaa/core/connections.py
     account: tuple | None = None
     icon: str = ""  # its logo: a slug in walaa/icons/brands.json (github); walaa/core/icons.py
@@ -109,12 +160,12 @@ def register(tool: Tool) -> Tool:
 def get(tool: str, action: str, even_off: bool = False) -> Action:
     t = TOOLS.get(tool)
     if t is None:
-        raise ToolError(f"there's no tool called {tool} (there are: {', '.join(TOOLS)})")
+        raise ToolError(f"there's no tool called {tool} (there are: {', '.join(TOOLS)})", "unknown_tool")
     a = t.actions.get(action)
     if a is None:
-        raise ToolError(f"{tool} can't {action} (it can: {', '.join(t.actions)})")
+        raise ToolError(f"{tool} can't {action} (it can: {', '.join(t.actions)})", "unknown_action")
     if not even_off and f"{tool}.{action}" in off():
-        raise ToolError(f"{tool}.{action} is switched off in Tools → {t.title}: switch it on there to use it")
+        raise ToolError(f"{tool}.{action} is switched off in Tools → {t.title}: switch it on there to use it", "switched_off")
     return a
 
 
@@ -123,20 +174,23 @@ def call(tool: str, action: str, values: dict, approve: Callable[[str], bool] | 
     a = get(tool, action)
     ready, why = TOOLS[tool].status()
     if not ready:
-        raise ToolError(f"{TOOLS[tool].title} isn't ready: {why}")
+        code = "needs_key" if re.search(r"\bkey\b", why, re.IGNORECASE) else "not_ready"
+        raise ToolError(f"{TOOLS[tool].title} isn't ready: {why}", code)
     values = {str(k): v for k, v in (values or {}).items()}
     missing = [p for p in a.required if values.get(p) in (None, "")]
     if missing:
-        raise ToolError(f"{tool}.{action} needs {', '.join(missing)}")
+        raise ToolError(f"{tool}.{action} needs {', '.join(missing)}", "missing_value")
     unknown = [k for k in values if k not in a.params]
     if unknown and not a.any_values:
-        raise ToolError(f"{tool}.{action} has no value called {', '.join(unknown)} (it takes: {', '.join(a.params)})")
+        raise ToolError(
+            f"{tool}.{action} has no value called {', '.join(unknown)} (it takes: {', '.join(a.params)})", "invalid_value"
+        )
     risky = a.needs_ok(values) if a.needs_ok else a.risky
     if risky:
         asked = a.question(values) if a.question else f"{TOOLS[tool].title}: {a.about}. Go ahead?"
         ok = approve and (approve(asked, owner_only=True) if a.owner_only else approve(asked))
         if not ok:
-            raise ToolError(f"{tool}.{action} needs your OK, and it wasn't given")
+            raise ToolError(f"{tool}.{action} needs your OK, and it wasn't given", "needs_approval")
     return a.run(values)
 
 
@@ -198,6 +252,7 @@ def describe() -> list:
                 "about": t.about,
                 "ready": ready,
                 "why": "" if ready else why,
+                "partly": (t.partly() if t.partly and ready else None),
                 "key": key_status(t.key),
                 "account": account_of(t),
                 "icon": icon_of(t),
@@ -258,6 +313,7 @@ def key_status(key: dict | None) -> dict | None:
     return {
         "label": key["label"],
         "help": key.get("help", ""),
+        "required": not key.get("optional"),  # without it the tool isn't ready (else: only some of it)
         "set": bool(info),
         "hint": (info or {}).get("hint", ""),
         "env": vault.env_name(key["name"]),  # the .env name that can hold it instead

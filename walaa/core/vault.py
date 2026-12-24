@@ -183,6 +183,22 @@ def get(name: str) -> str | None:
         return None  # encrypted by another Windows account, or damaged
 
 
+SECRET_SHAPES = re.compile(
+    r"(?i)((?:api[_-]?key|token|secret|password|passwd|authorization)\s*[=:]\s*[\"']?(?:bearer\s+)?|bearer\s+)"
+    r"[^\s\"'&,;]{6,}"
+)
+
+
+def scrub(text: str) -> str:
+    """Text safe for a log or an error: every saved key, and anything shaped like one, as •••."""
+    text = str(text)
+    for name in _items():
+        value = get(name)
+        if value and len(value) >= 6:
+            text = text.replace(value, "•••")
+    return SECRET_SHAPES.sub(lambda m: m.group(1) + "•••", text)
+
+
 def info(name: str) -> dict | None:
     """What the dashboard may know about a key: that it exists, where from, and its last 4 characters."""
     item = _items().get(name)
