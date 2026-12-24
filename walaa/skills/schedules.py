@@ -92,7 +92,10 @@ def save(schedules: list) -> None:
     write_json(SCHEDULES_FILE, {"version": 1, "schedules": schedules})
 
 
-def add(skill_name: str, cron: str, values: dict, headless: bool = True, wait_min: int = DEFAULT_WAIT_MIN) -> dict:
+def add(
+    skill_name: str, cron: str, values: dict, headless: bool = True, wait_min: int = DEFAULT_WAIT_MIN, in_chrome: bool = False
+) -> dict:
+    """A schedule for a skill. in_chrome: it runs in your own Chrome, with the extension (chrome.py)."""
     path = SKILLS / skill_name / "skill.json"
     skill = read_json(path)
     if skill is None:
@@ -111,6 +114,7 @@ def add(skill_name: str, cron: str, values: dict, headless: bool = True, wait_mi
         "values": values,
         "headless": headless,
         "waitMinutes": wait_min,
+        **({"inChrome": True} if in_chrome else {}),
         "enabled": True,
         "createdAt": datetime.now(UTC).isoformat(timespec="seconds"),
     }
@@ -343,6 +347,7 @@ class Scheduler:
                     tuple(sorted(entry.get("values", {}).items())),
                     entry.get("headless", True),
                     entry.get("waitMinutes"),
+                    bool(entry.get("inChrome")),
                 )
                 if self.loaded.get(sid) == fingerprint:
                     continue

@@ -14,7 +14,7 @@ import {
 } from "@mui/material";
 import { useEffect, useState } from "react";
 import { api, type Skill } from "../../api";
-import { toExtension } from "../../extension";
+import { DRIVE_VERSION, atLeast, toExtension } from "../../extension";
 import { messageOf, useNotify } from "../../notify";
 import { plural } from "../../words";
 import { t } from "../../i18n";
@@ -56,12 +56,17 @@ export default function RunDialog({
   const [error, setError] = useState("");
   // Run in your own Chrome (your sessions), when the extension is connected.
   const [extId, setExtId] = useState<string | null>(null);
+  const [oldExt, setOldExt] = useState<string | null>(null); // connected, but too old for runs in Chrome
   const [inChrome, setInChrome] = useState(false);
   useEffect(() => {
     if (!open) return;
     api
       .extension()
-      .then((e) => setExtId(e.connected && e.id ? e.id : null))
+      .then((e) => {
+        const ok = e.connected && !!e.id && atLeast(e.installed, DRIVE_VERSION);
+        setExtId(ok ? e.id! : null);
+        setOldExt(e.connected && !ok ? e.installed || "?" : null);
+      })
       .catch(() => {});
   }, [open]);
   const asks = skill.steps.filter((s) => s.needsApproval && !s.skip).length;
@@ -85,7 +90,7 @@ export default function RunDialog({
       onStarted();
       onClose();
     } catch (err) {
-      setError(messageOf(err));
+      setError(t(messageOf(err)));
     } finally {
       setBusy(false);
     }
@@ -96,7 +101,7 @@ export default function RunDialog({
       await api.signIn(`https://${host}/`);
       say(t("Walaa's browser is opening: sign in, then close its window."));
     } catch (err) {
-      setError(messageOf(err));
+      setError(t(messageOf(err)));
     }
   }
 
@@ -106,6 +111,17 @@ export default function RunDialog({
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 1 }}>
           {fields}
+          {oldExt && (
+            <Typography variant="body2" color="text.secondary">
+              {t(
+                "To run it in your Chrome, update the Walaa extension ({have} → {want}): chrome://extensions, then ⟳ on Walaa.",
+                {
+                  have: oldExt,
+                  want: DRIVE_VERSION,
+                },
+              )}
+            </Typography>
+          )}
           {extId && (
             <FormControlLabel
               control={<Checkbox checked={inChrome} onChange={(e) => setInChrome(e.target.checked)} />}

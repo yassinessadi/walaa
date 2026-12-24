@@ -4,7 +4,7 @@ import SkipNextOutlined from "@mui/icons-material/SkipNextOutlined";
 import StopCircleOutlined from "@mui/icons-material/StopCircleOutlined";
 import { Alert, Box, Button, Card, CardActions, CardContent, Chip, Stack, TextField, Typography } from "@mui/material";
 import { useEffect, useState } from "react";
-import { toExtension } from "../extension";
+import { atLeast, toExtension } from "../extension";
 import { api, type Approval } from "../api";
 import { useMe, useRole } from "../auth";
 import { usePendingContext } from "../Shell";
@@ -36,7 +36,7 @@ export function Question({ a, onDone }: { a: Approval; onDone: () => void }) {
     if (!a.showMe?.url) return;
     api
       .extension()
-      .then((e) => setExtId(e.connected && e.id ? e.id : null))
+      .then((e) => setExtId(e.connected && e.id && atLeast(e.installed, "0.10.0") ? e.id : null))
       .catch(() => {});
   }, [a.showMe?.url]);
 

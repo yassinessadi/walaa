@@ -1726,6 +1726,7 @@ class NewSchedule(BaseModel):
     values: dict[str, str] = {}
     show: bool = False
     wait_minutes: int = Field(60, ge=1, le=24 * 60)
+    in_chrome: bool = False  # in your own Chrome, with the extension
 
 
 @app.post("/schedules")
@@ -1733,7 +1734,7 @@ def create_schedule(body: NewSchedule):
     from walaa.skills import schedules
 
     try:
-        entry = schedules.add(safe_id(body.skill), body.cron, body.values, not body.show, body.wait_minutes)
+        entry = schedules.add(safe_id(body.skill), body.cron, body.values, not body.show, body.wait_minutes, body.in_chrome)
     except schedules.ScheduleError as err:
         raise HTTPException(400, str(err))
     if STATE["scheduler"]:

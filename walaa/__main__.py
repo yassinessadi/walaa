@@ -93,12 +93,14 @@ def cmd_schedule(parser, args):
 
     if args.schedule_command == "add":
         try:
-            entry = schedules.add(args.skill, args.cron, parse_vars(parser, args.var), not args.show, args.wait)
+            entry = schedules.add(args.skill, args.cron, parse_vars(parser, args.var), not args.show, args.wait, args.in_chrome)
         except schedules.ScheduleError as err:
             raise SystemExit(f"✗ {err}")
         print(f'✓ Scheduled "{entry["skill"]}" at "{entry["cron"]}" · id {entry["id"]}')
         print(f"  Next run: {schedules.next_run(entry['cron']):%a %d %b %Y %H:%M}")
         print(f"  If a step needs your OK, it waits up to {entry['waitMinutes']} min for: python -m walaa approvals")
+        if entry.get("inChrome"):
+            print("  It runs in your Chrome: keep Chrome open, with the Walaa extension.")
         if not server_running():
             print("  ! The Walaa server isn't running. Schedules only run while it is: python -m walaa server")
     elif args.schedule_command == "remove":
@@ -118,7 +120,8 @@ def cmd_schedule(parser, args):
             last = s.get("lastRun")
             last = f" · last: {last['status']} {last['at'][:16].replace('T', ' ')} UTC" if last else ""
             values = " ".join(f'{k}="{v}"' for k, v in s.get("values", {}).items())
-            print(f'  {s["id"]}  {s["skill"]}  "{s["cron"]}"  next: {nxt}{last}')
+            where = "  (in your Chrome)" if s.get("inChrome") else ""
+            print(f'  {s["id"]}  {s["skill"]}  "{s["cron"]}"  next: {nxt}{last}{where}')
             if values:
                 print(f"          {values}")
         if items and not server_running():
@@ -362,6 +365,7 @@ def main(argv=None):
     sp.add_argument("-v", "--var", action="append", default=[], metavar="NAME=VALUE")
     sp.add_argument("--show", action="store_true", help="show the browser window (default: hidden)")
     sp.add_argument("--wait", type=int, default=60, metavar="MINUTES", help="how long to wait for your OK (default 60)")
+    sp.add_argument("--in-chrome", action="store_true", help="run it in your own Chrome, with the Walaa extension")
     ssub.add_parser("list", help="show schedules and their next run")
     sp = ssub.add_parser("remove", help="remove a schedule")
     sp.add_argument("id")

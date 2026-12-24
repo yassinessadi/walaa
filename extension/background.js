@@ -389,7 +389,7 @@ chrome.runtime.onMessageExternal.addListener((msg, sender, reply) => {
     const hosts = (msg.hosts || []).filter((h) => /^[a-z0-9.-]+(:\d+)?$/i.test(h)).slice(0, 20);
     chrome.permissions.contains({ origins: hosts.flatMap(originsOf) }).then((ok) => {
       if (!ok) return reply({ ok: false, needs: hosts });
-      drive();
+      if (!msg.check) drive(); // check: only whether the sites are allowed (a schedule being made)
       reply({ ok: true });
     });
     return true;

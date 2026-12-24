@@ -184,3 +184,16 @@ def test_only_the_extension_takes_steps(bridge):
 def test_the_run_goes_to_chrome():
     cmd = schedules.command_for({"id": "a1", "skill": "order", "values": {}, "inChrome": True})
     assert "--in-chrome" in cmd
+
+
+def test_a_schedule_can_run_in_chrome(bridge, tmp_path, monkeypatch):
+    monkeypatch.setattr(schedules, "SCHEDULES_FILE", tmp_path / "schedules.json")
+    skill_with()
+    entry = schedules.add("order", "0 9 * * 1-5", {}, in_chrome=True)
+    assert entry["inChrome"] is True and "--in-chrome" in schedules.command_for(entry)
+    plain = schedules.add("order", "0 10 * * *", {})
+    assert "inChrome" not in plain and "--in-chrome" not in schedules.command_for(plain)
+    client = TestClient(server.app, base_url="http://localhost:4317")
+    r = client.post("/schedules", json={"skill": "order", "cron": "0 8 * * *", "in_chrome": True})
+    assert r.status_code == 200 and r.json()["inChrome"] is True
+    assert any(s.get("inChrome") for s in client.get("/schedules").json()["schedules"])

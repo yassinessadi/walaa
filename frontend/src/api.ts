@@ -866,6 +866,8 @@ export interface Schedule {
   cron: string;
   enabled?: boolean;
   nextRun: string | null;
+  /** It runs in your own Chrome, with the extension. */
+  inChrome?: boolean;
 }
 
 export interface Health {
@@ -1541,8 +1543,8 @@ export const api = {
     call<{ removed: number }>("POST", "/runs/clear", { skill, ...filter }),
   signIn: (url: string) => call<unknown>("POST", "/signin", { url }),
   schedules: () => call<{ running: boolean; schedules: Schedule[] }>("GET", "/schedules"),
-  addSchedule: (skill: string, cron: string, values: Record<string, string>, show: boolean) =>
-    call<Schedule>("POST", "/schedules", { skill, cron, values, show }),
+  addSchedule: (skill: string, cron: string, values: Record<string, string>, show: boolean, inChrome = false) =>
+    call<Schedule>("POST", "/schedules", { skill, cron, values, show, in_chrome: inChrome }),
   removeSchedule: (id: string) => call<unknown>("DELETE", `/schedules/${encodeURIComponent(id)}`),
   health: () => call<Health>("GET", "/health"),
   runs: (skill?: string, limit = 200) =>

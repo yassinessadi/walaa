@@ -325,6 +325,15 @@ const ar: Dict = {
   "Run it in my Chrome (my own sessions, with the Walaa extension)": "شغّلها في Chrome الخاص بي (بجلساتي، عبر إضافة ولاء)",
   "It opens a tab in your Chrome and does the steps there. Keep Chrome open; questions still come to Needs you, and only the skill's sites are touched.":
     "تفتح تبويباً في Chrome وتنفّذ الخطوات فيه. أبقِ Chrome مفتوحاً؛ الأسئلة تصل إلى «بانتظارك» كالعادة، ولا تُلمس إلا مواقع المهارة.",
+  "Allow these sites for Walaa in the Chrome tab that opened, then turn it on again.":
+    "اسمح لولاء بهذه المواقع في تبويب Chrome الذي فُتح، ثم شغّل الجدولة مرة أخرى.",
+  "in your Chrome": "في Chrome الخاص بك",
+  "Keep Chrome open at that time. Walaa waits up to 2½ minutes for it; if Chrome is closed, the run stops and History says why.":
+    "أبقِ Chrome مفتوحاً في ذلك الوقت. تنتظره ولاء حتى دقيقتين ونصف؛ وإن كان مغلقاً يتوقف التشغيل ويذكر السجل السبب.",
+  "To run it in your Chrome, update the Walaa extension ({have} → {want}): chrome://extensions, then ⟳ on Walaa.":
+    "لتشغيلها في Chrome، حدّث إضافة ولاء ({have} ← {want}): افتح chrome://extensions ثم اضغط ⟳ على ولاء.",
+  "The Walaa extension in Chrome is too old or was just reloaded: open chrome://extensions, press ⟳ on Walaa, then try again.":
+    "إضافة ولاء في Chrome قديمة أو أُعيد تحميلها للتو: افتح chrome://extensions، واضغط ⟳ على ولاء، ثم حاول مرة أخرى.",
   "Add a title…": "أضف عنواناً…",
   Add: "أضف",
   "Nothing is “{status}”.": "لا شيء بحالة «{status}».",

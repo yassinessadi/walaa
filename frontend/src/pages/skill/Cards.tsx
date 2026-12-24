@@ -16,9 +16,10 @@ import {
   ToggleButtonGroup,
   Typography,
 } from "@mui/material";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link as RouterLink } from "react-router";
 import { api, type Health, type RunStats, type Schedule, type Skill } from "../../api";
+import { DRIVE_VERSION, atLeast, toExtension } from "../../extension";
 import { messageOf, useNotify } from "../../notify";
 import { TZ_CITY, cronOf, cronText, nextText, plural, when } from "../../words";
 import ClearRunsDialog from "../../components/ClearRunsDialog";
@@ -94,11 +95,33 @@ export function ScheduleCard({ skill, schedules, onChanged }: { skill: Skill; sc
   const [show, setShow] = useState(false);
   const { values, fields } = useValues(skill);
   const mine = schedules.filter((s) => s.skill === skill.name && s.enabled !== false);
+  // Run in your own Chrome (your sessions), when the extension is connected.
+  const [extId, setExtId] = useState<string | null>(null);
+  const [oldExt, setOldExt] = useState<string | null>(null); // connected, but too old for runs in Chrome
+  const [inChrome, setInChrome] = useState(false);
+  useEffect(() => {
+    api
+      .extension()
+      .then((e) => {
+        const ok = e.connected && !!e.id && atLeast(e.installed, DRIVE_VERSION);
+        setExtId(ok ? e.id! : null);
+        setOldExt(e.connected && !ok ? e.installed || "?" : null);
+      })
+      .catch(() => {});
+  }, []);
 
   async function turnOn() {
     const days = PRESETS.find((p) => p[0] === preset)![2];
     try {
-      const sch = await api.addSchedule(skill.name, cronOf(time, days), values, show);
+      if (inChrome && extId) {
+        const hosts = skill.allowedHosts ?? [];
+        const r = await toExtension<{ ok: boolean; needs?: string[] }>(extId, { kind: "walaa-drive", hosts, check: true });
+        if (r?.needs?.length) {
+          await toExtension(extId, { kind: "walaa-allow", hosts: r.needs }).catch(() => {});
+          return say(t("Allow these sites for Walaa in the Chrome tab that opened, then turn it on again."), true);
+        }
+      }
+      const sch = await api.addSchedule(skill.name, cronOf(time, days), values, show && !inChrome, inChrome);
       say(t("It's on. Next run {nextText}.", { nextText: nextText(sch.nextRun) }));
       onChanged();
     } catch (err) {
@@ -135,6 +158,7 @@ export function ScheduleCard({ skill, schedules, onChanged }: { skill: Skill; sc
               </Box>{" "}
               <Box component="span" sx={{ color: "text.secondary" }}>
                 {t("· next {nextText}", { nextText: nextText(x.nextRun) })}
+                {x.inChrome ? ` · ${t("in your Chrome")}` : ""}
               </Box>
             </Typography>
             <Button size="small" color="error" onClick={() => turnOff(x.id)}>
@@ -177,10 +201,32 @@ export function ScheduleCard({ skill, schedules, onChanged }: { skill: Skill; sc
             </AccordionDetails>
           </Accordion>
         )}
-        <FormControlLabel
-          control={<Checkbox checked={show} onChange={(e) => setShow(e.target.checked)} />}
-          label={t("Show the browser when it runs")}
-        />
+        {oldExt && (
+          <Typography variant="body2" color="text.secondary">
+            {t("To run it in your Chrome, update the Walaa extension ({have} → {want}): chrome://extensions, then ⟳ on Walaa.", {
+              have: oldExt,
+              want: DRIVE_VERSION,
+            })}
+          </Typography>
+        )}
+        {extId && (
+          <FormControlLabel
+            control={<Checkbox checked={inChrome} onChange={(e) => setInChrome(e.target.checked)} />}
+            label={t("Run it in my Chrome (my own sessions, with the Walaa extension)")}
+          />
+        )}
+        {inChrome ? (
+          <Typography variant="body2" color="text.secondary">
+            {t(
+              "Keep Chrome open at that time. Walaa waits up to 2½ minutes for it; if Chrome is closed, the run stops and History says why.",
+            )}
+          </Typography>
+        ) : (
+          <FormControlLabel
+            control={<Checkbox checked={show} onChange={(e) => setShow(e.target.checked)} />}
+            label={t("Show the browser when it runs")}
+          />
+        )}
         <Box>
           <Button variant="contained" onClick={turnOn}>
             {t("Turn it on")}
