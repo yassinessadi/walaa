@@ -80,7 +80,7 @@ export default function RunDialog({
         const hosts = skill.allowedHosts ?? [];
         const r = await toExtension<{ ok: boolean; needs?: string[] }>(extId, { kind: "walaa-drive", hosts });
         if (r?.needs?.length) {
-          await toExtension(extId, { kind: "walaa-allow", hosts: r.needs }).catch(() => {});
+          await toExtension(extId, { kind: "walaa-allow", hosts: r.needs, for: "skill" }).catch(() => {});
           setError(t("Allow these sites for Walaa in the Chrome tab that opened, then start again."));
           return;
         }

@@ -367,16 +367,17 @@ def sign_in(url: str, use_chromium: bool = False, wait_s: float = 15 * 60) -> st
     return "done"
 
 
-def wait_in_window(approval_id: str, context, timer=time.sleep) -> str:
+def wait_in_window(approval_id: str, context, timer=time.sleep, stopped=None) -> str:
     """Wait for your answer while the browser window stays alive (its events need the wait to
-    happen in it). Closing the window is a Stop: the question goes away from Needs you too."""
+    happen in it). Closing the window is a Stop: the question goes away from Needs you too.
+    So is `stopped()` turning true (the app's Stop button)."""
     from walaa.core import approvals
 
     class Closed(Exception):
         pass
 
     def nap(sec):
-        if not context.pages:
+        if not context.pages or (stopped and stopped()):
             raise Closed
         try:
             context.pages[-1].wait_for_timeout(sec * 1000)
@@ -389,10 +390,10 @@ def wait_in_window(approval_id: str, context, timer=time.sleep) -> str:
         return approvals.wait(approval_id, sleep=nap)
     except Closed:
         try:
-            approvals.decide(approval_id, "stop", by="walaa (window closed)")
+            approvals.decide(approval_id, "stop", by="walaa (window closed)" if not context.pages else "walaa (you pressed Stop)")
         except Exception:
             pass
-        print("⏹ You closed the window: stopping.", flush=True)
+        print("⏹ You closed the window: stopping." if not context.pages else "⏹ You pressed Stop: stopping.", flush=True)
         return "stop"
 
 

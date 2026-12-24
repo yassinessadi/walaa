@@ -22,7 +22,7 @@ import time
 from urllib.parse import urlparse
 
 MAX_STEPS = 30
-MAX_OPTIONS = 120
+MAX_OPTIONS = 70  # a shorter list: the AI answers faster
 
 ELEMENTS = (
     "a[href], button, input:not([type=hidden]), textarea, select, [role=button], [role=link], [role=tab], "
@@ -45,7 +45,8 @@ ELEMENTS_JS = """els => (document.querySelectorAll("[data-walaa-n]").forEach((x)
   const value = typing && !secret ? (tag === "select" ? (e.selectedOptions[0] || {}).text || "" : e.isContentEditable ? e.innerText : e.value || "").replace(/\\s+/g, " ").trim().slice(0, 60) : "";
   return { i, role, name, typing, secret, submit, value, select: tag === "select",
     search: type === "search" || role === "searchbox" || /search|بحث|recherche/i.test(name + " " + (e.getAttribute("name") || "")),
-    visible: !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length) && r.bottom > -50 };
+    visible: !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length) && r.bottom > -50,
+    onscreen: r.top < innerHeight && r.bottom > 0 };
 })"""
 SEARCHY = re.compile(r"\b(search|find|go|filter|look up)\b|بحث|ابحث|rechercher|chercher", re.IGNORECASE)
 
@@ -83,7 +84,9 @@ FILL_SCHEMA = {"type": "object", "properties": {"text": {"type": "string"}}, "re
 def options_on(page) -> tuple[list, list]:
     """(what the AI may choose from, everything found) on the page now."""
     found = page.locator(ELEMENTS).evaluate_all(ELEMENTS_JS)
-    usable = [o for o in found if o["visible"] and o["name"]][:MAX_OPTIONS]
+    seen = [o for o in found if o["visible"] and o["name"]]
+    # what's on the screen first: that is where the next step usually is
+    usable = sorted(seen, key=lambda o: not o.get("onscreen", True))[:MAX_OPTIONS]
     return usable, found
 
 
@@ -100,7 +103,7 @@ def menu(options: list) -> str:
     return "\n".join(f"{k}. {o['role']} “{o['name']}”{tags(o)}" for k, o in enumerate(options))
 
 
-def page_text(page, limit: int = 1500) -> str:
+def page_text(page, limit: int = 700) -> str:
     try:
         return " ".join((page.inner_text("body", timeout=3000) or "").split())[:limit]
     except Exception:
@@ -233,8 +236,11 @@ def try_task(
         watcher.start(trying)
         settle(page)
 
+        def stopped() -> bool:
+            return showme.SHOW_DONE.exists()
+
         def wait_for(approval_id: str) -> str:
-            decision = wait_in_window(approval_id, context)
+            decision = wait_in_window(approval_id, context, stopped=stopped)
             if not context.pages:
                 closed.append(True)
             return decision
@@ -257,11 +263,11 @@ def try_task(
 
         n = 0
         retries = 0
-        while n < max_steps and not closed and not showme.SHOW_DONE.exists():
+        while n < max_steps and not closed and not stopped():
             n += 1
             try:
                 page = context.pages[-1] if context.pages else page
-                settle(page, 1500)
+                settle(page, 800)
                 host = urlparse(page.url).netloc
                 if never_here(host):
                     say(f"✋ {NEVER_HERE}")
@@ -281,7 +287,10 @@ def try_task(
                     f"Part of its text: {page_text(page)}\n\n"
                     f"On the page:\n{menu(options)}"
                 )
-                step = decide(ask(SYSTEM, SCHEMA, content, max_tokens=300), options)
+                answer = ask(SYSTEM, SCHEMA, content, max_tokens=200)
+                if stopped():  # you pressed Stop while the AI was thinking
+                    break
+                step = decide(answer, options)
             except Exception as err:
                 if closed:
                     break
@@ -301,7 +310,7 @@ def try_task(
                         f"The task: {description.strip()[:1500]}\nThe field: {o['role']} “{o['name']}”{' (a search box)' if o['search'] else ''}",
                         max_tokens=100,
                     )
-                    text = str(words.get("text") or "").strip()
+                    text = "" if stopped() else str(words.get("text") or "").strip()
                 except Exception:
                     text = ""
                 if text:
@@ -335,7 +344,7 @@ def try_task(
                 try:
                     act(page, step)
                     history.append(step["what"])
-                    page.wait_for_timeout(700)
+                    page.wait_for_timeout(400)
                     continue
                 except Exception:
                     step = {"kind": "show", "why": f"“{step['what']}” didn't work", "what": step["what"]}
@@ -346,6 +355,8 @@ def try_task(
             if decision == "skip":
                 done_by = "done"  # nothing more to show: the task is finished
             break
+        if stopped():
+            say("⏹ Stopped.")
         raw, elsewhere = watcher.stop(), watcher.elsewhere
         if not closed:
             try:

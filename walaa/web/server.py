@@ -1158,6 +1158,147 @@ def lesson_choice(name: str, lesson_id: str, body: LessonChoice):
         raise HTTPException(409, str(err))
 
 
+class BatchTable(BaseModel):
+    source: str = Field(pattern="^(file|sheet|google)$")
+    name: str = Field("", max_length=200)  # the file's name, or Walaa's sheet
+    content: str = Field("", max_length=7_000_000)  # the file, base64
+    link: str = Field("", max_length=500)  # a Google Sheet
+
+
+@app.post("/skills/{name}/batch/table")
+def batch_table(name: str, body: BatchTable):
+    """Read a table for "Repeat for each row": its columns, rows, and which column fills which value."""
+    from walaa.skills import batch
+
+    skill = load_skill(name)
+    try:
+        if body.source == "file":
+            table = batch.table_from_file(body.name, body.content)
+        elif body.source == "sheet":
+            table = batch.table_from_sheet(body.name)
+        else:
+            table = batch.table_from_google(body.link)
+    except batch.BatchError as err:
+        raise HTTPException(400, str(err))
+    except Exception as err:  # a Google Sheet that can't be read
+        raise HTTPException(400, f"I couldn't read that table: {str(err)[:200]}")
+    return {**table, "mapping": batch.suggest(skill, table["columns"])}
+
+
+class NewBatch(BaseModel):
+    rows: list[dict[str, str]] = Field(min_length=1, max_length=500)
+    mapping: dict[str, str | None]
+    columns: list[str] = Field([], max_length=200)
+    in_chrome: bool = False
+    show: bool = True
+    wait_minutes: int = Field(30, ge=1, le=24 * 60)
+
+
+BATCH_NOW = {"id": None}  # the batch running now (one at a time)
+
+
+def start_batch(batch_id: str):
+    from walaa.skills import batch
+
+    def go():
+        BATCH_NOW["id"] = batch_id
+        try:
+            batch.run(batch_id, log=lambda line: print(line, flush=True))
+        finally:
+            BATCH_NOW["id"] = None
+
+    threading.Thread(target=go, daemon=True).start()
+
+
+def batch_view(b: dict) -> dict:
+    if b["status"] == "running" and BATCH_NOW["id"] != b["id"]:
+        b = {**b, "status": "stopped"}  # Walaa restarted while it ran
+    return b
+
+
+@app.post("/skills/{name}/batches")
+def new_batch(name: str, body: NewBatch):
+    """Repeat the skill for each row: one run per row, one after another."""
+    from walaa.skills import batch
+    from walaa.skills.runner import headless_only
+
+    skill = load_skill(name)
+    if BATCH_NOW["id"]:
+        raise HTTPException(409, "Walaa is already going through a table. Wait for it, or stop it.")
+    try:
+        b = batch.create(
+            skill, body.rows, body.mapping, body.in_chrome, body.show and not headless_only(), body.wait_minutes, body.columns
+        )
+    except batch.BatchError as err:
+        raise HTTPException(400, str(err))
+    start_batch(b["id"])
+    return batch.summary(b)
+
+
+@app.get("/skills/{name}/batches")
+def skill_batches(name: str):
+    from walaa.skills import batch
+
+    load_skill(name)
+    return {"batches": [batch_view(b) for b in batch.list_for(name)]}
+
+
+def get_batch(batch_id: str) -> dict:
+    from walaa.skills import batch
+
+    try:
+        return batch.get(batch_id)
+    except KeyError:
+        raise HTTPException(404, "No such batch")
+
+
+@app.get("/batches/{batch_id}")
+def one_batch(batch_id: str):
+    return batch_view(get_batch(batch_id))
+
+
+@app.post("/batches/{batch_id}/stop")
+def stop_batch(batch_id: str):
+    """Stop going through the table: the row running now stops too."""
+    from walaa.skills import batch, schedules
+
+    b = get_batch(batch_id)
+    batch.stop(batch_id)
+    if BATCH_NOW["id"] == batch_id and (schedules.ACTIVE.get("run") or {}).get("skill") == b["skill"]:
+        schedules.stop_current()
+    return {"stopping": True}
+
+
+@app.post("/batches/{batch_id}/again")
+def batch_again(batch_id: str):
+    """Run again only the rows that didn't finish."""
+    from walaa.skills import batch
+
+    get_batch(batch_id)
+    if BATCH_NOW["id"]:
+        raise HTTPException(409, "Walaa is already going through a table. Wait for it, or stop it.")
+    try:
+        b = batch.again(batch_id)
+    except batch.BatchError as err:
+        raise HTTPException(400, str(err))
+    start_batch(b["id"])
+    return batch.summary(b)
+
+
+@app.get("/batches/{batch_id}/report.csv")
+def batch_report(batch_id: str):
+    from fastapi.responses import Response
+
+    from walaa.skills import batch
+
+    b = get_batch(batch_id)
+    return Response(
+        batch.report_csv(batch_id),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{b["skill"]}-{batch_id}.csv"'},
+    )
+
+
 class SignIn(BaseModel):
     url: str = Field(min_length=8, max_length=500, pattern=r"^https?://")
 
@@ -1198,7 +1339,7 @@ class TryTask(ShowTask):
     description: str = Field(min_length=3, max_length=2000)
 
 
-SHOWING = {"on": False, "last": None, "task": "", "mode": "show", "lines": []}
+SHOWING = {"on": False, "last": None, "task": "", "mode": "show", "lines": [], "proc": None}
 
 
 def browser_job(mode: str, body: ShowTask, extra: list) -> dict:
@@ -1227,7 +1368,7 @@ def browser_job(mode: str, body: ShowTask, extra: list) -> dict:
 
     def run():
         try:
-            proc = subprocess.Popen(
+            proc = SHOWING["proc"] = subprocess.Popen(
                 cmd,
                 cwd=ROOT,
                 stdin=subprocess.DEVNULL,
@@ -1247,7 +1388,7 @@ def browser_job(mode: str, body: ShowTask, extra: list) -> dict:
                     SHOWING["lines"] = [*SHOWING["lines"], line[2:]][-8:]
             proc.wait()
         finally:
-            SHOWING["on"] = False
+            SHOWING.update(on=False, proc=None)
             schedules.RUN_LOCK.release()
 
     threading.Thread(target=run, daemon=True).start()
@@ -1291,7 +1432,20 @@ def show_done():
     if SHOWING["on"]:
         showme.SHOW_DONE.parent.mkdir(parents=True, exist_ok=True)
         showme.SHOW_DONE.write_text("done", encoding="utf-8")
+        proc = SHOWING.get("proc")
+        if proc is not None:
+            threading.Thread(target=end_if_stuck, args=(proc,), daemon=True).start()
     return {"showing": SHOWING["on"]}
+
+
+def end_if_stuck(proc, grace_s: float = 15):
+    """Stop asks Walaa's browser to save and close. If it is still busy (an AI answer that
+    takes long) after a grace time, end that process: Walaa started it."""
+    try:
+        proc.wait(timeout=grace_s)
+    except subprocess.TimeoutExpired:
+        proc.terminate()
+        SHOWING["lines"] = [*SHOWING["lines"], "⏹ Stopped."][-8:]
 
 
 @app.get("/tools")

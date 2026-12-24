@@ -1409,6 +1409,45 @@ export interface TrashItem {
   at: string;
 }
 
+/** A table read for "Repeat for each row", with the column suggested for each value. */
+export interface BatchTable {
+  columns: string[];
+  rows: Record<string, string>[];
+  mapping: Record<string, string | null>;
+}
+
+export type BatchStatus = "waiting" | "running" | "done" | "stopped" | "failed" | string;
+
+export interface BatchSummary {
+  id: string;
+  skill: string;
+  task?: string;
+  createdAt: string;
+  status: BatchStatus;
+  rows: number;
+  counts: Record<string, number>;
+}
+
+export interface BatchRow {
+  n: number;
+  cells: Record<string, string>;
+  values: Record<string, string>;
+  status: BatchStatus;
+  run?: string;
+  error?: string;
+  read?: Record<string, string>;
+}
+
+export interface Batch extends Omit<BatchSummary, "rows" | "counts"> {
+  rows: BatchRow[];
+  current?: number;
+  mapping: Record<string, string>;
+  columns: string[];
+}
+
+/** The report of a batch, to download (.csv opens in Excel). */
+export const batchReportUrl = (id: string) => `/batches/${encodeURIComponent(id)}/report.csv`;
+
 /** Sent when the server says "sign in first" (a session ended, or someone signed out). */
 export const SIGNED_OUT = "walaa:signed-out";
 
@@ -1626,6 +1665,22 @@ export const api = {
   teachAfter: (name: string, after: number, values: Record<string, string> = {}) =>
     call<{ started: boolean; id: string }>("POST", `/skills/${encodeURIComponent(name)}/teach`, { after, values }),
   lessons: (name: string) => call<{ lessons: Lesson[] }>("GET", `/skills/${encodeURIComponent(name)}/lessons`),
+  batchTable: (name: string, table: { source: "file" | "sheet" | "google"; name?: string; content?: string; link?: string }) =>
+    call<BatchTable>("POST", `/skills/${encodeURIComponent(name)}/batch/table`, table),
+  startBatch: (
+    name: string,
+    body: {
+      rows: Record<string, string>[];
+      mapping: Record<string, string | null>;
+      columns: string[];
+      in_chrome: boolean;
+      show: boolean;
+    },
+  ) => call<BatchSummary>("POST", `/skills/${encodeURIComponent(name)}/batches`, body),
+  batches: (name: string) => call<{ batches: BatchSummary[] }>("GET", `/skills/${encodeURIComponent(name)}/batches`),
+  batch: (id: string) => call<Batch>("GET", `/batches/${encodeURIComponent(id)}`),
+  stopBatch: (id: string) => call<{ stopping: boolean }>("POST", `/batches/${encodeURIComponent(id)}/stop`),
+  batchAgain: (id: string) => call<BatchSummary>("POST", `/batches/${encodeURIComponent(id)}/again`),
   lessonChoice: (name: string, id: string, keep: boolean) =>
     call<{ kept: boolean }>("POST", `/skills/${encodeURIComponent(name)}/lessons/${encodeURIComponent(id)}`, { keep }),
   setLanguage: (language: "en" | "ar") => call<{ language: "en" | "ar" }>("PUT", "/settings/language", { language }),

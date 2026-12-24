@@ -409,7 +409,8 @@ chrome.runtime.onMessageExternal.addListener((msg, sender, reply) => {
   }
   if (msg?.kind === "walaa-allow") {
     const hosts = (msg.hosts || []).filter((h) => /^[a-z0-9.-]+(:\d+)?$/i.test(h)).slice(0, 40);
-    chrome.tabs.create({ url: chrome.runtime.getURL(`allow.html?hosts=${encodeURIComponent(hosts.join(","))}`) });
+    const why = msg.for === "skill" ? "&for=skill" : ""; // a skill to run or show in your Chrome, else Find by picture
+    chrome.tabs.create({ url: chrome.runtime.getURL(`allow.html?hosts=${encodeURIComponent(hosts.join(","))}${why}`) });
     reply({ ok: true });
     return false;
   }

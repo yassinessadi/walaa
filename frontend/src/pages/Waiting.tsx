@@ -53,7 +53,7 @@ export function Question({ a, onDone }: { a: Approval; onDone: () => void }) {
         url: a.showMe.url,
       });
       if (r?.needs?.length) {
-        await toExtension(extId, { kind: "walaa-allow", hosts: r.needs }).catch(() => {});
+        await toExtension(extId, { kind: "walaa-allow", hosts: r.needs, for: "skill" }).catch(() => {});
         setError(t("Allow these sites for Walaa in the Chrome tab that opened, then press Show me in Chrome again."));
       } else if (!r?.ok) setError(t(r?.error || "The extension didn't answer"));
       else setInChrome(true);

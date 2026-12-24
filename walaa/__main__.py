@@ -344,6 +344,16 @@ def main(argv=None):
     p.add_argument("url", help="the site, like https://mail.google.com")
     p.add_argument("--chromium", action="store_true", help="use Playwright's Chromium instead of your Chrome")
 
+    p = sub.add_parser("batch", help="repeat a skill for each row of a table (CSV or Excel)")
+    p.add_argument("name", help="the skill")
+    p.add_argument("file", help="the table: a .csv or .xlsx file, first line = column names")
+    p.add_argument(
+        "--use", action="append", default=[], metavar="VALUE=COLUMN", help="which column fills a value (default: by their names)"
+    )
+    p.add_argument("--in-chrome", action="store_true", help="run each row in your own Chrome, with the Walaa extension")
+    p.add_argument("--headless", action="store_true", help="hide the browser")
+    p.add_argument("--wait-approvals", type=int, default=30, metavar="MINUTES", help="how long each row waits for your OK")
+
     p = sub.add_parser("show", help="teach a task in Walaa's browser, without the extension")
     p.add_argument("url", help="where the task starts, like https://www.youtube.com")
     p.add_argument("--task", default="", help="the task's name")
@@ -446,6 +456,28 @@ def main(argv=None):
         from walaa.skills.runner import sign_in
 
         sign_in(args.url, args.chromium)
+    elif args.command == "batch":
+        import base64
+        from pathlib import Path
+
+        from walaa.skills import batch
+        from walaa.skills.runner import load_skill
+
+        skill = load_skill(args.name)
+        try:
+            table = batch.table_from_file(args.file, base64.b64encode(Path(args.file).read_bytes()).decode())
+            mapping = batch.suggest(skill, table["columns"])
+            for pair in args.use:
+                var, _, col = pair.partition("=")
+                mapping[var.strip()] = col.strip() or None
+            print("Values from the table: " + (", ".join(f"{k} ← {v}" for k, v in mapping.items() if v) or "none"))
+            b = batch.create(
+                skill, table["rows"], mapping, args.in_chrome, not args.headless, args.wait_approvals, table["columns"]
+            )
+        except (batch.BatchError, OSError) as err:
+            parser.error(str(err))
+        b = batch.run(b["id"])
+        sys.exit(0 if b["status"] == "done" else 1)
     elif args.command == "show":
         from walaa.skills.runner import show_task
 

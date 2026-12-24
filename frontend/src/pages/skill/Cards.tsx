@@ -117,7 +117,7 @@ export function ScheduleCard({ skill, schedules, onChanged }: { skill: Skill; sc
         const hosts = skill.allowedHosts ?? [];
         const r = await toExtension<{ ok: boolean; needs?: string[] }>(extId, { kind: "walaa-drive", hosts, check: true });
         if (r?.needs?.length) {
-          await toExtension(extId, { kind: "walaa-allow", hosts: r.needs }).catch(() => {});
+          await toExtension(extId, { kind: "walaa-allow", hosts: r.needs, for: "skill" }).catch(() => {});
           return say(t("Allow these sites for Walaa in the Chrome tab that opened, then turn it on again."), true);
         }
       }

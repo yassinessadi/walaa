@@ -180,3 +180,37 @@ def test_searching_with_an_empty_box_types_the_search_first():
     assert s["kind"] == "retry" and s["field"] == 0
     s = attempt.decide({"do": "click", "number": 1, "text": "", "say": ""}, [box | {"value": "kdrama"}, button])
     assert s["kind"] == "act"
+
+
+def test_pressing_stop_while_waiting_ends_the_wait_and_the_question(tmp_path, monkeypatch):
+    from walaa.core import approvals
+
+    monkeypatch.setattr(approvals, "APPROVALS", tmp_path / "approvals")
+    a = approvals.create("try", 1, 3, "Click “Send”", "x", timeout_s=60)
+
+    class Tab:
+        def wait_for_timeout(self, ms):
+            pass
+
+    assert runner.wait_in_window(a["id"], SimpleNamespace(pages=[Tab()]), stopped=lambda: True) == "stop"
+    assert approvals.get(a["id"])["status"] != "pending"
+
+
+def test_on_screen_elements_come_first(monkeypatch):
+    found = [
+        {**opt("Footer link"), "visible": True, "onscreen": False},
+        {**opt("Search"), "visible": True, "onscreen": True},
+        {**opt("Hidden"), "visible": False, "onscreen": False},
+    ]
+    page = SimpleNamespace(locator=lambda _: SimpleNamespace(evaluate_all=lambda js: found))
+    usable, _ = attempt.options_on(page)
+    assert [o["name"] for o in usable] == ["Search", "Footer link"]
+
+
+def test_stop_ends_a_stuck_try_process_after_a_grace_time():
+    import subprocess
+    import sys
+
+    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    server.end_if_stuck(proc, grace_s=0.5)
+    assert proc.wait(timeout=10) is not None
