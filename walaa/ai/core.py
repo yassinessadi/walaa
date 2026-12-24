@@ -339,7 +339,7 @@ UNDERSTAND_SYSTEM = """You help Walaa, a desktop assistant that learns a repeate
 The person describes a task in their own words. Work out what you understood, so they can check it before showing you.
 
 - task: a short title (max 6 words), in the person's language.
-- sites: the website hostnames the task needs (e.g. mail.google.com, docs.google.com, www.youtube.com). Only sites clearly involved; Walaa will watch nothing else.
+- sites: the website hostnames the task needs (e.g. mail.google.com, docs.google.com, www.youtube.com). Only sites clearly involved; Walaa will watch nothing else. Never www.google.com or Google Lens: Walaa doesn't use Google search (to find something on a site, start on that site, e.g. www.youtube.com).
 - when: when it happens, in plain words ("weekdays, morning"), or "" if not said.
 - cron: the same as a 5-field cron (minute hour day month weekday, Sunday = 0), or null if not regular.
 - reads / writes / sends: short phrases for what the task reads, writes and sends ("" if none).
@@ -400,7 +400,9 @@ def understand_task(description: str, client=None) -> dict:
     sites = []
     for s in data.get("sites") or []:
         host = str(s).strip().lower().removeprefix("https://").removeprefix("http://").split("/")[0]
-        if HOST_RE.match(host) and host not in sites:
+        from walaa.skills.runner import never_here
+
+        if HOST_RE.match(host) and host not in sites and not never_here(host):  # never Google search
             sites.append(host)
     minutes = data.get("minutes")
     return {

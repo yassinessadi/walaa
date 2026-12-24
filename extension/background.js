@@ -206,7 +206,7 @@ async function startSession(msg) {
   const notInWalaa = msg.allowedHosts.filter((h) => !allowedBy(h));
   if (notInWalaa.length) return { ok: false, error: `Walaa doesn't allow ${notInWalaa.join(", ")}. Add it in Walaa first.` };
   if (!(await chrome.permissions.contains({ origins: msg.allowedHosts.flatMap(originsOf) })))
-    return { ok: false, error: "Chrome didn't allow these sites." };
+    return { ok: false, error: "Chrome didn't allow these sites.", needs: msg.allowedHosts };
   {
     const session = {
       id: new Date().toISOString().replace(/[:.]/g, "-"),
@@ -215,6 +215,8 @@ async function startSession(msg) {
       startedAt: Date.now(),
       steps: [],
     };
+    // A "show me this step" question from a run: what you do goes to that question, not to a recording.
+    if (msg.lessonFor) session.lessonFor = msg.lessonFor;
     if (msg.startUrl) {
       session.steps.push({ action: "goto", url: msg.startUrl, host: new URL(msg.startUrl).host, at: Date.now() });
     }
@@ -228,11 +230,23 @@ async function startSession(msg) {
 async function stopAndSave(session, reply) {
   const recording = { ...session, endedAt: Date.now() };
   try {
-    const res = await walaa("/recordings", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(recording),
-    });
+    const res = session.lessonFor
+      ? await walaa(`/approvals/${session.lessonFor}/shown`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ steps: session.steps.slice(0, 500) }),
+        })
+      : await walaa("/recordings", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(recording),
+        });
+    if (session.lessonFor && (res.status === 404 || res.status === 409)) {
+      // the run stopped or someone answered already: nothing to send it to
+      await setSession(null);
+      await stopRecorder();
+      return reply({ ok: false, error: "The run isn't waiting for this any more." });
+    }
     if (res.status === 401) throw new Error("Walaa asks for sign-in: paste an access token under “Connection” in this popup");
     if (res.status === 403) {
       const why = (await res.json().catch(() => ({}))).detail || "Walaa said no";
@@ -363,6 +377,19 @@ chrome.runtime.onMessageExternal.addListener((msg, sender, reply) => {
     visit(msg.urls).then(reply, (e) => reply({ ok: false, error: String(e?.message || e) }));
     return true;
   }
+  if (msg?.kind === "walaa-show") {
+    // "Show me in Chrome": record you doing a step of a run here, on the skill's sites only.
+    showInChrome(msg).then(reply, (e) => reply({ ok: false, error: String(e?.message || e) }));
+    return true;
+  }
+  if (msg?.kind === "walaa-show-done") {
+    queue.then(async () => {
+      const session = await getSession();
+      if (!session?.lessonFor) return reply({ ok: false, error: "Nothing is being shown in Chrome." });
+      stopAndSave(session, reply);
+    });
+    return true;
+  }
   if (msg?.kind === "walaa-allow") {
     const hosts = (msg.hosts || []).filter((h) => /^[a-z0-9.-]+(:\d+)?$/i.test(h)).slice(0, 40);
     chrome.tabs.create({ url: chrome.runtime.getURL(`allow.html?hosts=${encodeURIComponent(hosts.join(","))}`) });
@@ -371,6 +398,19 @@ chrome.runtime.onMessageExternal.addListener((msg, sender, reply) => {
   }
   return false;
 });
+
+async function showInChrome(msg) {
+  if (!/^[0-9a-f]{8}$/.test(msg.approval || "")) return { ok: false, error: "No question to answer." };
+  const hosts = (msg.hosts || []).filter((h) => /^[a-z0-9.-]+(:\d+)?$/i.test(h)).slice(0, 20);
+  if (!hosts.length || !hostOf(msg.url)) return { ok: false, error: "No page to show it on." };
+  const current = await getSession();
+  if (current && current.lessonFor !== msg.approval)
+    return { ok: false, error: "You're recording something else in Chrome: finish it first." };
+  const started = await startSession({ task: msg.task, allowedHosts: hosts, lessonFor: msg.approval });
+  if (!started.ok) return started;
+  await chrome.tabs.create({ url: msg.url, active: true });
+  return { ok: true };
+}
 
 const hostOf = (u) => {
   try {

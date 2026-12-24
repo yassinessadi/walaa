@@ -251,3 +251,96 @@ def test_show_needs_a_screen_and_a_free_browser(client, monkeypatch):
     monkeypatch.setattr(runner, "headless_only", lambda: False)
     with schedules.RUN_LOCK:
         assert client.post("/teach/show", json={"url": f"http://{HOST}/demo"}).status_code == 409
+
+
+# ------------------------------------------------- show me in Chrome (the extension)
+
+
+def ask_show_me(url=f"http://{HOST}/demo"):
+    return approvals.create(
+        "orders",
+        2,
+        3,
+        "Click “Old button”",
+        "I couldn't find it on the page",
+        show_me={"kind": "fix", "why": "x", "url": url, "hosts": [HOST]},
+    )
+
+
+def test_a_show_me_question_says_where_to_show_it_in_chrome(skills):
+    a = ask_show_me()
+    assert a["showMe"]["url"] == f"http://{HOST}/demo" and a["showMe"]["hosts"] == [HOST]
+
+
+def test_what_you_showed_in_chrome_answers_the_question(client):
+    a = ask_show_me()
+    steps = [
+        click("New button"),
+        fill("PIN", "1234") | {"secret": True},
+        click("Elsewhere", host="evil.example"),
+        {"action": "scroll", "host": HOST},
+    ]
+    r = client.post(f"/approvals/{a['id']}/shown", json={"steps": steps})
+    assert r.status_code == 200 and r.json()["status"] == "approved" and r.json()["decidedBy"] == "chrome"
+    shown = approvals.get(a["id"])["shownInChrome"]
+    assert [s.get("text") or s["target"]["label"] for s in shown["steps"]] == ["New button", "PIN"]
+    assert "value" not in shown["steps"][1]  # a secret field's value is never kept
+    assert shown["elsewhere"] == 1
+    assert client.post(f"/approvals/{a['id']}/shown", json={"steps": []}).status_code == 409  # answered already
+
+
+def test_only_a_show_me_question_takes_steps(client):
+    plain = approvals.create("orders", 3, 3, "Click “Send order”", "Sends", timeout_s=60)
+    assert client.post(f"/approvals/{plain['id']}/shown", json={"steps": []}).status_code == 404
+    assert client.post("/approvals/nothere1/shown", json={"steps": []}).status_code == 404
+
+
+class FakeLoc:
+    def __init__(self, did):
+        self.did = did
+
+    def click(self):
+        self.did.append("click")
+
+    def fill(self, v):
+        self.did.append(f"fill {v}")
+
+
+class FakePage:
+    url = f"http://{HOST}/demo"
+
+    def __init__(self):
+        self.did = []
+
+    def goto(self, url, **kw):
+        self.did.append(f"goto {url}")
+
+    def wait_for_load_state(self, *a, **kw):
+        pass
+
+
+def test_walaas_window_does_what_you_showed_in_chrome(monkeypatch):
+    page = FakePage()
+    monkeypatch.setattr(runner, "find", lambda pg, sels, label=None, timeout_s=0: (FakeLoc(page.did), sels[0]))
+    steps = [
+        {"action": "fill", "description": "Type", "selectors": ["#c"], "value": "{{customer}}"},
+        {"action": "click", "description": "Click “Next”", "selectors": ["#next"]},
+    ]
+    assert runner.replay(page, steps, {"customer": "Sara"}, [HOST]) == (True, "")
+    assert page.did == ["fill Sara", "click"]
+
+
+def test_it_never_does_a_send_twice(monkeypatch):
+    page = FakePage()
+    monkeypatch.setattr(runner, "find", lambda *a, **k: (FakeLoc(page.did), "x"))
+    done, why = runner.replay(
+        page, [{"action": "click", "description": "Send", "selectors": ["#s"], "needsApproval": True, "risky": True}], {}, [HOST]
+    )
+    assert not done and "twice" in why and page.did == []
+    done, why = runner.replay(page, [{"action": "goto", "description": "Open", "url": "https://evil.example/"}], {}, [HOST])
+    assert not done and page.did == []
+    monkeypatch.setattr(runner, "find", lambda *a, **k: (None, None))
+    done, why = runner.replay(
+        page, [{"action": "click", "description": "Click “Gone”", "label": "Gone", "selectors": ["#g"]}], {}, [HOST]
+    )
+    assert not done and "Gone" in why

@@ -38,6 +38,7 @@ import {
 import { messageOf, useNotify } from "../../notify";
 import { friendlyError } from "../../words";
 import ImageFinder, { tileKey, type Tile } from "./ImageFinder";
+import { toExtension } from "../../extension";
 
 const THINK: Record<string, string> = {
   local: "Local model (on this PC)",
@@ -72,20 +73,6 @@ const closeFor = (kind: string) => CLOSE_BY_KIND[kind] ?? 83; // a moment to see
 
 type Ask = { what: "think" | "see" | "google"; model: string };
 type Visit = { ok: boolean; pages?: Record<string, string>[]; needs?: string[]; error?: string };
-
-/** Talk to the Walaa extension in this Chrome (it lets only Walaa's own page ask). */
-function toExtension<T>(id: string, msg: object): Promise<T> {
-  type Runtime = { sendMessage: (id: string, m: object, cb: (r: T) => void) => void; lastError?: { message?: string } };
-  const runtime = (window as unknown as { chrome?: { runtime?: Runtime } }).chrome?.runtime;
-  return new Promise((resolve, reject) => {
-    if (!runtime?.sendMessage) return reject(new Error("The Walaa extension isn't in this Chrome"));
-    runtime.sendMessage(id, msg, (r) => {
-      const err = runtime.lastError;
-      if (err) reject(new Error(err.message || "The extension didn't answer"));
-      else resolve(r);
-    });
-  });
-}
 
 function Step({ n, title, children, done }: { n: number; title: string; children: React.ReactNode; done?: boolean }) {
   return (

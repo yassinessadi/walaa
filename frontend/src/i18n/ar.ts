@@ -308,6 +308,18 @@ const ar: Dict = {
   "I ask first: pressing Enter may send a form": "أسأل أولاً: الضغط على Enter قد يرسل نموذجاً",
   "I was about to do the same step again": "كنت على وشك تكرار الخطوة نفسها",
   "Show me what comes next, or Skip if it's done": "أرني ما يأتي بعد ذلك، أو تخطَّ إن كانت المهمة قد انتهت",
+  "Allow these sites for Walaa in the Chrome tab that opened, then press Show me in Chrome again.":
+    "اسمح لولاء بهذه المواقع في تبويب Chrome الذي فُتح، ثم اضغط «أرني في Chrome» مرة أخرى.",
+  "The extension didn't answer": "الإضافة لم تُجب",
+  "The Walaa extension isn't in this Chrome": "إضافة ولاء غير موجودة في Chrome هذا",
+  "Do it in the Chrome tab that opened (only this skill's sites are recorded), then press “I did it”. Walaa's window then does the same and goes on.":
+    "نفّذها في تبويب Chrome الذي فُتح (تُسجَّل مواقع هذه المهارة فقط)، ثم اضغط «فعلتها». بعدها تفعل نافذة ولاء الشيء نفسه وتكمل.",
+  "Show me in Chrome instead": "أريك في Chrome بدلاً من ذلك",
+  "You're recording something else in Chrome: finish it first.": "أنت تسجّل شيئاً آخر في Chrome: أنهِه أولاً.",
+  "The run isn't waiting for this any more.": "التشغيل لم يعد ينتظر هذا.",
+  "Nothing is being shown in Chrome.": "لا شيء يُعرض في Chrome الآن.",
+  "Chrome didn't allow these sites.": "لم يسمح Chrome بهذه المواقع.",
+  "No page to show it on.": "لا توجد صفحة لعرضها عليها.",
   "Add a title…": "أضف عنواناً…",
   Add: "أضف",
   "Nothing is “{status}”.": "لا شيء بحالة «{status}».",

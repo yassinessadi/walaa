@@ -605,7 +605,8 @@ export interface Approval {
   /** A review: the value laid out for you to change before approving. */
   review?: Review;
   /** “Show me this step”: you do it in Walaa's browser; approving means “I did it”. */
-  showMe?: { kind: "fix" | "add"; why: string };
+  /** url + hosts: where it can be shown in Chrome instead, with the extension. */
+  showMe?: { kind: "fix" | "add"; why: string; url?: string; hosts?: string[] };
 }
 
 /** What you showed while a skill ran, waiting for you to keep it (walaa/skills/showme.py). */

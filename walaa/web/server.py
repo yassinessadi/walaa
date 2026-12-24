@@ -1176,6 +1176,13 @@ def browser_job(mode: str, body: ShowTask, extra: list) -> dict:
     if headless_only():
         raise HTTPException(400, "Showing me needs a screen: this Walaa runs without one (Docker). Use the Chrome extension.")
     sites = [s.strip().lower() for s in body.sites if re.fullmatch(r"[a-z0-9.-]+(:\d+)?", s.strip().lower())]
+    from urllib.parse import urlparse
+
+    from walaa.skills.runner import NEVER_HERE, never_here
+
+    if never_here(urlparse(body.url).netloc):
+        raise HTTPException(400, NEVER_HERE)
+    sites = [s for s in sites if not never_here(s)]
     if not schedules.RUN_LOCK.acquire(blocking=False):
         raise HTTPException(409, "Walaa's browser is busy with a skill. Show me when it has finished.")
     showme.SHOW_DONE.unlink(missing_ok=True)
@@ -1588,6 +1595,46 @@ class Decision(BaseModel):
     edited: Any = None  # for a review: what you left (rows, items, values or text)
     password: str | None = None  # approving a command on a server: the owner's password again
     username: str | None = None  # whose, when this computer came in without signing in
+
+
+class ShownInChrome(BaseModel):
+    steps: list[dict] = Field(max_length=500)
+    elsewhere: int = Field(0, ge=0, le=10000)
+
+
+@app.post("/approvals/{approval_id}/shown")
+def shown_in_chrome(approval_id: str, body: ShownInChrome, request: Request):
+    """The extension's answer to a "show me" question you did in your Chrome: the steps it
+    recorded there. Only the skill's sites are kept, and never what a secret field held."""
+    from walaa.core import approvals
+    from walaa.skills.runner import host_allowed
+
+    asked = approvals.get(approval_id) if re.fullmatch(r"[0-9a-f]{8}", approval_id) else None
+    if not asked or not asked.get("showMe"):
+        raise HTTPException(404, "No such question")
+    hosts = (asked["showMe"].get("hosts") or []) if isinstance(asked["showMe"], dict) else []
+    sent = [s for s in body.steps if isinstance(s, dict)]
+    if from_extension(request):
+        refused = extension_refuses("teach", [str(s.get("host") or "") for s in sent])
+        if refused:
+            raise HTTPException(403, refused)
+    kept, elsewhere = [], body.elsewhere
+    for s in sent:
+        if s.get("action") not in ("click", "fill", "select", "press", "read", "navigated"):
+            continue
+        if not hosts or not host_allowed(hosts, str(s.get("host") or "")):
+            elsewhere += 1
+            continue
+        s = dict(s)
+        if s.get("secret"):
+            s.pop("value", None)  # never kept: you type it yourself each time
+        kept.append(s)
+    try:
+        return approvals.public(approvals.shown_in_chrome(approval_id, kept, elsewhere))
+    except approvals.NotPending as err:
+        raise HTTPException(409, f"Too late: {err}")
+    except ValueError as err:
+        raise HTTPException(400, str(err))
 
 
 @app.post("/approvals/{approval_id}")

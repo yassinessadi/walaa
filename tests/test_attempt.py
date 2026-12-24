@@ -30,7 +30,9 @@ def test_a_harmless_click_or_typing_is_done_at_once():
         {"do": "type", "number": 0, "text": "used PS5", "say": ""}, [opt("Search", role="searchbox", typing=True, search=True)]
     )
     assert s["kind"] == "act" and s["text"] == "used PS5"
-    s = attempt.decide({"do": "enter", "number": 0, "text": "", "say": ""}, [opt("Search", typing=True, search=True)])
+    s = attempt.decide(
+        {"do": "enter", "number": 0, "text": "", "say": ""}, [opt("Search", typing=True, search=True) | {"value": "used PS5"}]
+    )
     assert s["kind"] == "act"
 
 
@@ -58,8 +60,6 @@ def test_a_search_button_doesnt_ask():
         ({"do": "type", "number": 0, "text": "hunter2"}, [opt("Password", typing=True, secret=True)]),  # never types a secret
         ({"do": "click", "number": 7}, [opt("Next")]),  # not on the page
         ({"do": "click", "number": "x"}, [opt("Next")]),
-        ({"do": "type", "number": 0, "text": "hi"}, [opt("Next")]),  # not a field
-        ({"do": "type", "number": 0, "text": "  "}, [opt("Name", typing=True)]),
         ({"do": "stuck", "number": -1}, [opt("Next")]),
         ({"do": "delete everything", "number": 0}, [opt("Next")]),
     ],
@@ -115,3 +115,68 @@ def test_the_menu_shows_what_a_field_holds():
         [opt("Customer name", role="field", typing=True) | {"value": "Sara"}, opt("Amount", role="field", typing=True)]
     )
     assert "now: “Sara”" in m.splitlines()[0] and "empty" in m.splitlines()[1]
+
+
+@pytest.mark.parametrize(
+    "host", ["www.google.com", "google.com", "google.co.ma", "www.google.fr", "lens.google.com", "images.google.com:443"]
+)
+def test_walaa_never_works_on_google_search(host):
+    assert runner.never_here(host)
+
+
+@pytest.mark.parametrize("host", ["mail.google.com", "docs.google.com", "www.youtube.com", "googleblog.com", "notgoogle.com"])
+def test_other_google_sites_stay_possible(host):
+    assert not runner.never_here(host)
+
+
+def test_try_and_show_refuse_google_search(tmp_path, monkeypatch):
+    monkeypatch.setattr(runner, "headless_only", lambda: False)
+    monkeypatch.setattr(settings, "ai_ready", lambda: True)
+    client = TestClient(server.app, base_url="http://localhost:4317")
+    for path, extra in (("/teach/try", {"description": "find the best k-drama"}), ("/teach/show", {})):
+        r = client.post(path, json={"url": "https://www.google.com", "task": "x", "sites": ["www.google.com"], **extra})
+        assert r.status_code == 400 and "Google" in r.json()["detail"]
+    with pytest.raises(SystemExit):
+        attempt.try_task("find", "x", "https://www.google.com/search?q=a", [], ask=lambda *a, **k: {})
+    with pytest.raises(SystemExit):
+        runner.show_task("https://lens.google.com", "x", [])
+
+
+def test_the_ai_never_suggests_google_search(monkeypatch):
+    from walaa.ai import core
+
+    answer = {"task": "K-drama", "sites": ["www.google.com", "www.youtube.com", "lens.google.com"]}
+    monkeypatch.setattr(core, "ask_json", lambda *a, **k: answer)
+    assert core.understand_task("find the best kdrama")["sites"] == ["www.youtube.com"]
+
+
+def test_a_field_without_words_or_a_button_to_type_in_asks_the_ai_again():
+    s = attempt.decide({"do": "type", "number": 0, "text": " ", "say": ""}, [opt("Name", typing=True)])
+    assert s["kind"] == "retry" and s["field"] == 0
+    s = attempt.decide({"do": "type", "number": 0, "text": "hi", "say": ""}, [opt("Next")])
+    assert s["kind"] == "retry" and "field" not in s
+
+
+def test_closing_the_window_while_waiting_is_a_stop(tmp_path, monkeypatch):
+    from walaa.core import approvals
+
+    monkeypatch.setattr(approvals, "APPROVALS", tmp_path / "approvals")
+    a = approvals.create("try", 1, 3, "Click “Sign in”", "x", timeout_s=60)
+    assert runner.wait_in_window(a["id"], SimpleNamespace(pages=[])) == "stop"
+    assert approvals.get(a["id"])["status"] != "pending"  # gone from Needs you
+
+    class Tab:
+        def wait_for_timeout(self, ms):
+            approvals.decide(b["id"], "approve", "test")
+
+    b = approvals.create("try", 2, 3, "Click “Next”", "x", timeout_s=60)
+    assert runner.wait_in_window(b["id"], SimpleNamespace(pages=[Tab()])) == "approve"
+
+
+def test_searching_with_an_empty_box_types_the_search_first():
+    box = opt("Search", role="combobox", typing=True, search=True) | {"value": ""}
+    button = opt("Search", search=True)
+    s = attempt.decide({"do": "click", "number": 1, "text": "", "say": ""}, [box, button])
+    assert s["kind"] == "retry" and s["field"] == 0
+    s = attempt.decide({"do": "click", "number": 1, "text": "", "say": ""}, [box | {"value": "kdrama"}, button])
+    assert s["kind"] == "act"

@@ -39,6 +39,16 @@ def fill(template, values: dict):
     return re.sub(r"\{\{(\w+)\}\}", sub, template)
 
 
+GOOGLE_SEARCH = re.compile(r"^(?:www\.|lens\.|images\.)?google\.(?:com|[a-z]{2,3}|com?\.[a-z]{2})$")
+NEVER_HERE = "Walaa never works on Google search (google.com, Lens): for a web search, use Walaa search (a bloc's find step)."
+
+
+def never_here(host: str) -> bool:
+    """Sites Walaa never drives, records or acts on, whatever a skill or the AI says: Google
+    search and Lens (Gmail, Docs, YouTube… are other sites and stay possible)."""
+    return bool(GOOGLE_SEARCH.match((host or "").lower().split(":")[0]))
+
+
 def host_allowed(allowed: list, host: str) -> bool:
     return not allowed or any(host == h or host.endswith("." + h) for h in allowed)
 
@@ -291,7 +301,11 @@ def show_task(url: str, task: str, hosts: list, use_chromium: bool = False, wait
         raise SystemExit("Give an http(s) address, like https://www.youtube.com")
     if headless_only():
         raise SystemExit("Showing me needs a window, and this Walaa runs without a screen (Docker).")
-    hosts = [h for h in dict.fromkeys([*(h.strip().lower() for h in hosts if h.strip()), parsed.netloc.lower()])]
+    if never_here(parsed.netloc):
+        raise SystemExit(NEVER_HERE)
+    hosts = [
+        h for h in dict.fromkeys([*(h.strip().lower() for h in hosts if h.strip()), parsed.netloc.lower()]) if not never_here(h)
+    ]
     showme.SHOW_DONE.unlink(missing_ok=True)
     started = int(time.time() * 1000)
     with sync_playwright() as p:
@@ -351,6 +365,66 @@ def sign_in(url: str, use_chromium: bool = False, wait_s: float = 15 * 60) -> st
             context.close()
     print("✓ Done. Skills on this site now run signed in.", flush=True)
     return "done"
+
+
+def wait_in_window(approval_id: str, context, timer=time.sleep) -> str:
+    """Wait for your answer while the browser window stays alive (its events need the wait to
+    happen in it). Closing the window is a Stop: the question goes away from Needs you too."""
+    from walaa.core import approvals
+
+    class Closed(Exception):
+        pass
+
+    def nap(sec):
+        if not context.pages:
+            raise Closed
+        try:
+            context.pages[-1].wait_for_timeout(sec * 1000)
+        except Exception:
+            if not context.pages:
+                raise Closed
+            timer(sec)  # that tab closed, others are open: wait on
+
+    try:
+        return approvals.wait(approval_id, sleep=nap)
+    except Closed:
+        try:
+            approvals.decide(approval_id, "stop", by="walaa (window closed)")
+        except Exception:
+            pass
+        print("⏹ You closed the window: stopping.", flush=True)
+        return "stop"
+
+
+def replay(page, steps: list, values: dict, hosts: list) -> tuple[bool, str]:
+    """Do steps you showed elsewhere (in your Chrome) in this window too, so the run goes on from
+    the same place. Never a step that sends, pays or deletes, or one only you can type: those
+    already happened in Chrome, and doing them twice could send twice."""
+    if any(s.get("risky") or s.get("needsApproval") or s.get("secret") for s in steps):
+        return False, "it has a step that sends, pays, deletes or that only you can type, which I won't do twice"
+    for s in steps:
+        try:
+            if s["action"] == "goto":
+                url = fill(s["url"], values)
+                if not host_allowed(hosts, urlparse(url).netloc):
+                    return False, f"{urlparse(url).netloc} isn't one of this skill's sites"
+                page.goto(url, wait_until="domcontentloaded")
+            elif s["action"] in ("click", "fill", "select", "press"):
+                loc, _ = find(page, s.get("selectors") or [], s.get("label"), timeout_s=8)
+                if loc is None:
+                    return False, f"I couldn't find “{s.get('label') or s['description']}” here"
+                if s["action"] == "click":
+                    loc.click()
+                elif s["action"] == "fill":
+                    loc.fill(fill(s.get("value") or "", values))
+                elif s["action"] == "select":
+                    loc.select_option(fill(s.get("value") or "", values))
+                else:
+                    loc.press(s["key"])
+            settle(page, quiet_ms=1500)
+        except Exception as err:
+            return False, f"“{s['description']}” didn't work here ({str(err)[:80]})"
+    return True, ""
 
 
 def ask(question: str) -> str:
@@ -464,8 +538,9 @@ def run_skill(
 
         def show_me(kind: str, i: int, s: dict, why: str, entry: dict, asked: str | None = None) -> str:
             """Ask you to do it yourself in this window, watch, and keep what you showed as a
-            lesson. Returns approve (you did it) / skip / stop / expired."""
-            nonlocal page
+            lesson. Returns approve (you did it) / skip / stop / expired, or chrome: you did it in
+            Chrome and this window can't follow (the run stops)."""
+            nonlocal page, status
             from walaa.core import approvals
             from walaa.core.i18n import tr
             from walaa.skills import showme
@@ -481,25 +556,37 @@ def run_skill(
                 values,
                 source,
                 wait_approvals_s,
-                show_me={"kind": kind, "why": why},
+                show_me={"kind": kind, "why": why, "url": page.url, "hosts": skill["allowedHosts"]},
             )
             entry["approval"] = a["id"]
             print(f"🖐 {i}/{total} {why}: show me in the browser, then press “I did it” in Walaa.", flush=True)
-            decision = approvals.wait(
-                a["id"], sleep=lambda sec: (context.pages[-1] if context.pages else page).wait_for_timeout(sec * 1000)
-            )
-            raw = watcher.stop()
+            decision = wait_in_window(a["id"], context)
+            raw, elsewhere = watcher.stop(), watcher.elsewhere
+            chrome = (approvals.get(a["id"]) or {}).get("shownInChrome") if decision == "approve" else None
+            if chrome:  # you showed it in your Chrome, with the extension
+                raw, elsewhere = chrome.get("steps") or [], int(chrome.get("elsewhere") or 0)
             if context.pages:
                 page = context.pages[-1]  # you may have opened a tab: go on where you finished
             if decision == "approve":
                 steps = showme.to_steps(raw, skill["allowedHosts"], values)
                 if steps:
-                    lesson = showme.save(skill["name"], kind, i, steps, log_id, s["description"], watcher.elsewhere)
+                    lesson = showme.save(skill["name"], kind, i, steps, log_id, s["description"], elsewhere)
                     entry["lesson"] = lesson["id"]
                     log.setdefault("lessons", []).append(lesson["id"])
                     print(f"📝 I learned {len(steps)} step(s) from you. Keep them in the skill's page.", flush=True)
-                if watcher.elsewhere:
-                    print(f"   ({watcher.elsewhere} step(s) on other sites weren't kept.)", flush=True)
+                if elsewhere:
+                    print(f"   ({elsewhere} step(s) on other sites weren't kept.)", flush=True)
+                if chrome:
+                    # It happened in Chrome, not in this window: do the same here to go on.
+                    done, why_not = replay(page, steps, values, skill["allowedHosts"])
+                    if not done:
+                        print(
+                            f"⏹ You did it in Chrome, and {why_not}: stopping here. Keep the lesson, then run it again.",
+                            flush=True,
+                        )
+                        entry["result"], status = "shown-in-chrome", "stopped"
+                        return "chrome"
+                    print(f"✓ I did what you showed me in Chrome here too ({len(steps)} step(s)).", flush=True)
             return decision
 
         start_at = max(1, min(int(start_at or 1), total or 1))
@@ -536,6 +623,10 @@ def run_skill(
                     here = urlparse(fill(s["url"], values)).netloc
                 else:
                     here = urlparse(page.url).netloc or s.get("host") or ""
+                if never_here(here):
+                    print(f"✋ {n} {s['description']}: {NEVER_HERE} Stopping.")
+                    entry["result"], status = "blocked-site", "stopped"
+                    break
                 if not host_allowed(skill["allowedHosts"], here):
                     print(f"✋ {n} {s['description']}: {here} isn't a site this skill was taught on. Stopping.")
                     entry["result"], status = "blocked-site", "stopped"

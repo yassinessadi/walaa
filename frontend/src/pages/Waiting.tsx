@@ -3,7 +3,8 @@ import PanToolOutlined from "@mui/icons-material/PanToolOutlined";
 import SkipNextOutlined from "@mui/icons-material/SkipNextOutlined";
 import StopCircleOutlined from "@mui/icons-material/StopCircleOutlined";
 import { Alert, Box, Button, Card, CardActions, CardContent, Chip, Stack, TextField, Typography } from "@mui/material";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { toExtension } from "../extension";
 import { api, type Approval } from "../api";
 import { useMe, useRole } from "../auth";
 import { usePendingContext } from "../Shell";
@@ -28,6 +29,55 @@ export function Question({ a, onDone }: { a: Approval; onDone: () => void }) {
   const [error, setError] = useState("");
   const values = Object.entries(a.values ?? {});
   const [draft, setDraft] = useState<Draft | null>(() => (a.review ? draftOf(a.review) : null));
+  // "Show me in Chrome": the extension records the step in your own Chrome instead.
+  const [extId, setExtId] = useState<string | null>(null);
+  const [inChrome, setInChrome] = useState(false);
+  useEffect(() => {
+    if (!a.showMe?.url) return;
+    api
+      .extension()
+      .then((e) => setExtId(e.connected && e.id ? e.id : null))
+      .catch(() => {});
+  }, [a.showMe?.url]);
+
+  async function showInChrome() {
+    if (!extId || !a.showMe?.url) return;
+    setBusy(true);
+    setError("");
+    try {
+      const r = await toExtension<{ ok: boolean; error?: string; needs?: string[] }>(extId, {
+        kind: "walaa-show",
+        approval: a.id,
+        task: a.skill,
+        hosts: a.showMe.hosts ?? [],
+        url: a.showMe.url,
+      });
+      if (r?.needs?.length) {
+        await toExtension(extId, { kind: "walaa-allow", hosts: r.needs }).catch(() => {});
+        setError(t("Allow these sites for Walaa in the Chrome tab that opened, then press Show me in Chrome again."));
+      } else if (!r?.ok) setError(t(r?.error || "The extension didn't answer"));
+      else setInChrome(true);
+    } catch (err) {
+      setError(err instanceof Error ? t(err.message) : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function doneInChrome() {
+    if (!extId) return;
+    setBusy(true);
+    setError("");
+    try {
+      const r = await toExtension<{ ok: boolean; error?: string }>(extId, { kind: "walaa-show-done" });
+      if (!r?.ok) setError(t(r?.error || "The extension didn't answer"));
+      else onDone();
+    } catch (err) {
+      setError(err instanceof Error ? t(err.message) : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function decide(decision: Decision) {
     setBusy(true);
@@ -61,8 +111,19 @@ export function Question({ a, onDone }: { a: Approval; onDone: () => void }) {
           <Alert severity="info" icon={<PanToolOutlined />} sx={{ mb: 1.5 }}>
             <b>{a.showMe.kind === "add" ? t("Show me what comes next") : t("Show me this step")}</b>
             <br />
-            {t(
-              "Do it yourself in Walaa's browser window (it says “Walaa is watching”), then press “I did it”. I learn what you did; you keep it in the skill after the run.",
+            {inChrome
+              ? t(
+                  "Do it in the Chrome tab that opened (only this skill's sites are recorded), then press “I did it”. Walaa's window then does the same and goes on.",
+                )
+              : t(
+                  "Do it yourself in Walaa's browser window (it says “Walaa is watching”), then press “I did it”. I learn what you did; you keep it in the skill after the run.",
+                )}
+            {extId && !inChrome && (
+              <Box sx={{ mt: 1 }}>
+                <Button size="small" variant="outlined" disabled={busy} onClick={() => void showInChrome()}>
+                  {t("Show me in Chrome instead")}
+                </Button>
+              </Box>
             )}
           </Alert>
         )}
@@ -135,7 +196,7 @@ export function Question({ a, onDone }: { a: Approval; onDone: () => void }) {
           variant="contained"
           startIcon={<DoneOutlined />}
           disabled={busy || locked || (!!a.stepUp && (!password || (local && !username)))}
-          onClick={() => decide("approve")}
+          onClick={() => (inChrome ? void doneInChrome() : void decide("approve"))}
         >
           {a.showMe ? t("I did it") : a.review ? t("Looks good, go on") : t("Yes, do it")}
         </Button>

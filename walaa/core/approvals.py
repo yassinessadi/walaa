@@ -80,6 +80,9 @@ def create(
     if show_me:
         # "show me this step": you do it in Walaa's browser, approve = "I did it" (showme.py)
         approval["showMe"] = {"kind": show_me["kind"], "why": str(show_me.get("why") or "")[:300]}
+        if show_me.get("url"):  # where to show it in Chrome instead (the extension opens it)
+            approval["showMe"]["url"] = str(show_me["url"])[:2000]
+            approval["showMe"]["hosts"] = [str(h) for h in show_me.get("hosts") or []][:20]
     if run:
         approval["run"] = run  # the bloc run asking (so the editor shows its own questions)
     if review is not None:
@@ -97,6 +100,21 @@ def get(approval_id: str) -> dict | None:
         return read_json(path_of(approval_id))
     except KeyError:
         return None
+
+
+def shown_in_chrome(approval_id: str, steps: list, elsewhere: int = 0) -> dict:
+    """What you showed in Chrome for a "show me" question (the extension recorded it), then
+    the question is answered: "I did it". The run reads the steps and learns from them."""
+    approval = get(approval_id)
+    if approval is None:
+        raise KeyError(approval_id)
+    if not approval.get("showMe"):
+        raise ValueError("this question isn't a “show me”")
+    if approval["status"] != "pending":
+        raise NotPending(approval["status"])
+    approval["shownInChrome"] = {"steps": steps, "elsewhere": int(elsewhere)}
+    write_json(path_of(approval_id), approval)
+    return decide(approval_id, "approve", by="chrome")
 
 
 def list_all(status: str | None = None) -> list:
