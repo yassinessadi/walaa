@@ -36,6 +36,7 @@ import { messageOf, useNotify } from "../notify";
 import { friendlyError, plural, when } from "../words";
 import SaveResults from "../components/SaveResults";
 import ByPicture from "./find/ByPicture";
+import PageReportDialog from "./find/PageReport";
 import Result, { KIND_ICON } from "./find/Result";
 import { t } from "../i18n";
 
@@ -202,6 +203,7 @@ function ByWords() {
   const [past, setPast] = useState<{ id: string; query: string; count: number; at: string }[]>([]);
   const [filter, setFilter] = useState("");
   const [pages, setPages] = useState<GivenPage[]>([]);
+  const [reporting, setReporting] = useState<GivenPage | null>(null);
   const [ask, setAsk] = useState<null | "one" | "all">(null);
   const [job, setJob] = useState<FindJob | null>(null);
   const pageIds = useRef("");
@@ -675,6 +677,7 @@ function ByWords() {
         </Stack>
 
         <Stack spacing={2.5}>
+          <PageReportDialog page={reporting} onClose={() => setReporting(null)} />
           <Paper variant="outlined" sx={{ p: 2 }}>
             <Typography variant="h6" gutterBottom>
               {t("Pages you gave Walaa")}
@@ -705,6 +708,15 @@ function ByWords() {
                         sx={{ mt: 0.5 }}
                       >
                         {t("Find in this page")}
+                      </Button>{" "}
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        disabled={!health?.aiReady}
+                        onClick={() => setReporting(p)}
+                        sx={{ mt: 0.5 }}
+                      >
+                        {t("Report")}
                       </Button>
                     </Box>
                   </Box>

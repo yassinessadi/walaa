@@ -108,9 +108,10 @@ chrome.permissions.onAdded.addListener(() => {
 chrome.permissions.onRemoved.addListener(hello);
 
 // The match patterns for a site and its subdomains (ports aren't part of a pattern).
+// Written out per scheme: Chrome refuses to grant "*://" (the manifest lists https and http).
 const originsOf = (host) => {
   const h = host.split(":")[0];
-  return [`*://${h}/*`, `*://*.${h}/*`];
+  return ["https", "http"].flatMap((s) => [`${s}://${h}/*`, `${s}://*.${h}/*`]);
 };
 
 function updateBadge(session) {
@@ -236,6 +237,13 @@ async function startSession(msg) {
 
 async function stopAndSave(session, reply) {
   const recording = { ...session, endedAt: Date.now() };
+  if (session.lessonFor === "drive") {
+    // Watching for a try or a run in Chrome: Walaa takes the steps itself when it needs them.
+    // Pressed here, that run is over (or will ask again): just stop watching.
+    await setSession(null);
+    await stopRecorder();
+    return reply({ ok: true, saved: null });
+  }
   try {
     const res = session.lessonFor
       ? await walaa(`/approvals/${session.lessonFor}/shown`, {
@@ -254,7 +262,14 @@ async function stopAndSave(session, reply) {
       await stopRecorder();
       return reply({ ok: false, error: "The run isn't waiting for this any more." });
     }
-    if (res.status === 401) throw new Error("Walaa asks for sign-in: paste an access token under “Connection” in this popup");
+    if (res.status === 401) {
+      // Keep the session (nothing is lost); say what to do, not "couldn't reach".
+      return reply({
+        ok: false,
+        error: "Walaa asks for sign-in: paste an access token with the member role under “Connection” in this popup, then press Done again.",
+        recording,
+      });
+    }
     if (res.status === 403) {
       const why = (await res.json().catch(() => ({}))).detail || "Walaa said no";
       await setSession(null);
@@ -380,6 +395,23 @@ chrome.runtime.onMessageExternal.addListener((msg, sender, reply) => {
     reply({ ok: true, version: chrome.runtime.getManifest().version });
     return false;
   }
+  if (msg?.kind === "walaa-watch-status") {
+    // Is it really watching? (Walaa's screen asks, in case Walaa missed the stop.)
+    getSession().then((session) => reply({ ok: true, watching: !!session }));
+    return true;
+  }
+  if (msg?.kind === "walaa-watch-done" || msg?.kind === "walaa-watch-discard") {
+    // The buttons on Walaa's "watching" screen: the same as Done / Throw this away in the popup.
+    queue.then(async () => {
+      const session = await getSession();
+      if (!session) return reply({ ok: true, saved: null });
+      if (msg.kind === "walaa-watch-done") return stopAndSave(session, reply);
+      await setSession(null);
+      await stopRecorder();
+      reply({ ok: true, saved: null });
+    });
+    return true;
+  }
   if (msg?.kind === "walaa-visit") {
     visit(msg.urls).then(reply, (e) => reply({ ok: false, error: String(e?.message || e) }));
     return true;
@@ -450,7 +482,7 @@ async function visit(urls) {
   urls = urls.filter((u) => allowedBy(hostOf(u)));
   const needs = [];
   for (const h of hosts.filter(allowedBy)) {
-    const ok = await chrome.permissions.contains({ origins: [`*://${h.split(":")[0]}/*`] });
+    const ok = await chrome.permissions.contains({ origins: [`https://${h.split(":")[0]}/*`] });
     if (!ok) needs.push(h);
   }
   if (needs.length) return { ok: false, needs, refused };

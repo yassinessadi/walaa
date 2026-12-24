@@ -1,9 +1,10 @@
 import CheckOutlined from "@mui/icons-material/CheckOutlined";
 import FiberManualRecord from "@mui/icons-material/FiberManualRecord";
 import LockOutlined from "@mui/icons-material/LockOutlined";
-import { Box, Button, Chip, Stack, Typography } from "@mui/material";
+import { Alert, Box, Button, Chip, Stack, Typography } from "@mui/material";
 import { useEffect, useState } from "react";
 import { api, type WatchSession } from "./api";
+import { toExtension } from "./extension";
 import { t } from "./i18n";
 
 /** While the extension records, the whole app turns dark and says exactly what is being watched. */
@@ -11,6 +12,64 @@ export default function WatchOverlay() {
   const [w, setW] = useState<WatchSession | null>(null);
   const [hiddenFor, setHiddenFor] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now());
+  const [said, setSaid] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  // Walaa may have missed the extension's stop (it couldn't reach Walaa then): ask the extension
+  // itself, and close this screen when it isn't watching any more.
+  const watching = !!w;
+  useEffect(() => {
+    if (!watching) return;
+    let stop = false;
+    const check = async () => {
+      try {
+        const e = await api.extension();
+        if (!e.connected || !e.id) return;
+        const r = await toExtension<{ ok: boolean; watching: boolean }>(e.id, { kind: "walaa-watch-status" });
+        if (!stop && r?.ok && !r.watching) {
+          await api.clearWatch().catch(() => {});
+          setW((now) => {
+            if (now) setHiddenFor(now.startedAt); // even if Walaa still remembers it
+            return null;
+          });
+        }
+      } catch {
+        // an older extension or Chrome not reachable: trust what Walaa was told
+      }
+    };
+    void check();
+    const timer = window.setInterval(check, 10000);
+    return () => {
+      stop = true;
+      window.clearInterval(timer);
+    };
+  }, [watching]);
+
+  /** Done (keep what was shown) or stop without saving: asked of the extension itself. */
+  async function finish(keep: boolean) {
+    setBusy(true);
+    setSaid("");
+    try {
+      const e = await api.extension();
+      if (!e.connected || !e.id) throw new Error("not connected");
+      const r = await toExtension<{ ok: boolean; error?: string; saved?: { steps: number } | null }>(e.id, {
+        kind: keep ? "walaa-watch-done" : "walaa-watch-discard",
+      });
+      if (!r?.ok) {
+        setSaid(t(r?.error || "The extension couldn't stop."));
+        return;
+      }
+      await api.clearWatch().catch(() => {});
+      setW(null);
+    } catch {
+      // an older extension, or Chrome isn't reachable from here: close this screen, say where to stop it
+      await api.clearWatch().catch(() => {});
+      setSaid(t("I couldn't reach the extension. In Chrome, click the Walaa icon → “Throw this away” (or Done)."));
+      setHiddenFor(w?.startedAt ?? null);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   useEffect(() => {
     let stop = false;
@@ -29,7 +88,16 @@ export default function WatchOverlay() {
     };
   }, []);
 
-  if (!w || hiddenFor === w.startedAt) return null;
+  if (!w || hiddenFor === w.startedAt)
+    return said ? (
+      <Alert
+        severity="info"
+        onClose={() => setSaid("")}
+        sx={{ position: "fixed", bottom: 16, insetInlineStart: 16, zIndex: 2000 }}
+      >
+        {said}
+      </Alert>
+    ) : null;
   const s = Math.max(0, Math.floor((now - new Date(w.startedAt).getTime()) / 1000));
   const timer = `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
   const tile = { p: 2, borderRadius: 2, border: 1, borderColor: "rgba(255,255,255,.15)" };
@@ -68,13 +136,26 @@ export default function WatchOverlay() {
             sx={{ bgcolor: "rgba(239,68,68,.15)", color: "inherit" }}
           />
           <Typography variant="body2" sx={{ opacity: 0.7 }}>
-            {t("When you finish, press “Done, I finished” in the Walaa icon.")}
+            {t("When you finish, press “Done, I finished” here or in the Walaa icon.")}
           </Typography>
         </Stack>
-        <Button variant="outlined" color="inherit" onClick={() => setHiddenFor(w.startedAt)}>
-          {t("Hide")}
-        </Button>
+        <Stack direction="row" spacing={1}>
+          <Button variant="contained" color="success" disabled={busy} onClick={() => void finish(true)}>
+            {t("Done, I finished")}
+          </Button>
+          <Button variant="outlined" color="error" disabled={busy} onClick={() => void finish(false)}>
+            {t("Stop without saving")}
+          </Button>
+          <Button variant="outlined" color="inherit" onClick={() => setHiddenFor(w.startedAt)}>
+            {t("Hide")}
+          </Button>
+        </Stack>
       </Stack>
+      {said && (
+        <Alert severity="warning" sx={{ mb: 2 }} onClose={() => setSaid("")}>
+          {said}
+        </Alert>
+      )}
       <Typography variant="h4" sx={{ fontWeight: 700, mb: 4 }}>
         {w.task || t("Watching")}
       </Typography>

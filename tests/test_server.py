@@ -259,6 +259,9 @@ def test_watch_never_shows_secret_values(client, monkeypatch):
     assert w["startedAt"].startswith("2026-12-20")
     client.post("/watch", json={"session": None}, headers={"Origin": EXT})
     assert client.get("/watch").json() is None
+    client.post("/watch", json={"session": session}, headers={"Origin": EXT})
+    assert client.post("/watch/clear").json() == {"watching": False}  # the screen's own Stop
+    assert client.get("/watch").json() is None
 
 
 def test_finds_api(client, tmp_path, monkeypatch):

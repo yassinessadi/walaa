@@ -295,3 +295,23 @@ def test_an_unknown_host_says_how_to_allow_it(env, capsys):
     server.STATE.pop("setupShown", None)
     elsewhere().get("/auth/me")  # Docker on this computer: the browser comes through Docker's network
     assert accounts.setup_code() in capsys.readouterr().out
+
+
+def test_the_extension_reads_why_it_was_refused_not_a_cors_error(env):
+    owner_and_member()
+    ali = accounts.list_users()[1]
+    viewer, _ = accounts.make_token(ali, "Chrome extension", "viewer")
+    member, _ = accounts.make_token(ali, "Chrome extension 2", "member")
+    ext = {"Origin": "chrome-extension://" + "a" * 32}
+    hello = {"version": "0.12.0", "granted": []}
+    r = here().post("/extension/hello", json=hello, headers=ext)  # no token: sign in first
+    assert r.status_code == 401 and r.headers["access-control-allow-origin"] == ext["Origin"]
+    r = here().post("/extension/hello", json=hello, headers={**ext, "Authorization": f"Bearer {viewer}"})
+    assert r.status_code == 403 and r.headers["access-control-allow-origin"] == ext["Origin"]
+    assert "member role" in r.json()["detail"]
+    r = here().post("/extension/hello", json=hello, headers={**ext, "Authorization": f"Bearer {member}"})
+    assert r.status_code == 200 and r.headers["access-control-allow-origin"] == ext["Origin"]
+    r = here().post(
+        "/extension/hello", json=hello, headers={"Origin": "https://evil.example", "Authorization": f"Bearer {member}"}
+    )
+    assert r.status_code == 403 and "access-control-allow-origin" not in r.headers  # other sites still get nothing

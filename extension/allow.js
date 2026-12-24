@@ -14,8 +14,15 @@ if (forSkill) {
 const list = document.getElementById("hosts");
 for (const h of hosts) list.append(Object.assign(document.createElement("li"), { textContent: h }));
 document.getElementById("yes").addEventListener("click", async () => {
-  const origins = hosts.map((h) => `*://${h.split(":")[0]}/*`);
-  const yes = origins.length ? await chrome.permissions.request({ origins }) : false;
+  // per scheme: Chrome refuses to grant "*://" (the manifest lists https and http)
+  const origins = hosts.flatMap((h) => ["https", "http"].flatMap((s) => [`${s}://${h.split(":")[0]}/*`, `${s}://*.${h.split(":")[0]}/*`]));
+  let yes = false;
+  try {
+    yes = origins.length ? await chrome.permissions.request({ origins }) : false;
+  } catch (e) {
+    document.getElementById("done").textContent = `Chrome said: ${e?.message || e}`;
+    return;
+  }
   document.getElementById("done").textContent = yes
     ? "Allowed. Go back to Walaa: it goes on by itself."
     : forSkill

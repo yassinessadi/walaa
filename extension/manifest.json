@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Walaa",
   "short_name": "Walaa",
-  "version": "0.12.0",
+  "version": "0.12.5",
   "description": "Show Walaa a task once on the sites you allow, or hand it the page you are on. Nothing is allowed until you say so.",
   "permissions": ["storage", "scripting", "contextMenus", "activeTab", "alarms"],
   "optional_permissions": ["webNavigation"],

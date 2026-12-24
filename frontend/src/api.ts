@@ -1352,6 +1352,33 @@ export interface Find {
 }
 
 /** A page the person gave Walaa from the extension (Read this page for Walaa). */
+/** Read this page and report (walaa/find/report.py). */
+export interface PageReport {
+  id: string;
+  page: string;
+  url: string;
+  pageTitle: string;
+  question: string;
+  title: string;
+  summary: string;
+  points: string[];
+  table: { columns: string[]; rows: string[][] };
+  at: number;
+  cut?: boolean;
+}
+
+export interface ReportSummary {
+  id: string;
+  title: string;
+  question: string;
+  url: string;
+  pageTitle: string;
+  at: number;
+  rows: number;
+}
+
+export const reportFileUrl = (id: string, kind: "csv" | "md") => `/reports/${encodeURIComponent(id)}/report.${kind}`;
+
 export interface GivenPage {
   id: string;
   title: string;
@@ -1642,6 +1669,7 @@ export const api = {
     call<{ showing: boolean; last: string | null; task: string; mode: "show" | "try"; lines: string[] }>("GET", "/teach/show"),
   showDone: () => call<{ showing: boolean }>("POST", "/teach/show/done"),
   watch: () => call<WatchSession | null>("GET", "/watch"),
+  clearWatch: () => call<{ watching: boolean }>("POST", "/watch/clear"),
   find: (request: FindRequest) => call<Find>("POST", "/finds", request),
   startFind: (request: FindRequest) => call<FindJob>("POST", "/finds/start", request),
   findJobs: () => call<FindJob[]>("GET", "/finds/jobs"),
@@ -1726,6 +1754,9 @@ export const api = {
     call<PictureFind>("POST", `/finds/picture/${encodeURIComponent(id)}/finish`, { request, items }),
   pages: () => call<GivenPage[]>("GET", "/pages"),
   deletePage: (id: string) => call<unknown>("DELETE", `/pages/${encodeURIComponent(id)}`),
+  pageReport: (id: string, question: string) => call<PageReport>("POST", `/pages/${encodeURIComponent(id)}/report`, { question }),
+  reports: () => call<ReportSummary[]>("GET", "/reports"),
+  report: (id: string) => call<PageReport>("GET", `/reports/${encodeURIComponent(id)}`),
   setAi: (body: {
     provider: string;
     model?: string;

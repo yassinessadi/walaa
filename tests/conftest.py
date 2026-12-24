@@ -84,6 +84,9 @@ def private_settings(tmp_path, monkeypatch):
     monkeypatch.setattr(bloc, "BLOC_RUNS", tmp_path / "blocs" / "runs")
     monkeypatch.setattr(bloc, "MADE", tmp_path / "blocs" / "made")
     monkeypatch.setattr(pages, "PAGES", tmp_path / "pages")
+    from walaa.find import report
+
+    monkeypatch.setattr(report, "REPORTS", tmp_path / "reports")
     monkeypatch.setattr(bloc, "MEMORY", tmp_path / "blocs" / "memory")
     monkeypatch.setattr(store, "TRASH", tmp_path / "trash")
     monkeypatch.setattr(approvals, "APPROVALS", tmp_path / "approvals")

@@ -161,6 +161,13 @@ export function Tokens({ everyone = false }: { everyone?: boolean }) {
                 </MenuItem>
               ))}
             </TextField>
+            {role === "viewer" && /extension|chrome|إضافة/i.test(label) && (
+              <Alert severity="warning">
+                {tr(
+                  "The Chrome extension needs the member role: it sends what it records and runs skills. A viewer token only lets it look.",
+                )}
+              </Alert>
+            )}
             <TextField select label={tr("Ends")} value={days} onChange={(e) => setDays(Number(e.target.value))}>
               <MenuItem value={0}>{tr("Never (until you stop it)")}</MenuItem>
               <MenuItem value={30}>{tr("In 30 days")}</MenuItem>

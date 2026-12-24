@@ -100,8 +100,6 @@ def _stopping():
 
 
 app = FastAPI(title="Walaa", version=__version__, lifespan=lifespan)
-# Only the extension needs cross-origin access; the dashboard is same-origin.
-app.add_middleware(CORSMiddleware, allow_origin_regex=r"^chrome-extension://[a-p]{32}$", allow_methods=["*"], allow_headers=["*"])
 
 
 def host_of(value: str) -> str:
@@ -204,6 +202,11 @@ async def guard(request: Request, call_next):
                 return JSONResponse({"detail": translate("Sign in first"), "signIn": True}, status_code=401)
             refused = accounts.allowed(user["role"], method, path)
             if refused:
+                if user["role"] == "viewer" and user.get("token") and re.fullmatch(r"chrome-extension://[a-p]{32}", origin or ""):
+                    refused = (
+                        "This access token only lets the extension look (viewer). Make one with the member role "
+                        "(Settings → Your access tokens) and paste it in the extension's popup."
+                    )
                 return JSONResponse({"detail": translate(refused)}, status_code=403)
     response = await call_next(request)
     if method not in ("GET", "HEAD") and not QUIET.fullmatch(path) and (user or accounts.has_accounts()):
@@ -215,6 +218,12 @@ async def guard(request: Request, call_next):
             via=(user or {}).get("token"),
         )
     return response
+
+
+# Only the extension needs cross-origin access; the dashboard is same-origin. Added after the
+# guard so it wraps it: the guard's "sign in first" or "no" reaches the extension readable,
+# instead of a CORS error that hides why.
+app.add_middleware(CORSMiddleware, allow_origin_regex=r"^chrome-extension://[a-p]{32}$", allow_methods=["*"], allow_headers=["*"])
 
 
 def who_did(request: Request) -> str:
@@ -2143,6 +2152,13 @@ async def update_watch(request: Request):
     return {"watching": True}
 
 
+@app.post("/watch/clear")
+def clear_watch():
+    """Close the "watching" screen when the extension can't be reached to say it stopped."""
+    WATCH.update(session=None, at=time.time())
+    return {"watching": False}
+
+
 @app.get("/watch")
 def get_watch():
     if WATCH["session"] and time.time() - WATCH["at"] > 3 * 3600:
@@ -2209,6 +2225,85 @@ def delete_page(page_id: str):
     if not pages.delete(page_id):
         raise HTTPException(404, "No such page")
     return {"deleted": page_id}
+
+
+class ReportAsk(BaseModel):
+    question: str = Field("", max_length=500)  # empty: sum the page up
+
+
+@app.post("/pages/{page_id}/report")
+def page_report(page_id: str, body: ReportAsk, request: Request):
+    """Read this page and report: the AI answers your question from the page (or sums it up)."""
+    from urllib.parse import urlsplit
+
+    from walaa.find import pages, report
+
+    page = pages.get(page_id)
+    if page is None:
+        raise HTTPException(404, "No such page: read it again with the extension.")
+    if from_extension(request):
+        refused = extension_refuses("read", [urlsplit(page["url"]).netloc])
+        if refused:
+            raise HTTPException(403, refused)
+    try:
+        return report.make(page_id, body.question)
+    except report.ReportError as err:
+        raise HTTPException(400, str(err))
+    except Exception as err:  # the AI couldn't answer
+        raise HTTPException(502, f"The AI couldn't read the page: {str(err)[:200]}")
+
+
+@app.get("/reports")
+def reports_list():
+    from walaa.find import report
+
+    return report.list_reports()
+
+
+def one_report(report_id: str) -> dict:
+    from walaa.find import report
+
+    r = report.get(report_id)
+    if r is None:
+        raise HTTPException(404, "No such report")
+    return r
+
+
+@app.get("/reports/{report_id}")
+def report_get(report_id: str):
+    return one_report(report_id)
+
+
+@app.get("/reports/{report_id}/report.{kind}")
+def report_file(report_id: str, kind: str):
+    """The report to download: .csv (its table, for Excel) or .md (all of it)."""
+    from fastapi.responses import Response
+
+    from walaa.find import report
+
+    r = one_report(report_id)
+    if kind == "csv":
+        return Response(
+            report.as_csv(r),
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="report-{report_id}.csv"'},
+        )
+    if kind == "md":
+        return Response(
+            report.as_markdown(r),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="report-{report_id}.md"'},
+        )
+    raise HTTPException(404, "Ask for report.csv or report.md")
+
+
+@app.delete("/reports/{report_id}")
+def report_delete(report_id: str):
+    from walaa.find import report
+
+    if not report.delete(report_id):
+        raise HTTPException(404, "No such report")
+    return {"deleted": report_id}
 
 
 class PictureIn(BaseModel):

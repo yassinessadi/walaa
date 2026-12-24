@@ -381,6 +381,25 @@ const ar: Dict = {
   "Let Walaa try it in my Chrome": "دع ولاء تجرّبها في Chrome الخاص بي",
   "To try it in your Chrome, update the Walaa extension ({have} → {want}): chrome://extensions, then ⟳ on Walaa.":
     "لتجرّبها في Chrome، حدّث إضافة ولاء ({have} ← {want}): افتح chrome://extensions ثم اضغط ⟳ على ولاء.",
+  "The Chrome extension needs the member role: it sends what it records and runs skills. A viewer token only lets it look.":
+    "إضافة Chrome تحتاج دور «عضو»: فهي ترسل ما تسجّله وتشغّل المهارات. رمز «مشاهد» يسمح لها بالمشاهدة فقط.",
+  "You asked: {q}": "سألت: {q}",
+  "The page was long: Walaa read its start.": "كانت الصفحة طويلة: قرأت ولاء بدايتها.",
+  "Download for Excel (CSV)": "نزّله لـ Excel ‏(CSV)",
+  "Download as text (Markdown)": "نزّله نصًا (Markdown)",
+  "Open the page": "افتح الصفحة",
+  "Read this page and report": "اقرأ هذه الصفحة واكتب تقريرًا",
+  "What do you want to know? (empty: sum it up)": "ماذا تريد أن تعرف؟ (اتركه فارغًا للتلخيص)",
+  "e.g. list the products with their prices": "مثلًا: اذكر المنتجات مع أسعارها",
+  "Earlier reports on this page": "تقارير سابقة عن هذه الصفحة",
+  "The page's text goes to the AI chosen in Settings (with a local model it stays on this computer). It answers from the page only.":
+    "يُرسل نص الصفحة إلى الذكاء الاصطناعي المختار في الإعدادات (مع نموذج محلي يبقى على هذا الحاسوب). يجيب من الصفحة فقط.",
+  "Ask again": "اسأل مرة أخرى",
+  "Stop without saving": "أوقف دون حفظ",
+  "The extension couldn't stop.": "لم تستطع الإضافة أن تتوقف.",
+  "I couldn't reach the extension. In Chrome, click the Walaa icon → “Throw this away” (or Done).":
+    "لم أستطع الوصول إلى الإضافة. في Chrome اضغط أيقونة ولاء ← «Throw this away» (أو Done).",
+  "When you finish, press “Done, I finished” here or in the Walaa icon.": "حين تنتهي اضغط «انتهيت» هنا أو في أيقونة ولاء.",
   "Add a title…": "أضف عنواناً…",
   Add: "أضف",
   "Nothing is “{status}”.": "لا شيء بحالة «{status}».",

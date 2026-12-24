@@ -30,9 +30,10 @@ let pending = null;
 // Walaa's policy (what the extension may do, and where), read when the popup opens. Chrome's
 // permission prompt must come straight from your click, so the click checks this copy.
 let rules = { teach: true, read: true, sites: [] };
+// Written out per scheme: Chrome refuses to grant "*://" (the manifest lists https and http).
 const originsOf = (host) => {
   const h = host.split(":")[0];
-  return [`*://${h}/*`, `*://*.${h}/*`];
+  return ["https", "http"].flatMap((s) => [`${s}://${h}/*`, `${s}://*.${h}/*`]);
 };
 const walaaAllows = (host) => {
   const h = host.split(":")[0].replace(/^www\./, "");
@@ -113,7 +114,8 @@ function readThisPage() {
   };
 }
 
-async function readPage() {
+// sum: also ask Walaa's AI to sum the page up, and show it here ("Summarize this page").
+async function readPage(sum = false) {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!rules.read) return message("Reading a page is turned off in Walaa.");
   try {
@@ -121,9 +123,10 @@ async function readPage() {
   } catch {
     return message("Open a web page first.");
   }
-  const btn = $("readPage");
+  const btn = $(sum ? "sumPage" : "readPage");
+  const label = btn.textContent;
   btn.disabled = true;
-  btn.textContent = "Reading…";
+  btn.textContent = sum ? "Reading and summing up…" : "Reading…";
   try {
     const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: readThisPage });
     const res = await walaa("/pages", {
@@ -135,20 +138,34 @@ async function readPage() {
     if (res.status === 401) throw new Error("Walaa asks for sign-in: paste an access token under “Connection” below");
     if (res.status === 403) throw new Error(data.detail || "Walaa said no");
     if (!res.ok) throw new Error(data.detail || `Walaa answered ${res.status}`);
-    message(`Walaa has this page ✓ (${data.links} links).\nOpen Walaa → Find for me and press “Find in this page”.`);
-    btn.textContent = "Read again";
+    if (sum) {
+      const r = await walaa(`/pages/${encodeURIComponent(data.id)}/report`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ question: "" }),
+      });
+      const report = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(report.detail || `Walaa answered ${r.status}`);
+      const points = (report.points || []).map((p) => `• ${p}`).join("\n");
+      message(`${report.summary}${points ? `\n\n${points}` : ""}\n\nThe full report (and its table for Excel) is in Walaa → Find for me → Report.`);
+      btn.textContent = label;
+    } else {
+      message(`Walaa has this page ✓ (${data.links} links).\nOpen Walaa → Find for me and press “Find in this page”.`);
+      btn.textContent = "Read again";
+    }
   } catch (err) {
     message(
       err.message.includes("Failed to fetch")
         ? "Couldn't reach Walaa. Start it with: python -m walaa server"
         : `Couldn't read this page: ${err.message}`,
     );
-    btn.textContent = "Read this page for Walaa";
+    btn.textContent = label;
   }
   btn.disabled = false;
 }
 
-$("readPage").addEventListener("click", readPage);
+$("readPage").addEventListener("click", () => readPage(false));
+$("sumPage").addEventListener("click", () => readPage(true));
 
 async function init() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -157,6 +174,7 @@ async function init() {
   $("token").placeholder = token ? `saved (…${token.slice(-4)})` : "wla_… (only if Walaa asks for sign-in)";
   const readable = /^https?:/.test(tab?.url || "") && !(tab.url || "").startsWith(server);
   $("readPage").disabled = !readable;
+  $("sumPage").disabled = !readable;
   if (!readable) $("readHint").textContent = "Open a web page first (a Google search, a shop…), then press this.";
   try {
     const url = new URL(tab.url);
@@ -238,7 +256,11 @@ $("stop").addEventListener("click", async () => {
   const res = await send({ kind: "walaa-stop" });
   if (res.ok) {
     show(null);
-    message(`Saved ${res.saved.steps} steps.\nNext, in VS Code's terminal:\npython -m walaa skill ${res.saved.file}`);
+    message(
+      res.saved
+        ? `Saved ${res.saved.steps} steps.\nNext, in VS Code's terminal:\npython -m walaa skill ${res.saved.file}`
+        : "Stopped watching.",
+    );
   } else {
     message(res.error);
     if (res.recording) {

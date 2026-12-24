@@ -322,5 +322,11 @@
   "👁 Looking at the page…": "👁 أنظر إلى الصفحة…",
   "Chrome didn't answer: is it open, with the Walaa extension 0.12.0 or newer?": "لم يُجب Chrome: هل هو مفتوح، وفيه إضافة ولاء 0.12.0 أو أحدث؟",
   "Allow Walaa on {sites} in Chrome first, then try again.": "اسمح لولاء بـ {sites} في Chrome أولًا، ثم حاول مرة أخرى.",
-  "Opening the task in your Chrome…": "أفتح المهمة في Chrome الخاص بك…"
+  "Opening the task in your Chrome…": "أفتح المهمة في Chrome الخاص بك…",
+  "This access token only lets the extension look (viewer). Make one with the member role (Settings → Your access tokens) and paste it in the extension's popup.": "رمز الوصول هذا يسمح للإضافة بالمشاهدة فقط (مشاهد). أنشئ رمزًا بدور «عضو» (الإعدادات ← رموز الوصول) والصقه في نافذة الإضافة.",
+  "No such page: read it again with the extension.": "لا توجد هذه الصفحة: اقرأها مرة أخرى بالإضافة.",
+  "Reading a page needs an AI: connect one in Settings.": "قراءة صفحة تحتاج ذكاءً اصطناعيًا: اربط واحدًا في الإعدادات.",
+  "The AI didn't say anything about this page. Try again, or ask a clearer question.": "لم يقل الذكاء الاصطناعي شيئًا عن هذه الصفحة. حاول مرة أخرى أو اسأل سؤالًا أوضح.",
+  "The AI couldn't read the page: {why}": "لم يستطع الذكاء الاصطناعي قراءة الصفحة: {why}",
+  "No such report": "لا يوجد هذا التقرير"
 }
