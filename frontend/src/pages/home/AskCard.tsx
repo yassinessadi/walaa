@@ -6,6 +6,7 @@ import { api, type Health, type Proposal, type SkillSummary } from "../../api";
 import { messageOf, useNotify } from "../../notify";
 import { useStored } from "../../useStored";
 import { friendlyError } from "../../words";
+import { t } from "../../i18n";
 
 const VERB: Record<string, string> = {
   open: "Open it",
@@ -44,11 +45,11 @@ export default function AskCard({
     return (
       <Paper variant="outlined" sx={{ p: 2.5 }}>
         <Typography variant="h6" gutterBottom>
-          Ask Walaa
+          {t("Ask Walaa")}
         </Typography>
         <Typography variant="body2" color="text.secondary">
-          <Link href="/app/settings">Connect an AI in Settings</Link> and tell Walaa what you want in your own words: it picks the
-          skill, the bloc or the search for you.
+          <Link href="/app/settings">{t("Connect an AI in Settings")}</Link>{" "}
+          {t("and tell Walaa what you want in your own words: it picks the skill, the bloc or the search for you.")}
         </Typography>
       </Paper>
     );
@@ -82,14 +83,16 @@ export default function AskCard({
         say(`Running “${p.title}”.`);
       } else if (p.action === "run_bloc") {
         await api.runBloc(p.name!, values);
-        say(`Running “${p.title}”. Its output is under History → Blocs.`);
+        say(t("Running “{title}”. Its output is under History → Blocs.", { title: p.title }));
       } else if (p.action === "schedule_skill") {
         await api.addScheduleCron(p.name!, p.cron!, values);
-        say(`“${p.title}” will run ${p.when}.`);
+        say(t("“{title}” will run {when}.", { title: p.title, when: p.when }));
       } else if (p.action === "write_bloc") {
         const r = await api.writeBloc((p.text ?? p.wish ?? "").slice(0, 3000));
         say(
-          r.check?.ok ? "Here's your bloc. Read it, then Save or ▶ Run." : "Here's a first try: fix the marked step, then Save.",
+          r.check?.ok
+            ? t("Here's your bloc. Read it, then Save or ▶ Run.")
+            : t("Here's a first try: fix the marked step, then Save."),
         );
         navigate("/editor", { state: { draft: r.text } });
       } else if (p.action === "find") {
@@ -110,17 +113,19 @@ export default function AskCard({
   }
 
   const examples = [
-    ...(skills[0] ? [`Run “${skills[0].task.length > 40 ? `${skills[0].task.slice(0, 38)}…` : skills[0].task}”`] : []),
-    "Find a used PS5 in Rabat under 3000 DH",
-    "Every weekday at 9, check prices and tell me the cheapest",
-    ...(blocTitle ? [`What does “${blocTitle}” do?`] : []),
+    ...(skills[0]
+      ? [t("Run “{task}”", { task: skills[0].task.length > 40 ? `${skills[0].task.slice(0, 38)}…` : skills[0].task })]
+      : []),
+    t("Find a used PS5 in Rabat under 3000 DH"),
+    t("Every weekday at 9, check prices and tell me the cheapest"),
+    ...(blocTitle ? [t("What does “{name}” do?", { name: blocTitle })] : []),
   ];
 
   const p = proposal;
   return (
     <Paper variant="outlined" sx={{ p: 2.5 }}>
       <Stack direction="row" sx={{ justifyContent: "space-between", alignItems: "center", mb: 1.5 }}>
-        <Typography variant="h6">Ask Walaa</Typography>
+        <Typography variant="h6">{t("Ask Walaa")}</Typography>
         {p && (
           <Button
             size="small"
@@ -129,7 +134,7 @@ export default function AskCard({
               setAsked("");
             }}
           >
-            Clear
+            {t("Clear")}
           </Button>
         )}
       </Stack>
@@ -155,16 +160,16 @@ export default function AskCard({
               void ask(text);
             }
           }}
-          placeholder="What do you want done? Say it in your own words…"
-          slotProps={{ htmlInput: { maxLength: 1500, dir: "auto", "aria-label": "What do you want done?" } }}
+          placeholder={t("What do you want done? Say it in your own words…")}
+          slotProps={{ htmlInput: { maxLength: 1500, dir: "auto", "aria-label": t("What do you want done?") } }}
         />
         <Button type="submit" variant="contained" disabled={busy} sx={{ flexShrink: 0 }}>
-          {busy ? "Thinking…" : "Ask"}
+          {busy ? t("Thinking…") : t("Ask")}
         </Button>
       </Box>
       {busy && (
         <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-          {local ? "Your local model is thinking. Small models take a few seconds, bigger ones a minute." : "Thinking…"}
+          {local ? t("Your local model is thinking. Small models take a few seconds, bigger ones a minute.") : t("Thinking…")}
         </Typography>
       )}
       {!p && !busy && (
@@ -185,7 +190,7 @@ export default function AskCard({
           </Typography>
           {(p.action === "run_skill" || p.action === "run_bloc" || p.action === "schedule_skill") && (
             <Typography variant="body2" sx={{ mb: 1 }}>
-              {p.action === "run_bloc" ? "Bloc" : "Skill"}: <b>{p.title}</b>
+              {p.action === "run_bloc" ? t("Bloc") : t("Skill")}: <b>{p.title}</b>
               {p.when ? ` · ${p.when}` : ""}
             </Typography>
           )}
@@ -207,16 +212,16 @@ export default function AskCard({
             <>
               <FormControlLabel
                 control={<Checkbox size="small" checked={show} onChange={(e) => setShow(e.target.checked)} />}
-                label="Show the browser while it works"
+                label={t("Show the browser while it works")}
               />
               <Typography variant="body2" color="text.secondary">
-                Steps that send, pay, delete or publish still stop and ask you.
+                {t("Steps that send, pay, delete or publish still stop and ask you.")}
               </Typography>
             </>
           )}
           {p.action === "write_bloc" && (
             <Typography variant="body2" color="text.secondary">
-              Walaa writes a bloc for this and opens it in the editor. Nothing is saved or run until you say so.
+              {t("Walaa writes a bloc for this and opens it in the editor. Nothing is saved or run until you say so.")}
             </Typography>
           )}
           {p.action === "find" && (
@@ -232,7 +237,7 @@ export default function AskCard({
           )}
           {p.action === "teach" && (
             <Typography variant="body2">
-              New task: <b>{p.text}</b> — you show it once in Chrome; Walaa learns it as a skill.
+              {t("New task:")} <b>{p.text}</b> — {t("you show it once in Chrome; Walaa learns it as a skill.")}
             </Typography>
           )}
           {p.action === "unclear" && p.suggest && (
@@ -245,7 +250,7 @@ export default function AskCard({
                   disabled={busy}
                   onClick={() => act({ action: s, say: "", text: p.wish })}
                 >
-                  {s === "teach" ? "Show it once (new skill)" : "Write a bloc for it"}
+                  {s === "teach" ? t("Show it once (new skill)") : t("Write a bloc for it")}
                 </Button>
               ))}
             </Stack>
@@ -253,10 +258,10 @@ export default function AskCard({
           {VERB[p.action] && (
             <Stack direction="row" spacing={1} sx={{ mt: 1.5 }}>
               <Button variant="contained" size="small" disabled={busy} onClick={() => act(p)}>
-                {VERB[p.action]}
+                {t(VERB[p.action])}
               </Button>
               <Button size="small" onClick={() => setProposal(null)}>
-                Not this
+                {t("Not this")}
               </Button>
             </Stack>
           )}
@@ -264,8 +269,10 @@ export default function AskCard({
       )}
       <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 1.5 }}>
         {local
-          ? "Your local model reads this on your computer. Nothing runs until you press the button."
-          : `Your words and the names of your skills and blocs go to ${health.providerLabel}. Nothing runs until you press the button.`}
+          ? t("Your local model reads this on your computer. Nothing runs until you press the button.")
+          : t("Your words and the names of your skills and blocs go to {name}. Nothing runs until you press the button.", {
+              name: health.providerLabel,
+            })}
       </Typography>
     </Paper>
   );

@@ -35,6 +35,7 @@ import { api, type GivenPage, type Recording, type Schedule, type SkillSummary }
 import { messageOf, useNotify } from "../notify";
 import { plural, when } from "../words";
 import { hueOf } from "./tools/parts";
+import { t } from "../i18n";
 
 interface Site {
   host: string;
@@ -95,10 +96,12 @@ function SiteCard({ site, onSignIn }: { site: Site; onSignIn: (host: string) => 
             {site.host.replace(/^www\./, "")}
           </Typography>
           <Typography variant="caption" color="text.secondary">
-            {site.lastAt ? `last run ${when(site.lastAt)}${site.lastStatus ? ` · ${site.lastStatus}` : ""}` : "not run yet"}
+            {site.lastAt
+              ? t("last run {when}{v}", { when: when(site.lastAt), v: site.lastStatus ? ` · ${site.lastStatus}` : "" })
+              : t("not run yet")}
           </Typography>
         </Box>
-        <Tooltip title="Open the site">
+        <Tooltip title={t("Open the site")}>
           <IconButton component="a" href={`https://${site.host}`} target="_blank" rel="noopener">
             <OpenInNewOutlined fontSize="small" />
           </IconButton>
@@ -123,7 +126,7 @@ function SiteCard({ site, onSignIn }: { site: Site; onSignIn: (host: string) => 
               {plural(site.runs, "run")}
             </Typography>
             <Typography variant="caption" sx={{ fontWeight: 700 }}>
-              {rate}% went well
+              {t("{rate}% went well", { rate: rate })}
             </Typography>
           </Stack>
           <LinearProgress
@@ -168,10 +171,10 @@ function SiteCard({ site, onSignIn }: { site: Site; onSignIn: (host: string) => 
           startIcon={<AddCircleOutlineOutlined />}
           onClick={() => navigate("/teach", { state: { hosts: [site.host] } })}
         >
-          Teach a task here
+          {t("Teach a task here")}
         </Button>
         <Button size="small" startIcon={<LoginOutlined />} onClick={() => onSignIn(site.host)}>
-          Sign in
+          {t("Sign in")}
         </Button>
       </Stack>
     </Card>
@@ -251,7 +254,7 @@ export default function Sites() {
     const url = /^https?:\/\//.test(target) ? target : `https://${target}`;
     try {
       await api.signIn(url);
-      say("Walaa's browser is opening: sign in yourself, then close its window.");
+      say(t("Walaa's browser is opening: sign in yourself, then close its window."));
     } catch (err) {
       say(messageOf(err), true);
     }
@@ -264,14 +267,14 @@ export default function Sites() {
       <Box>
         <Stack direction="row" spacing={1} sx={{ alignItems: "center", flexWrap: "wrap", rowGap: 1 }}>
           <Typography variant="h6" sx={{ mr: 1 }}>
-            Your sites
+            {t("Your sites")}
           </Typography>
           <Chip size="small" label={plural(sites.length, "site")} />
           <Chip size="small" variant="outlined" label={plural(skills?.length ?? 0, "skill")} />
           <Chip size="small" variant="outlined" label={plural(totalRuns, "run")} />
         </Stack>
         <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, maxWidth: 760 }}>
-          Walaa records and acts only on these sites, and only for the skills you taught it. Every other site stays hidden.
+          {t("Walaa records and acts only on these sites, and only for the skills you taught it. Every other site stays hidden.")}
         </Typography>
       </Box>
 
@@ -286,7 +289,7 @@ export default function Sites() {
         <Stack spacing={2}>
           <TextField
             size="small"
-            placeholder="Search sites…"
+            placeholder={t("Search sites…")}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             sx={{ maxWidth: 360 }}
@@ -310,12 +313,12 @@ export default function Sites() {
             </Box>
           ) : (
             <Paper variant="outlined" sx={{ p: 4, textAlign: "center", borderStyle: "dashed" }}>
-              <Typography sx={{ fontWeight: 600 }}>{query ? "No site matches." : "No connected site yet."}</Typography>
+              <Typography sx={{ fontWeight: 600 }}>{query ? t("No site matches.") : t("No connected site yet.")}</Typography>
               <Typography color="text.secondary" sx={{ mb: 2 }}>
-                Teach Walaa a task: the sites you use while it watches become connected.
+                {t("Teach Walaa a task: the sites you use while it watches become connected.")}
               </Typography>
               <Button variant="contained" component={RouterLink} to="/teach" startIcon={<AddCircleOutlineOutlined />}>
-                Teach a task
+                {t("Teach a task")}
               </Button>
             </Paper>
           )}
@@ -325,11 +328,12 @@ export default function Sites() {
           <Paper variant="outlined" sx={{ p: 2.5 }}>
             <Stack direction="row" spacing={1} sx={{ alignItems: "center", mb: 1 }}>
               <LoginOutlined color="primary" />
-              <Typography variant="h6">Sign in to a site</Typography>
+              <Typography variant="h6">{t("Sign in to a site")}</Typography>
             </Stack>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-              Skills run in Walaa's own browser. Sign in there once and they stay signed in. You type your password yourself:
-              Walaa never sees it or keeps it.
+              {t(
+                "Skills run in Walaa's own browser. Sign in there once and they stay signed in. You type your password yourself: Walaa never sees it or keeps it.",
+              )}
             </Typography>
             <Stack
               component="form"
@@ -348,23 +352,23 @@ export default function Sites() {
                 onChange={(e) => setSignInUrl(e.target.value)}
               />
               <Button type="submit" variant="contained" disableElevation>
-                Open
+                {t("Open")}
               </Button>
             </Stack>
           </Paper>
           <Paper variant="outlined" sx={{ p: 2.5 }}>
             <Typography variant="h6" gutterBottom>
-              What stays private
+              {t("What stays private")}
             </Typography>
             <Stack spacing={1.5}>
               <Stack direction="row" spacing={1.5}>
                 <PublicOffOutlined color="action" />
                 <Box>
                   <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                    Every other site
+                    {t("Every other site")}
                   </Typography>
                   <Typography variant="body2" color="text.secondary">
-                    Never recorded, unless you add it yourself when you press Start watching.
+                    {t("Never recorded, unless you add it yourself when you press Start watching.")}
                   </Typography>
                 </Box>
               </Stack>
@@ -372,10 +376,10 @@ export default function Sites() {
                 <LockOutlined color="action" />
                 <Box>
                   <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                    Passwords, cards, codes
+                    {t("Passwords, cards, codes")}
                   </Typography>
                   <Typography variant="body2" color="text.secondary">
-                    Never recorded on any site. When a skill needs one, you type it yourself.
+                    {t("Never recorded on any site. When a skill needs one, you type it yourself.")}
                   </Typography>
                 </Box>
               </Stack>
@@ -383,10 +387,10 @@ export default function Sites() {
                 <VideocamOutlined color="action" />
                 <Box>
                   <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                    You always know
+                    {t("You always know")}
                   </Typography>
                   <Typography variant="body2" color="text.secondary">
-                    While the extension watches, this app turns dark with a timer.
+                    {t("While the extension watches, this app turns dark with a timer.")}
                   </Typography>
                 </Box>
               </Stack>

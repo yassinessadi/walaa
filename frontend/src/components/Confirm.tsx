@@ -1,5 +1,6 @@
 import { Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle } from "@mui/material";
 import { useState, type ReactNode } from "react";
+import { t } from "../i18n";
 
 /** "Are you sure?" before something that can't be undone easily. */
 export default function Confirm(props: {
@@ -15,13 +16,13 @@ export default function Confirm(props: {
   const [busy, setBusy] = useState(false);
   return (
     <Dialog open={open} onClose={busy ? undefined : onClose}>
-      <DialogTitle>{title}</DialogTitle>
+      <DialogTitle>{t(title)}</DialogTitle>
       <DialogContent>
-        <DialogContentText>{text}</DialogContentText>
+        <DialogContentText>{typeof text === "string" ? t(text) : text}</DialogContentText>
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose} disabled={busy}>
-          Cancel
+          {t("Cancel")}
         </Button>
         <Button
           color={danger ? "error" : "primary"}
@@ -37,7 +38,7 @@ export default function Confirm(props: {
             }
           }}
         >
-          {label}
+          {t(label)}
         </Button>
       </DialogActions>
     </Dialog>

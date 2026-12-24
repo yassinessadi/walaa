@@ -26,7 +26,7 @@ from datetime import UTC, datetime, timedelta
 import httpx
 
 from walaa import DATA
-from walaa.core import approvals, settings, vault
+from walaa.core import approvals, i18n, settings, vault
 from walaa.core.addresses import url as address  # web addresses: walaa/addresses.json, changed in Tools → Addresses
 from walaa.core.store import read_json, write_json
 
@@ -111,6 +111,18 @@ class TelegramError(Exception):
     pass
 
 
+def say(text: str) -> str:
+    """A message in the language of Settings, line by line (walaa/i18n/<language>.json)."""
+    if not text or i18n.language() == "en":
+        return text
+    return "\n".join(i18n.translate(line) for line in text.split("\n"))
+
+
+def said(buttons):
+    """Button rows with their words in the language of Settings."""
+    return [[{**b, "text": say(b.get("text", ""))} for b in row] for row in buttons]
+
+
 def call(token: str, method: str, **params):
     """One Bot API call. Errors never include the URL, which contains the token."""
     try:
@@ -150,15 +162,25 @@ def connect(token: str, api=None) -> dict:
     if not TOKEN_RE.match(token):
         raise TelegramError("That doesn't look like a bot token. It looks like 123456789:AAH…, from @BotFather.")
     me = api(token, "getMe")
-    try:
-        api(token, "setMyCommands", commands=[{"command": c, "description": d} for c, d in COMMANDS])
-    except TelegramError:
-        pass  # only the command menu; not needed
+    set_commands(token, api)
     hook = webhook_host(api(token, "getWebhookInfo"))
     vault.put(VAULT_KEY, token)
     settings.update("telegram", botName=me.get("username"), chatId=None, chatName=None, webhook=hook)
     write_json(STATE_FILE, {"sent": {}})
     return new_pair_code()
+
+
+def set_commands(token=None, api=None) -> bool:
+    """The bot's command menu, in the language of Settings (again when the language changes)."""
+    api = api or call
+    token = token or vault.get(VAULT_KEY)
+    if not token:
+        return False
+    try:
+        api(token, "setMyCommands", commands=[{"command": c, "description": say(d)} for c, d in COMMANDS])
+        return True
+    except TelegramError:
+        return False  # only the command menu; not needed
 
 
 def webhook_host(info) -> str | None:
@@ -367,9 +389,9 @@ class Bot:
         return settings.load()["telegram"].get("chatId")
 
     def send(self, text, buttons=None, chat=None):
-        params = {"chat_id": chat or self.chat_id(), "text": text[:4000], "link_preview_options": {"is_disabled": True}}
+        params = {"chat_id": chat or self.chat_id(), "text": say(text)[:4000], "link_preview_options": {"is_disabled": True}}
         if buttons:
-            params["reply_markup"] = {"inline_keyboard": buttons}
+            params["reply_markup"] = {"inline_keyboard": said(buttons)}
         return self.api("sendMessage", **params).get("message_id")
 
     def save_state(self):
@@ -487,7 +509,7 @@ class Bot:
         chat_id = ((cq.get("message") or {}).get("chat") or {}).get("id")
         owner = self.chat_id()
         if owner is None or chat_id != owner or (cq.get("from") or {}).get("id") != owner:
-            self.api("answerCallbackQuery", callback_query_id=cq["id"], text="Not allowed")
+            self.api("answerCallbackQuery", callback_query_id=cq["id"], text=say("Not allowed"))
             return
         kind, _, arg = (cq.get("data") or "").partition(":")
         note = None
@@ -514,7 +536,7 @@ class Bot:
                 note = "That message is too old. Send it again."
             else:
                 (self.cmd_find if kind == "find" else self.cmd_teach)(text)
-        self.api("answerCallbackQuery", callback_query_id=cq["id"], **({"text": note} if note else {}))
+        self.api("answerCallbackQuery", callback_query_id=cq["id"], **({"text": say(note)} if note else {}))
 
     def decide(self, arg, cq):
         approval_id, _, decision = arg.partition(":")
@@ -1055,7 +1077,7 @@ class Bot:
                 "editMessageText",
                 chat_id=self.chat_id(),
                 message_id=message_id,
-                text=f"{approval_text(a)}\n\n→ {outcome}{by}"[:4000],
+                text=say(f"{approval_text(a)}\n\n→ {outcome}{by}")[:4000],
             )
         except TelegramError:
             pass  # too old to edit, or already edited

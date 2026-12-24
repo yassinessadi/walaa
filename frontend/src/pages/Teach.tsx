@@ -21,6 +21,7 @@ import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { api, type Health, type Recording, type TeachPlan } from "../api";
 import { messageOf, useNotify } from "../notify";
 import { when } from "../words";
+import { t as tr } from "../i18n";
 
 const SUGGESTIONS = [
   "Every morning I search YouTube for new anime episodes and open the first result",
@@ -63,10 +64,10 @@ function Understood({
     return (
       <Paper variant="outlined" sx={{ p: 2.5 }}>
         <Typography variant="h6" gutterBottom>
-          What I understood
+          {tr("What I understood")}
         </Typography>
         <Typography color="text.secondary">
-          Tell me the task, and I'll show you here what I'll watch before anything starts.
+          {tr("Tell me the task, and I'll show you here what I'll watch before anything starts.")}
         </Typography>
       </Paper>
     );
@@ -102,29 +103,29 @@ function Understood({
   return (
     <Paper variant="outlined" sx={{ p: 2.5 }}>
       <Typography variant="h6" gutterBottom>
-        What I understood
+        {tr("What I understood")}
       </Typography>
       <Box sx={{ display: "grid", gridTemplateColumns: "max-content minmax(0, 1fr)", gap: 1.5, alignItems: "center", mb: 2 }}>
-        <Typography color="text.secondary">Task</Typography>
+        <Typography color="text.secondary">{tr("Task")}</Typography>
         <TextField
           size="small"
           value={task}
           onChange={(e) => setTask(e.target.value)}
-          slotProps={{ htmlInput: { maxLength: 80, "aria-label": "Task name" } }}
+          slotProps={{ htmlInput: { maxLength: 80, "aria-label": tr("Task name") } }}
         />
         {row("When", plan.when)}
-        <Typography color="text.secondary">Watches</Typography>
+        <Typography color="text.secondary">{tr("Watches")}</Typography>
         <TextField
           size="small"
           value={sites}
           onChange={(e) => setSites(e.target.value)}
-          placeholder="www.youtube.com, mail.google.com"
+          placeholder={tr("www.youtube.com, mail.google.com")}
           slotProps={{ htmlInput: { "aria-label": "Sites" } }}
         />
         {row("Reads", plan.reads)}
         {row("Writes", plan.writes)}
         {row("Sends", plan.sends)}
-        <Typography color="text.secondary">Time</Typography>
+        <Typography color="text.secondary">{tr("Time")}</Typography>
         <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
           <TextField
             size="small"
@@ -136,45 +137,41 @@ function Understood({
             slotProps={{ htmlInput: { min: 1, max: 600, "aria-label": "Minutes" } }}
           />
           <Typography variant="body2" color="text.secondary">
-            min each time, your estimate
+            {tr("min each time, your estimate")}
           </Typography>
         </Stack>
       </Box>
       {plan.risky && (
         <Alert severity="warning" icon={<LockOutlined />} sx={{ mb: 1.5 }}>
-          I'll always ask you before: {plan.risky}.
+          {tr("I'll always ask you before: {what}.", { what: plan.risky })}
         </Alert>
       )}
       <Typography variant="body2" sx={{ mb: 1.5 }}>
-        {plan.showTip || "Do the task once, then once more changing only what changes, so I learn which parts vary."}
+        {plan.showTip || tr("Do the task once, then once more changing only what changes, so I learn which parts vary.")}
       </Typography>
       <Button variant="contained" onClick={show}>
-        {showing ? "Update" : "Show me once"}
+        {showing ? tr("Update") : tr("Show me once")}
       </Button>
       {showing && (
         <Paper sx={{ p: 2, mt: 2, bgcolor: "action.hover" }} elevation={0}>
           <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
-            Now show me
+            {tr("Now show me")}
           </Typography>
           <Box component="ol" sx={{ pl: 2.5, my: 1, "& li": { mb: 0.5 } }}>
+            <li>{tr("In Chrome, open {site} where the task starts.", { site: first || tr("the site") })}</li>
             <li>
-              In Chrome, open <b>{first || "the site"}</b> where the task starts.
+              {tr("Click the Walaa icon. I've filled in the task and sites; press")} <b>{tr("Start watching")}</b>.
             </li>
             <li>
-              Click the Walaa icon. I've filled in the task and sites; press <b>Start watching</b>.
+              {tr("Do the task, then press")} <b>{tr("Done, I finished")}</b>.
             </li>
-            <li>
-              Do the task, then press <b>Done, I finished</b>.
-            </li>
-            <li>
-              Do it <b>once more</b> with different values (another search, another order).
-            </li>
+            <li>{tr("Do it once more with different values (another search, another order).")}</li>
           </Box>
           <Typography variant="body2" color="text.secondary">
-            This page turns dark while I watch, so you always know I'm recording.
+            {tr("This page turns dark while I watch, so you always know I'm recording.")}
           </Typography>
           <Button size="small" onClick={onReset} sx={{ mt: 1, px: 0 }}>
-            Start over
+            {tr("Start over")}
           </Button>
         </Paper>
       )}
@@ -217,7 +214,7 @@ function Recordings({ health, plan, picked: initial }: { health: Health | null; 
     try {
       const s = await api.makeSkill(picked, name.trim() || null, aiReady && useAi, plan?.minutes || null);
       await api.clearTeachPlan().catch(() => {});
-      say(`Learned “${s.task}”. Review it before it runs on its own.`);
+      say(tr("Learned “{task}”. Review it before it runs on its own.", { task: s.task }));
       navigate(`/skills/${encodeURIComponent(s.name)}`);
     } catch (err) {
       say(messageOf(err), true);
@@ -238,12 +235,12 @@ function Recordings({ health, plan, picked: initial }: { health: Health | null; 
   return (
     <Paper variant="outlined" sx={{ p: 2.5 }}>
       <Stack direction="row" sx={{ justifyContent: "space-between", alignItems: "baseline", mb: 1.5 }}>
-        <Typography variant="h6">Your recordings</Typography>
+        <Typography variant="h6">{tr("Your recordings")}</Typography>
         <Typography variant="caption" color="text.secondary">
-          pick one or two of the same task
+          {tr("pick one or two of the same task")}
         </Typography>
       </Stack>
-      {recs.length === 0 && <Typography color="text.secondary">No recordings yet.</Typography>}
+      {recs.length === 0 && <Typography color="text.secondary">{tr("No recordings yet.")}</Typography>}
       <Stack spacing={1}>
         {recs.map((r) => {
           const sel = picked.includes(r.id);
@@ -268,33 +265,38 @@ function Recordings({ health, plan, picked: initial }: { health: Health | null; 
                 checked={sel}
                 tabIndex={-1}
                 sx={{ p: 0.25 }}
-                slotProps={{ input: { "aria-label": `Pick ${r.task}` } }}
+                slotProps={{ input: { "aria-label": tr("Pick {name}", { name: r.task }) } }}
               />
               <Box sx={{ flex: 1, minWidth: 0 }}>
                 <Typography sx={{ fontWeight: 500 }}>{r.task}</Typography>
                 <Typography variant="body2" color="text.secondary">
-                  {when(r.recordedAt)} · {r.typed} typed · {r.clicks} clicks · {r.hosts.join(", ")}
+                  {tr("{when} · {typed} typed · {clicks} clicks · {join}", {
+                    when: when(r.recordedAt),
+                    typed: r.typed,
+                    clicks: r.clicks,
+                    join: r.hosts.join(", "),
+                  })}
                 </Typography>
                 {empty && (
                   <Typography variant="body2" color="warning.main">
-                    Nothing was recorded. Reload the extension and the tab, then try again.
+                    {tr("Nothing was recorded. Reload the extension and the tab, then try again.")}
                   </Typography>
                 )}
               </Box>
               {confirm === r.id ? (
                 <Stack direction="row" onClick={(e) => e.stopPropagation()}>
                   <Button size="small" color="error" onClick={() => remove(r.id)}>
-                    Delete
+                    {tr("Delete")}
                   </Button>
                   <Button size="small" onClick={() => setConfirm(null)}>
-                    Keep
+                    {tr("Keep")}
                   </Button>
                 </Stack>
               ) : (
                 <IconButton
                   size="small"
-                  aria-label="Delete"
-                  title="Delete this recording"
+                  aria-label={tr("Delete")}
+                  title={tr("Delete this recording")}
                   onClick={(e) => {
                     e.stopPropagation();
                     setConfirm(r.id);
@@ -311,7 +313,7 @@ function Recordings({ health, plan, picked: initial }: { health: Health | null; 
         <Stack spacing={1.5} sx={{ mt: 2 }}>
           <TextField
             size="small"
-            label="Skill name (optional)"
+            label={tr("Skill name (optional)")}
             value={name}
             onChange={(e) => setName(e.target.value)}
             slotProps={{ htmlInput: { maxLength: 40 } }}
@@ -319,18 +321,20 @@ function Recordings({ health, plan, picked: initial }: { health: Health | null; 
           <FormControlLabel
             control={<Checkbox checked={aiReady && useAi} disabled={!aiReady} onChange={(e) => setUseAi(e.target.checked)} />}
             label={
-              aiReady ? `Let ${health?.providerLabel} name things and check risky steps` : "AI is off (connect one in Settings)"
+              aiReady
+                ? tr("Let {name} name things and check risky steps", { name: health?.providerLabel ?? "" })
+                : tr("AI is off (connect one in Settings)")
             }
           />
           <Box>
             <Button variant="contained" disabled={busy} onClick={make}>
               {busy
                 ? aiReady && useAi
-                  ? `Learning… (asking ${health?.providerLabel})`
-                  : "Learning…"
+                  ? tr("Learning… (asking {name})", { name: health?.providerLabel ?? "" })
+                  : tr("Learning…")
                 : picked.length === 2
-                  ? "Make skill from both"
-                  : "Make skill from 1 recording"}
+                  ? tr("Make skill from both")
+                  : tr("Make skill from 1 recording")}
             </Button>
           </Box>
         </Stack>
@@ -380,7 +384,9 @@ export default function Teach() {
         mine,
         {
           who: "walaa",
-          text: "Check the card on the right: give the task a short name and tell me which sites it uses. (Connect an AI in Settings and I'll work this out myself.)",
+          text: tr(
+            "Check the card on the right: give the task a short name and tell me which sites it uses. (Connect an AI in Settings and I'll work this out myself.)",
+          ),
         },
       ]);
       return;
@@ -395,8 +401,8 @@ export default function Teach() {
         {
           who: "walaa",
           text: u.sites.length
-            ? `I'll watch only ${u.sites.join(" and ")}. Everything else stays hidden.`
-            : "Which sites does this task use? Add them on the right.",
+            ? tr("I'll watch only {join}. Everything else stays hidden.", { join: u.sites.join(" and ") })
+            : tr("Which sites does this task use? Add them on the right."),
           sites: u.sites,
           extra: u.question,
         },
@@ -404,7 +410,7 @@ export default function Teach() {
     } catch (err) {
       setMessages((m) => [
         ...m,
-        { who: "walaa", text: `I couldn't work it out (${messageOf(err)}). Fill in the card on the right.` },
+        { who: "walaa", text: tr("I couldn't work it out ({error}). Fill in the card on the right.", { error: messageOf(err) }) },
       ]);
       setPlan((p) => p ?? { task: firstWords(t), sites: [] });
     } finally {
@@ -458,10 +464,10 @@ export default function Teach() {
             </Step>
           ))}
         </Stepper>
-        <Chip icon={<LockOutlined />} color="success" variant="outlined" label="Private · runs on this computer" />
+        <Chip icon={<LockOutlined />} color="success" variant="outlined" label={tr("Private · runs on this computer")} />
       </Stack>
       <Typography variant="h4" sx={{ fontWeight: 700 }}>
-        What do you do every week that you wish you didn't?
+        {tr("What do you do every week that you wish you didn't?")}
       </Typography>
       <Box
         sx={{
@@ -476,20 +482,20 @@ export default function Teach() {
             {messages.length === 0 && (
               <>
                 <Typography variant="body2" color="text.secondary">
-                  For example:
+                  {tr("For example:")}
                 </Typography>
                 {SUGGESTIONS.map((s) => (
                   <Chip
                     key={s}
-                    label={s}
-                    onClick={() => setText(s)}
+                    label={tr(s)}
+                    onClick={() => setText(tr(s))}
                     sx={{ height: "auto", py: 0.75, justifyContent: "flex-start", "& .MuiChip-label": { whiteSpace: "normal" } }}
                   />
                 ))}
               </>
             )}
             {messages.map(bubble)}
-            {busy && bubble({ who: "walaa", text: "Thinking…" }, -1)}
+            {busy && bubble({ who: "walaa", text: tr("Thinking…") }, -1)}
           </Stack>
           <Box
             component="form"
@@ -512,11 +518,11 @@ export default function Teach() {
                   void send();
                 }
               }}
-              placeholder="Describe the task in your own words…"
-              slotProps={{ htmlInput: { maxLength: 2000, dir: "auto", "aria-label": "Describe the task" } }}
+              placeholder={tr("Describe the task in your own words…")}
+              slotProps={{ htmlInput: { maxLength: 2000, dir: "auto", "aria-label": tr("Describe the task") } }}
             />
             <Button type="submit" variant="contained" disabled={busy}>
-              Send
+              {tr("Send")}
             </Button>
           </Box>
         </Paper>

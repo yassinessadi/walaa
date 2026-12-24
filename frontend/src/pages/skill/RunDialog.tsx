@@ -16,6 +16,7 @@ import { useEffect, useState } from "react";
 import { api, type Skill } from "../../api";
 import { messageOf, useNotify } from "../../notify";
 import { plural } from "../../words";
+import { t } from "../../i18n";
 
 /** Values a skill takes, with the last ones used filled in. */
 export function useValues(skill: Skill) {
@@ -73,7 +74,7 @@ export default function RunDialog({
   async function signIn() {
     try {
       await api.signIn(`https://${host}/`);
-      say("Walaa's browser is opening: sign in, then close its window.");
+      say(t("Walaa's browser is opening: sign in, then close its window."));
     } catch (err) {
       setError(messageOf(err));
     }
@@ -81,30 +82,30 @@ export default function RunDialog({
 
   return (
     <Dialog open={open} onClose={busy ? undefined : onClose} fullWidth maxWidth="sm">
-      <DialogTitle>Test run: {skill.task}</DialogTitle>
+      <DialogTitle>{t("Test run: {task}", { task: skill.task })}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 1 }}>
           {fields}
           <FormControlLabel
             control={<Checkbox checked={show} onChange={(e) => setShow(e.target.checked)} />}
-            label="Show the browser while it works"
+            label={t("Show the browser while it works")}
           />
           <FormControlLabel
             control={<Checkbox checked={each} onChange={(e) => setEach(e.target.checked)} />}
-            label="Ask me before each step (go through it with Walaa, step by step)"
+            label={t("Ask me before each step (go through it with Walaa, step by step)")}
           />
           <Typography variant="body2" color="text.secondary">
             {asks
-              ? `It will stop and ask you (in Needs you) before ${plural(asks, "step")}.`
-              : "No step in this skill needs your OK."}
+              ? t("It will stop and ask you (in Needs you) before {plural}.", { plural: plural(asks, "step") })
+              : t("No step in this skill needs your OK.")}
           </Typography>
           {host && (
             <Typography variant="body2" color="text.secondary">
-              Does the site need you signed in?{" "}
+              {t("Does the site need you signed in?")}{" "}
               <Link component="button" type="button" onClick={signIn}>
-                Sign in to {host} first
+                {t("Sign in to {host} first", { host })}
               </Link>{" "}
-              (in Walaa's browser; you type the password yourself, once).
+              {t("(in Walaa's browser; you type the password yourself, once).")}
             </Typography>
           )}
           {error && <Alert severity="error">{error}</Alert>}
@@ -112,10 +113,10 @@ export default function RunDialog({
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose} disabled={busy}>
-          Cancel
+          {t("Cancel")}
         </Button>
         <Button variant="contained" onClick={start} disabled={busy}>
-          Start the test run
+          {t("Start the test run")}
         </Button>
       </DialogActions>
     </Dialog>

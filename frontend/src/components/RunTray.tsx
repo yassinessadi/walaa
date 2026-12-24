@@ -19,6 +19,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link as RouterLink } from "react-router";
 import { api, type RunNow } from "../api";
 import { OutputLink } from "../editor/Outputs";
+import { t as tr } from "../i18n";
 
 const SEEN = "walaa:runs-seen"; // runs whose end you were told about (so a reload doesn't tell you again)
 type Ended = RunNow["ended"][number];
@@ -102,9 +103,13 @@ export default function RunTray() {
           icon={
             busy ? <CircularProgress size={12} color="inherit" sx={{ ml: "6px !important" }} /> : <PlayCircleOutlineRounded />
           }
-          label={busy ? `${now.running.length} running${waiting ? ` · ${waiting} waiting for you` : ""}` : "Runs"}
+          label={
+            busy
+              ? `${now.running.length} running${waiting ? tr(" · {waiting} waiting for you", { waiting: waiting }) : ""}`
+              : tr("Runs")
+          }
           sx={{ mr: 1 }}
-          aria-label="What is running"
+          aria-label={tr("What is running")}
         />
       )}
       <Popover
@@ -123,14 +128,14 @@ export default function RunTray() {
                 {r.bloc}
               </Typography>
               <Button size="small" component={RouterLink} to={openRun(r.bloc, r.id)} onClick={() => setAnchor(null)}>
-                Open
+                {tr("Open")}
               </Button>
             </Stack>
             {r.waiting ? (
               <Alert severity="warning" sx={{ py: 0, mt: 0.5 }}>
                 <span dir="auto">{r.waiting.question}?</span>{" "}
                 <RouterLink to="/waiting" onClick={() => setAnchor(null)}>
-                  Answer
+                  {tr("Answer")}
                 </RouterLink>
               </Alert>
             ) : (
@@ -149,7 +154,7 @@ export default function RunTray() {
         {now.running.length > 0 && now.ended.length > 0 && <Divider sx={{ my: 1 }} />}
         {now.ended.length > 0 && (
           <Typography variant="overline" color="text.secondary">
-            Ended in the last 15 minutes
+            {tr("Ended in the last 15 minutes")}
           </Typography>
         )}
         {now.ended.map((r) => (
@@ -160,7 +165,7 @@ export default function RunTray() {
                 {r.bloc}
               </Typography>
               <Button size="small" component={RouterLink} to={openRun(r.bloc, r.id)} onClick={() => setAnchor(null)}>
-                Open
+                {tr("Open")}
               </Button>
             </Stack>
             {(r.error || r.result) && (
@@ -191,7 +196,7 @@ export default function RunTray() {
               onClose={() => close(t.id)}
               action={
                 <Button size="small" component={RouterLink} to={openRun(t.bloc, t.id)} onClick={() => close(t.id)}>
-                  Open
+                  {tr("Open")}
                 </Button>
               }
             >

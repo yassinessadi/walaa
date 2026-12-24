@@ -1,5 +1,6 @@
 import { Alert, Snackbar } from "@mui/material";
 import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
+import { t } from "./i18n";
 
 type Say = (message: string, bad?: boolean) => void;
 const Notify = createContext<Say>(() => {});
@@ -19,7 +20,7 @@ export function NotifyProvider({ children }: { children: ReactNode }) {
         anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
       >
         <Alert severity={msg?.bad ? "error" : "success"} variant="filled" onClose={() => setMsg(null)}>
-          {msg?.text}
+          {msg ? t(msg.text) : null}
         </Alert>
       </Snackbar>
     </Notify.Provider>

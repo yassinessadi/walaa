@@ -25,12 +25,13 @@ import ClearRunsDialog from "../components/ClearRunsDialog";
 import Inspect from "./Inspect";
 import { messageOf, useNotify } from "../notify";
 import { RUN_STATUS, friendlyError, friendlyResult, plural, sourceText, when } from "../words";
+import { t } from "../i18n";
 
 const PAGE = 25;
 
 export function StatusChip({ status }: { status: string }) {
   const [label, color] = RUN_STATUS[status] ?? [status || "?", "default"];
-  return <Chip size="small" color={color} label={label} sx={{ minWidth: 72 }} />;
+  return <Chip size="small" color={color} label={t(label)} sx={{ minWidth: 72 }} />;
 }
 
 /** A picture of the page, opened full size in a new tab. */
@@ -65,7 +66,7 @@ function SkillRunRow({ r, task, onChanged }: { r: SkillRun; task: string; onChan
   async function resume() {
     try {
       const x = await api.resumeRun(r.id);
-      say(`Going on from step ${x.from}: ${x.description}`);
+      say(t("Going on from step {from}: {description}", { from: x.from, description: x.description }));
       onChanged();
     } catch (err) {
       say(messageOf(err), true);
@@ -90,12 +91,12 @@ function SkillRunRow({ r, task, onChanged }: { r: SkillRun; task: string; onChan
         <Typography variant="body2" color="text.secondary">
           {when(r.startedAt)} · {sourceText(r.source)} ·{" "}
           {r.score?.total
-            ? `${r.score.done} of ${r.score.total} steps went like you showed`
+            ? t("{done} of {total} steps went like you showed", { done: r.score.done, total: r.score.total })
             : `${plural(r.stepsDone || 0, "step")} done`}
         </Typography>
         {stopped?.description && (
           <Typography variant="body2">
-            Stopped at step {stopped.n}: {stopped.description}
+            {t("Stopped at step {n}: {what}", { n: stopped.n ?? "", what: stopped.description })}
             {stopped.result && (
               <Box component="span" sx={{ color: "text.secondary" }}>
                 {" "}
@@ -104,7 +105,7 @@ function SkillRunRow({ r, task, onChanged }: { r: SkillRun; task: string; onChan
             )}
           </Typography>
         )}
-        {r.stoppedAt?.screenshot && <Shot file={r.stoppedAt.screenshot} label="See the page when it stopped" />}
+        {r.stoppedAt?.screenshot && <Shot file={r.stoppedAt.screenshot} label={t("See the page when it stopped")} />}
         {r.error && (
           <Typography variant="body2" color="error">
             {friendlyError(r.error)}
@@ -126,21 +127,23 @@ function SkillRunRow({ r, task, onChanged }: { r: SkillRun; task: string; onChan
         )}
         {stopped?.n ? (
           <Button size="small" startIcon={<ReplayOutlined />} onClick={resume} sx={{ mt: 0.5 }}>
-            Go on from step {stopped.n}
+            {t("Go on from step {n}", { n: stopped.n })}
           </Button>
         ) : null}
         {r.foundByAi?.length > 0 && (
           <Typography variant="body2" color="text.secondary">
-            The page had changed; the AI found {r.foundByAi.map((f) => `step ${f.n}`).join(", ")}.{" "}
+            {t("The page had changed; the AI found {steps}.", {
+              steps: r.foundByAi.map((f) => t("step {n}", { n: f.n })).join(", "),
+            })}{" "}
             {r.foundByAi.map((f) => f.how).join(" · ")}
           </Typography>
         )}
         {r.status === "done" && r.endShot && (
-          <Shot file={r.endShot} label={`See where it ended${r.page?.title ? `: ${r.page.title}` : ""}`} />
+          <Shot file={r.endShot} label={`${t("See where it ended")}${r.page?.title ? `: ${r.page.title}` : ""}`} />
         )}
       </Box>
-      <Tooltip title="Delete this run's log">
-        <IconButton size="small" onClick={remove} aria-label="Delete">
+      <Tooltip title={t("Delete this run's log")}>
+        <IconButton size="small" onClick={remove} aria-label={t("Delete")}>
           <CloseOutlined fontSize="small" />
         </IconButton>
       </Tooltip>
@@ -191,7 +194,7 @@ function BlocRunRow({ r, onChanged }: { r: BlocRun; onChanged: () => void }) {
           )}
         </Collapse>
         <Button size="small" onClick={() => setOpen(!open)} sx={{ px: 0, minWidth: 0 }}>
-          {open ? "Hide what it said" : "What it said"}
+          {open ? t("Hide what it said") : t("What it said")}
         </Button>
         <Button
           size="small"
@@ -199,13 +202,13 @@ function BlocRunRow({ r, onChanged }: { r: BlocRun; onChanged: () => void }) {
           to={`/history/steps/${encodeURIComponent(r.id ?? r.file)}`}
           sx={{ ml: 2, px: 0, minWidth: 0 }}
         >
-          Step by step
+          {t("Step by step")}
         </Button>
       </Box>
-      <Tooltip title="Delete this run's log">
+      <Tooltip title={t("Delete this run's log")}>
         <IconButton
           size="small"
-          aria-label="Delete"
+          aria-label={t("Delete")}
           onClick={async () => {
             try {
               await api.deleteBlocRun(r.file);
@@ -264,14 +267,14 @@ export default function History() {
     <Stack spacing={2.5} sx={{ maxWidth: steps ? 1400 : 1000 }}>
       <Stack direction="row" sx={{ justifyContent: "space-between", alignItems: "flex-start", gap: 2, flexWrap: "wrap" }}>
         <Box>
-          <Typography variant="h5">History</Typography>
+          <Typography variant="h5">{t("History")}</Typography>
           <Typography color="text.secondary">
-            Every run, newest first. Clearing history removes only these logs, never a skill or a bloc.
+            {t("Every run, newest first. Clearing history removes only these logs, never a skill or a bloc.")}
           </Typography>
         </Box>
         {!steps && (
           <Button color="error" variant="outlined" onClick={() => setClearing(true)}>
-            Clear history…
+            {t("Clear history…")}
           </Button>
         )}
       </Stack>
@@ -288,9 +291,12 @@ export default function History() {
           }
         }}
       >
-        <ToggleButton value="skills">Skills ({runs?.length ?? 0})</ToggleButton>
-        <ToggleButton value="blocs">Blocs ({blocRuns.length})</ToggleButton>
-        <ToggleButton value="steps">Step by step</ToggleButton>
+        <ToggleButton value="skills">
+          {t("Skills (")}
+          {runs?.length ?? 0})
+        </ToggleButton>
+        <ToggleButton value="blocs">{t("Blocs ({length})", { length: blocRuns.length })}</ToggleButton>
+        <ToggleButton value="steps">{t("Step by step")}</ToggleButton>
       </ToggleButtonGroup>
       {steps && <Inspect />}
       {error && <Alert severity="error">{error}</Alert>}
@@ -302,12 +308,12 @@ export default function History() {
             <TextField
               select
               size="small"
-              label="Skill"
+              label={t("Skill")}
               value={skill}
               onChange={(e) => navigate(e.target.value ? `/history/${encodeURIComponent(e.target.value)}` : "/history")}
               sx={{ minWidth: 240 }}
             >
-              <MenuItem value="">All skills</MenuItem>
+              <MenuItem value="">{t("All skills")}</MenuItem>
               {names.map((n) => (
                 <MenuItem key={n} value={n}>
                   {tasks[n] || n}
@@ -317,7 +323,7 @@ export default function History() {
             <ToggleButtonGroup size="small" exclusive value={status} onChange={(_, v) => v && setStatus(v)}>
               {["all", "done", "failed", "stopped"].map((k) => (
                 <ToggleButton key={k} value={k}>
-                  {k === "all" ? "All" : RUN_STATUS[k][0]}
+                  {k === "all" ? t("All") : t(RUN_STATUS[k][0])}
                 </ToggleButton>
               ))}
             </ToggleButtonGroup>
@@ -325,7 +331,7 @@ export default function History() {
           <Paper variant="outlined" sx={{ px: 2 }}>
             {list.length === 0 && (
               <Typography color="text.secondary" sx={{ py: 3, textAlign: "center" }}>
-                {runs.length ? "No runs match." : "No runs yet."}
+                {runs.length ? t("No runs match.") : t("No runs yet.")}
               </Typography>
             )}
             {list.slice(0, shown).map((r) => (
@@ -333,7 +339,7 @@ export default function History() {
             ))}
             {list.length > shown && (
               <Button onClick={() => setShown(shown + PAGE)} sx={{ my: 1 }}>
-                Show more ({list.length - shown})
+                {t("Show more ({n})", { n: list.length - shown })}
               </Button>
             )}
           </Paper>
@@ -344,7 +350,7 @@ export default function History() {
         <Paper variant="outlined" sx={{ px: 2 }}>
           {blocRuns.length === 0 && (
             <Typography color="text.secondary" sx={{ py: 3, textAlign: "center" }}>
-              No bloc has run yet.
+              {t("No bloc has run yet.")}
             </Typography>
           )}
           {blocRuns.slice(0, shown).map((r) => (
@@ -352,7 +358,7 @@ export default function History() {
           ))}
           {blocRuns.length > shown && (
             <Button onClick={() => setShown(shown + PAGE)} sx={{ my: 1 }}>
-              Show more ({blocRuns.length - shown})
+              {t("Show more ({n})", { n: blocRuns.length - shown })}
             </Button>
           )}
         </Paper>

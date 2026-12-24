@@ -22,6 +22,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, type ExtensionPolicy, type ExtensionState } from "../../api";
 import { messageOf, useNotify } from "../../notify";
 import { when } from "../../words";
+import { t } from "../../i18n";
 
 const STEPS: [string, string?][] = [
   ["Download it and unzip the file: you get a folder called walaa-extension."],
@@ -71,8 +72,11 @@ export default function ExtensionCard() {
   const state = s.connected
     ? { color: "success" as const, label: `Connected · v${s.installed}` }
     : s.installed
-      ? { color: "default" as const, label: `Last seen ${s.lastSeen ? when(new Date(s.lastSeen * 1000).toISOString()) : ""}` }
-      : { color: "default" as const, label: "Not installed yet" };
+      ? {
+          color: "default" as const,
+          label: t("Last seen {v}", { v: s.lastSeen ? when(new Date(s.lastSeen * 1000).toISOString()) : "" }),
+        }
+      : { color: "default" as const, label: t("Not installed yet") };
 
   return (
     <Paper variant="outlined" sx={{ p: { xs: 2, md: 2.5 }, borderRadius: 3 }}>
@@ -89,7 +93,7 @@ export default function ExtensionCard() {
         />
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <Stack direction="row" spacing={1} sx={{ alignItems: "center", flexWrap: "wrap", rowGap: 0.5 }}>
-            <Typography variant="h6">Chrome extension</Typography>
+            <Typography variant="h6">{t("Chrome extension")}</Typography>
             <Chip
               size="small"
               variant="outlined"
@@ -100,8 +104,9 @@ export default function ExtensionCard() {
             {s.version && <Chip size="small" label={`v${s.version} here`} />}
           </Stack>
           <Typography variant="body2" color="text.secondary">
-            Show Walaa a task once on a site, or hand it the page you are on. Two locks: here you choose what it may do and where;
-            Chrome asks you for each site in the extension's popup, and nothing is allowed until you say yes.
+            {t(
+              "Show Walaa a task once on a site, or hand it the page you are on. Two locks: here you choose what it may do and where; Chrome asks you for each site in the extension's popup, and nothing is allowed until you say yes.",
+            )}
           </Typography>
         </Box>
         <Button
@@ -112,19 +117,21 @@ export default function ExtensionCard() {
           disabled={!s.available}
           sx={{ flexShrink: 0 }}
         >
-          {s.outdated ? `Update to v${s.version}` : "Download"}
+          {s.outdated ? t("Update to v{version}", { version: s.version }) : t("Download")}
         </Button>
       </Stack>
 
       {!s.available && (
         <Alert severity="info" sx={{ mt: 2 }}>
-          The extension isn't part of this install: take the extension folder from the Walaa repository.
+          {t("The extension isn't part of this install: take the extension folder from the Walaa repository.")}
         </Alert>
       )}
       {s.outdated && (
         <Alert severity="warning" sx={{ mt: 2 }}>
-          Chrome runs v{s.installed}; this Walaa has v{s.version}. Download it, unzip it over the old folder, then press the
-          reload arrow on Walaa in chrome://extensions.
+          {t(
+            "Chrome runs v{installed}; this Walaa has v{version}. Download it, unzip it over the old folder, then press the reload arrow on Walaa in chrome://extensions.",
+            { installed: s.installed, version: s.version },
+          )}
         </Alert>
       )}
 
@@ -132,7 +139,7 @@ export default function ExtensionCard() {
       <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" }, gap: 3 }}>
         <Box>
           <Typography variant="subtitle2" gutterBottom>
-            {s.installed ? "Install it in another Chrome" : "Install it (two minutes)"}
+            {s.installed ? t("Install it in another Chrome") : t("Install it (two minutes)")}
           </Typography>
           <Stack component="ol" spacing={1} sx={{ m: 0, pl: 0, listStyle: "none" }}>
             {STEPS.map(([text, copy], i) => (
@@ -160,10 +167,10 @@ export default function ExtensionCard() {
                       <Typography variant="body2" className="mono" sx={{ color: "primary.main" }}>
                         {copy}
                       </Typography>
-                      <Tooltip title="Copy: Chrome opens it only when you paste it in the address bar">
+                      <Tooltip title={t("Copy: Chrome opens it only when you paste it in the address bar")}>
                         <IconButton
                           size="small"
-                          onClick={() => navigator.clipboard.writeText(copy).then(() => say("Copied: paste it in Chrome"))}
+                          onClick={() => navigator.clipboard.writeText(copy).then(() => say(t("Copied: paste it in Chrome")))}
                         >
                           <ContentCopyOutlined sx={{ fontSize: 15 }} />
                         </IconButton>
@@ -175,22 +182,22 @@ export default function ExtensionCard() {
             ))}
           </Stack>
           <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 1.5 }}>
-            On the Chrome Web Store later: the package and its listing are ready (walaa extension pack).
+            {t("On the Chrome Web Store later: the package and its listing are ready (walaa extension pack).")}
           </Typography>
         </Box>
 
         <Box>
           <Typography variant="subtitle2" gutterBottom>
-            What it may do
+            {t("What it may do")}
           </Typography>
           <Stack>
             <FormControlLabel
               control={<Switch checked={p.teach} disabled={busy} onChange={(e) => change({ teach: e.target.checked })} />}
               label={
                 <Box>
-                  <Typography variant="body2">Teach by recording</Typography>
+                  <Typography variant="body2">{t("Teach by recording")}</Typography>
                   <Typography variant="caption" color="text.secondary">
-                    Record a task you show it, only while you record
+                    {t("Record a task you show it, only while you record")}
                   </Typography>
                 </Box>
               }
@@ -200,9 +207,9 @@ export default function ExtensionCard() {
               control={<Switch checked={p.read} disabled={busy} onChange={(e) => change({ read: e.target.checked })} />}
               label={
                 <Box>
-                  <Typography variant="body2">Read the page you're on</Typography>
+                  <Typography variant="body2">{t("Read the page you're on")}</Typography>
                   <Typography variant="caption" color="text.secondary">
-                    Only when you press Read this page in its popup
+                    {t("Only when you press Read this page in its popup")}
                   </Typography>
                 </Box>
               }
@@ -210,12 +217,12 @@ export default function ExtensionCard() {
           </Stack>
 
           <Typography variant="subtitle2" sx={{ mt: 2 }}>
-            Where
+            {t("Where")}
           </Typography>
           <Typography variant="caption" color="text.secondary" component="p" sx={{ mb: 1 }}>
             {p.sites.length
-              ? "Only these sites (and their subdomains). Chrome still asks you for each one."
-              : "Any site you allow in Chrome. Add sites to keep it to those."}
+              ? t("Only these sites (and their subdomains). Chrome still asks you for each one.")
+              : t("Any site you allow in Chrome. Add sites to keep it to those.")}
           </Typography>
           <Stack direction="row" sx={{ flexWrap: "wrap", gap: 0.75, mb: 1 }}>
             {p.sites.map((h) => (
@@ -238,14 +245,14 @@ export default function ExtensionCard() {
               sx={{ flex: 1 }}
             />
             <Button startIcon={<AddRounded />} disabled={busy || !site.trim()} onClick={addSite}>
-              Add
+              {t("Add")}
             </Button>
           </Stack>
           {s.granted.length > 0 && (
             <Stack direction="row" spacing={0.75} sx={{ mt: 1.5, alignItems: "center", flexWrap: "wrap", rowGap: 0.75 }}>
               <LockOutlined sx={{ fontSize: 16, color: "text.secondary" }} />
               <Typography variant="caption" color="text.secondary">
-                Chrome allows:
+                {t("Chrome allows:")}
               </Typography>
               {s.granted.map((h) => (
                 <Chip key={h} label={h} size="small" variant="outlined" />

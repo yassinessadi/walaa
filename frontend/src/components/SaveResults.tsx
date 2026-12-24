@@ -23,6 +23,7 @@ import { Link as RouterLink } from "react-router";
 import { api } from "../api";
 import { messageOf, useNotify } from "../notify";
 import { friendlyError } from "../words";
+import { t } from "../i18n";
 
 /** A row to save: a title and its link, and any other values (snippet, price, date…). */
 export type SavedRow = { title: string; url: string } & Record<string, unknown>;
@@ -122,13 +123,15 @@ export default function SaveResults({ query, rows }: { query: string; rows: Save
     try {
       if (where === "list") {
         const r = (await api.useTool("lists", "add", { list: n, items: rows })).result as { added?: number; skipped?: number };
-        notify(`Added ${r?.added ?? 0} to the list ${n}${r?.skipped ? ` (${r.skipped} were in it already)` : ""}`);
+        notify(
+          `Added ${r?.added ?? 0} to the list ${n}${r?.skipped ? t(" ({skipped} were in it already)", { skipped: r.skipped }) : ""}`,
+        );
       } else if (where === "sheet") {
         await api.useTool("sheet", "save", { sheet: n, rows });
-        notify(`Saved ${rows.length} rows in the sheet ${n}`);
+        notify(t("Saved {length} rows in the sheet {n}", { length: rows.length, n: n }));
       } else {
         await api.useTool("notes", "write", { note: n, text: toNote(query, rows), mode: "add" });
-        notify(`Added ${rows.length} results to the note ${n}`);
+        notify(t("Added {length} results to the note {n}", { length: rows.length, n: n }));
       }
       setWhere(null);
     } catch (err) {
@@ -148,32 +151,32 @@ export default function SaveResults({ query, rows }: { query: string; rows: Save
         disabled={!rows.length}
         aria-haspopup="menu"
       >
-        Save
+        {t("Save")}
       </Button>
       <Menu anchorEl={anchor} open={!!anchor} onClose={() => setAnchor(null)}>
         <MenuItem onClick={() => open("list")}>
           <ListItemIcon>
             <ChecklistOutlined fontSize="small" />
           </ListItemIcon>
-          <ListItemText primary="To a list" secondary="Lists & notes" />
+          <ListItemText primary={t("To a list")} secondary={t("Lists & notes")} />
         </MenuItem>
         <MenuItem onClick={() => open("sheet")}>
           <ListItemIcon>
             <TableChartOutlined fontSize="small" />
           </ListItemIcon>
-          <ListItemText primary="As a spreadsheet" secondary="opens in Excel" />
+          <ListItemText primary={t("As a spreadsheet")} secondary={t("opens in Excel")} />
         </MenuItem>
         <MenuItem onClick={() => open("note")}>
           <ListItemIcon>
             <NoteAltOutlined fontSize="small" />
           </ListItemIcon>
-          <ListItemText primary="In a note" secondary="with their links" />
+          <ListItemText primary={t("In a note")} secondary={t("with their links")} />
         </MenuItem>
         <MenuItem onClick={download}>
           <ListItemIcon>
             <DownloadOutlined fontSize="small" />
           </ListItemIcon>
-          <ListItemText primary="Download CSV" secondary={`${rows.length} rows`} />
+          <ListItemText primary={t("Download CSV")} secondary={`${rows.length} rows`} />
         </MenuItem>
       </Menu>
 
@@ -189,12 +192,19 @@ export default function SaveResults({ query, rows }: { query: string; rows: Save
                 inputValue={name}
                 onInputChange={(_, v) => setName(v)}
                 renderInput={(p) => (
-                  <TextField {...p} autoFocus label={WHERE[where].label} helperText={`Saved as ${slugOf(name)}`} />
+                  <TextField
+                    {...p}
+                    autoFocus
+                    label={WHERE[where].label}
+                    helperText={t("Saved as {slugOf}", { slugOf: slugOf(name) })}
+                  />
                 )}
               />
               {replaces && (
                 <Alert severity="warning" sx={{ mt: 2 }}>
-                  The sheet {slugOf(name)} already exists: saving replaces what it has. Choose another name to keep it.
+                  {t("The sheet {slugOf} already exists: saving replaces what it has. Choose another name to keep it.", {
+                    slugOf: slugOf(name),
+                  })}
                 </Alert>
               )}
               {error && (
@@ -210,11 +220,11 @@ export default function SaveResults({ query, rows }: { query: string; rows: Save
                   to={where === "list" ? `/lists/${slugOf(name)}` : `/notes/${slugOf(name)}`}
                   sx={{ mr: "auto" }}
                 >
-                  Open it
+                  {t("Open it")}
                 </Button>
               )}
               <Button onClick={() => setWhere(null)} disabled={busy}>
-                Cancel
+                {t("Cancel")}
               </Button>
               <Button
                 variant="contained"
@@ -222,7 +232,7 @@ export default function SaveResults({ query, rows }: { query: string; rows: Save
                 onClick={() => void save()}
                 disabled={busy || !name.trim()}
               >
-                {replaces ? "Replace it" : "Save"}
+                {replaces ? t("Replace it") : t("Save")}
               </Button>
             </DialogActions>
           </>

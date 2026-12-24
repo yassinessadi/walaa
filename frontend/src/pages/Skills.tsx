@@ -31,35 +31,39 @@ function WaysToMake() {
   const ways = [
     {
       icon: <FiberManualRecordOutlined color="error" />,
-      title: "Record it once",
-      text: "Do the task in Chrome while Walaa watches (forms, sites, clicks). It learns the steps and the values that change.",
+      title: t("Record it once"),
+      text: t(
+        "Do the task in Chrome while Walaa watches (forms, sites, clicks). It learns the steps and the values that change.",
+      ),
       to: "/teach",
       state: undefined,
-      label: "Start recording",
+      label: t("Start recording"),
     },
     {
       icon: <DesktopWindowsOutlined color="error" />,
-      title: "Show it on the desktop",
-      text: "Do it once in Notepad, Excel or another app you allowed. Walaa writes down the buttons and fields, you read the steps, then it can do it alone.",
+      title: t("Show it on the desktop"),
+      text: t(
+        "Do it once in Notepad, Excel or another app you allowed. Walaa writes down the buttons and fields, you read the steps, then it can do it alone.",
+      ),
       to: "/teach/desktop",
       state: undefined,
-      label: "Teach on the desktop",
+      label: t("Teach on the desktop"),
     },
     {
       icon: <AccountTreeOutlined color="primary" />,
-      title: "Build it from steps",
-      text: "Search, read, ask the AI, fill a sheet, run your skills: put steps together in the Blocs editor.",
+      title: t("Build it from steps"),
+      text: t("Search, read, ask the AI, fill a sheet, run your skills: put steps together in the Blocs editor."),
       to: "/editor",
       state: undefined,
-      label: "Open the editor",
+      label: t("Open the editor"),
     },
     {
       icon: <RateReviewOutlined color="secondary" />,
-      title: "You check, then it acts",
-      text: "Walaa finds or writes something, you fix and approve it in Needs you, then it saves or sends it.",
+      title: t("You check, then it acts"),
+      text: t("Walaa finds or writes something, you fix and approve it in Needs you, then it saves or sends it."),
       to: "/editor",
       state: { draft: LOOP_EXAMPLE },
-      label: "Try the example",
+      label: t("Try the example"),
     },
   ];
   return (
@@ -93,6 +97,7 @@ function WaysToMake() {
 }
 import DeleteSkillsDialog from "./skill/DeleteSkillsDialog";
 import ReadyTasks from "./skill/ReadyTasks";
+import { t } from "../i18n";
 
 /** On (scheduled), Learning (shown once), or Off. */
 export function skillStatus(
@@ -123,25 +128,31 @@ function Tile({ s, schedules, copy }: { s: SkillSummary; schedules: Schedule[]; 
       <Stack direction="row" spacing={0.5} sx={{ flexWrap: "wrap", gap: 0.5, mb: 1.5 }}>
         <Chip size="small" variant="outlined" label={plural(s.steps, "step")} />
         {vars > 0 && <Chip size="small" variant="outlined" color="secondary" label={plural(vars, "value")} />}
-        {s.asks > 0 && <Chip size="small" variant="outlined" color="warning" label={`asks you ${s.asks}×`} />}
+        {s.asks > 0 && <Chip size="small" variant="outlined" color="warning" label={t("asks you {asks}×", { asks: s.asks })} />}
         {copy && (
-          <Chip size="small" variant="outlined" color="error" label="maybe a copy" title="Another skill has the same name" />
+          <Chip
+            size="small"
+            variant="outlined"
+            color="error"
+            label={t("maybe a copy")}
+            title={t("Another skill has the same name")}
+          />
         )}
       </Stack>
       <Stack direction="row" sx={{ justifyContent: "space-between", alignItems: "center", gap: 1 }}>
         <Typography variant="caption" color="text.secondary" noWrap>
-          {s.hosts.join(" · ") || "any site"}
+          {s.hosts.join(" · ") || t("any site")}
         </Typography>
         {rec.total ? (
           <Stack direction="row" spacing={0.5} sx={{ alignItems: "center" }}>
-            {last && <Chip size="small" color={last[1]} label={last[0]} />}
+            {last && <Chip size="small" color={last[1]} label={t(last[0])} />}
             <Typography variant="caption">
-              {rec.successRate}% of {rec.total}
+              {t("{successRate}% of {total}", { successRate: rec.successRate, total: rec.total })}
             </Typography>
           </Stack>
         ) : (
           <Typography variant="caption" color="text.secondary">
-            never run
+            {t("never run")}
           </Typography>
         )}
       </Stack>
@@ -190,9 +201,9 @@ export default function Skills() {
     <Stack spacing={3} sx={{ maxWidth: 1100 }}>
       <Stack direction="row" sx={{ justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 2 }}>
         <Box>
-          <Typography variant="h5">Skills</Typography>
+          <Typography variant="h5">{t("Skills")}</Typography>
           <Typography color="text.secondary">
-            Tasks Walaa learned by watching you. Open one to test it, schedule it or change it.
+            {t("Tasks Walaa learned by watching you. Open one to test it, schedule it or change it.")}
           </Typography>
         </Box>
         <Stack direction="row" spacing={1}>
@@ -204,11 +215,11 @@ export default function Skills() {
                 setPicked(new Set());
               }}
             >
-              {picking ? "Done" : "Select"}
+              {picking ? t("Done") : t("Select")}
             </Button>
           )}
           <Button variant="contained" startIcon={<AddOutlined />} component={Link} to="/teach">
-            Teach a new task
+            {t("Teach a new task")}
           </Button>
         </Stack>
       </Stack>
@@ -216,17 +227,17 @@ export default function Skills() {
       <WaysToMake />
       <ReadyTasks />
 
-      {error && <Alert severity="error">Can't load the skills: {error}</Alert>}
+      {error && <Alert severity="error">{t("Can't load the skills: {error}", { error: error })}</Alert>}
       {!skills && !error && <CircularProgress />}
 
       {skills && skills.length === 0 && (
         <Paper variant="outlined" sx={{ p: 4, textAlign: "center" }}>
-          <Typography variant="h6">No skills yet</Typography>
+          <Typography variant="h6">{t("No skills yet")}</Typography>
           <Typography color="text.secondary" sx={{ mb: 2 }}>
-            Show Walaa a task once in Chrome and it becomes a skill you can run any time.
+            {t("Show Walaa a task once in Chrome and it becomes a skill you can run any time.")}
           </Typography>
           <Button variant="contained" component={Link} to="/teach">
-            Teach a new task
+            {t("Teach a new task")}
           </Button>
         </Paper>
       )}
@@ -234,10 +245,10 @@ export default function Skills() {
       {picking && (
         <Paper variant="outlined" sx={{ p: 1.5, display: "flex", alignItems: "center", gap: 2 }}>
           <Typography sx={{ flex: 1 }}>
-            {picked.size ? `${plural(picked.size, "skill")} selected` : "Tick the skills to delete"}
+            {picked.size ? `${plural(picked.size, "skill")} selected` : t("Tick the skills to delete")}
           </Typography>
           <Button color="error" variant="contained" disabled={!picked.size} onClick={() => setConfirm(true)}>
-            Delete selected
+            {t("Delete selected")}
           </Button>
         </Paper>
       )}
@@ -254,7 +265,7 @@ export default function Skills() {
                         size="small"
                         checked={picked.has(s.name)}
                         sx={{ p: 0, mr: 1 }}
-                        slotProps={{ input: { "aria-label": `Select ${s.task}` } }}
+                        slotProps={{ input: { "aria-label": t("Select {name}", { name: s.task }) } }}
                       />
                       <Typography variant="caption" color="text.secondary" sx={{ fontFamily: "monospace" }}>
                         {s.name}

@@ -58,13 +58,15 @@ import OpenWithPanel from "./tools/OpenWith";
 import Accounts, { AccountNeed } from "./tools/Accounts";
 import WebAddresses from "./tools/WebAddresses";
 import { useAdvanced } from "../mode";
+import { t as tr } from "../i18n";
+import { plural } from "../words";
 
 type Show = "all" | "built-in" | "connector" | "setup";
 
 function Status({ t }: { t: Tool }) {
-  if (t.ready) return <Chip size="small" color="success" variant="outlined" icon={<CheckRounded />} label="Ready" />;
-  if (t.why.includes("turned off")) return <Chip size="small" variant="outlined" label="Off" />;
-  return <Chip size="small" color="warning" variant="outlined" label="Needs setup" />;
+  if (t.ready) return <Chip size="small" color="success" variant="outlined" icon={<CheckRounded />} label={tr("Ready")} />;
+  if (t.why.includes("turned off")) return <Chip size="small" variant="outlined" label={tr("Off")} />;
+  return <Chip size="small" color="warning" variant="outlined" label={tr("Needs setup")} />;
 }
 
 /** One installed tool, as a card in the grid. */
@@ -112,7 +114,7 @@ function ToolCard({ t, onOpen }: { t: Tool; onOpen: () => void }) {
         <Stack direction="row" spacing={0.75} sx={{ mt: 1.5, flexWrap: "wrap", rowGap: 0.75 }}>
           <Chip
             size="small"
-            label={t.kind === "connector" ? "Connector" : t.kind === "plugin" ? "Plugin" : "Built in"}
+            label={t.kind === "connector" ? tr("Connector") : t.kind === "plugin" ? tr("Plugin") : tr("Built in")}
             variant={t.kind === "connector" ? "filled" : "outlined"}
             color={t.kind === "connector" ? "primary" : "default"}
           />
@@ -131,7 +133,7 @@ function ToolCard({ t, onOpen }: { t: Tool; onOpen: () => void }) {
               size="small"
               variant="outlined"
               icon={<KeyOutlined />}
-              label={t.key.set ? "Key saved" : "Needs a key"}
+              label={t.key.set ? tr("Key saved") : tr("Needs a key")}
               color={t.key.set ? "default" : "warning"}
             />
           )}
@@ -164,7 +166,9 @@ function Details(props: { t: Tool; spec?: Connector; onClose: () => void; onChan
   const switchAction = (action: string, on: boolean) =>
     run(
       () => api.switchAction(t.name, action, on),
-      on ? `${t.name}.${action} is on` : `${t.name}.${action} is off: nothing can use it`,
+      on
+        ? tr("{name}.{action} is on", { name: t.name, action: action })
+        : tr("{name}.{action} is off: nothing can use it", { name: t.name, action: action }),
     );
   const download = () => {
     const blob = new Blob([JSON.stringify(spec, null, 2)], { type: "application/json" });
@@ -178,8 +182,8 @@ function Details(props: { t: Tool; spec?: Connector; onClose: () => void; onChan
     <Box sx={{ width: { xs: "100vw", sm: 560 }, display: "flex", flexDirection: "column", height: "100%" }}>
       {dialog}
       <Stack direction="row" spacing={1.5} sx={{ p: 2.5, alignItems: "center", borderBottom: 1, borderColor: "divider" }}>
-        <Tooltip title="Change its icon">
-          <ButtonBase onClick={() => setPicking(true)} sx={{ borderRadius: 2.5 }} aria-label="Change its icon">
+        <Tooltip title={tr("Change its icon")}>
+          <ButtonBase onClick={() => setPicking(true)} sx={{ borderRadius: 2.5 }} aria-label={tr("Change its icon")}>
             <ToolIcon name={t.name} icon={t.icon} size={52} />
           </ButtonBase>
         </Tooltip>
@@ -190,7 +194,7 @@ function Details(props: { t: Tool; spec?: Connector; onClose: () => void; onChan
             onClose={() => setPicking(false)}
             onPicked={() => {
               setPicking(false);
-              say("Icon changed.");
+              say(tr("Icon changed."));
               props.onChanged();
             }}
           />
@@ -203,7 +207,7 @@ function Details(props: { t: Tool; spec?: Connector; onClose: () => void; onChan
             {t.about}
           </Typography>
         </Box>
-        <IconButton onClick={props.onClose} aria-label="Close">
+        <IconButton onClick={props.onClose} aria-label={tr("Close")}>
           <CloseRounded />
         </IconButton>
       </Stack>
@@ -218,32 +222,36 @@ function Details(props: { t: Tool; spec?: Connector; onClose: () => void; onChan
                   onChange={(e) =>
                     run(
                       () => api.turnConnector(t.name, e.target.checked),
-                      e.target.checked ? "Turned on." : "Turned off: blocs and agents can't use it.",
+                      e.target.checked ? tr("Turned on.") : tr("Turned off: blocs and agents can't use it."),
                     )
                   }
                 />
                 <Typography variant="body2" sx={{ flex: 1 }}>
-                  {spec.on !== false ? "On: blocs, agents, Telegram and Claude Desktop can use it" : "Off: nothing can use it"}
+                  {spec.on !== false
+                    ? tr("On: blocs, agents, Telegram and Claude Desktop can use it")
+                    : tr("Off: nothing can use it")}
                 </Typography>
-                <Tooltip title="Change">
+                <Tooltip title={tr("Change")}>
                   <IconButton onClick={() => navigate(`/tools/edit/${t.name}`)}>
                     <EditOutlined />
                   </IconButton>
                 </Tooltip>
-                <Tooltip title="Download the file (to share it)">
+                <Tooltip title={tr("Download the file (to share it)")}>
                   <IconButton onClick={download}>
                     <DownloadOutlined />
                   </IconButton>
                 </Tooltip>
-                <Tooltip title="Delete">
+                <Tooltip title={tr("Delete")}>
                   <IconButton
                     color="error"
                     onClick={() =>
                       ask({
                         title: `Delete “${t.title}”?`,
-                        text: "It goes to the trash (Settings → Trash can bring it back). Blocs that use it will stop at that step.",
-                        label: "Delete",
-                        onYes: () => run(async () => (await api.deleteConnector(t.name), props.onClose()), "In the trash."),
+                        text: tr(
+                          "It goes to the trash (Settings → Trash can bring it back). Blocs that use it will stop at that step.",
+                        ),
+                        label: tr("Delete"),
+                        onYes: () => run(async () => (await api.deleteConnector(t.name), props.onClose()), tr("In the trash.")),
                       })
                     }
                   >
@@ -287,8 +295,8 @@ function Details(props: { t: Tool; spec?: Connector; onClose: () => void; onChan
                     icon={<KeyOutlined />}
                     label={`Saved, encrypted${t.key.hint ? ` (…${t.key.hint})` : ""}`}
                   />
-                  <Button size="small" color="error" onClick={() => run(() => api.removeToolKey(t.name), "Key removed.")}>
-                    Remove
+                  <Button size="small" color="error" onClick={() => run(() => api.removeToolKey(t.name), tr("Key removed."))}>
+                    {tr("Remove")}
                   </Button>
                 </Stack>
               ) : (
@@ -296,14 +304,14 @@ function Details(props: { t: Tool; spec?: Connector; onClose: () => void; onChan
                   <KeyForm
                     placeholder={t.key.label}
                     label={t.key.label}
-                    button="Save key"
-                    onSave={(v) => run(() => api.saveToolKey(t.name, v.trim()), "Saved and encrypted.")}
+                    button={tr("Save key")}
+                    onSave={(v) => run(() => api.saveToolKey(t.name, v.trim()), tr("Saved and encrypted."))}
                   />
                   {t.key.help && (
                     <Typography variant="body2" sx={{ mt: 0.75 }}>
                       {/^https?:/.test(t.key.help) ? (
                         <Link href={t.key.help} target="_blank" rel="noopener">
-                          Get a key
+                          {tr("Get a key")}
                         </Link>
                       ) : (
                         t.key.help
@@ -312,8 +320,8 @@ function Details(props: { t: Tool; spec?: Connector; onClose: () => void; onChan
                   )}
                   {t.key.env && (
                     <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5 }}>
-                      Or put it in the .env file as <code>{t.key.env}=…</code> (handy with Docker; the app's encrypted vault is
-                      safer on a shared computer).
+                      {tr("Or put it in the .env file as")} <code>{t.key.env}=…</code>{" "}
+                      {tr("(handy with Docker; the app's encrypted vault is safer on a shared computer).")}
                     </Typography>
                   )}
                 </>
@@ -322,7 +330,7 @@ function Details(props: { t: Tool; spec?: Connector; onClose: () => void; onChan
           )}
           <Box>
             <Typography variant="subtitle2" gutterBottom>
-              What it can do
+              {tr("What it can do")}
             </Typography>
             <Stack spacing={1}>
               {t.actions.map((a) => {
@@ -345,7 +353,7 @@ function Details(props: { t: Tool; spec?: Connector; onClose: () => void; onChan
                           <Typography variant="body2" color="text.secondary" noWrap sx={{ flex: 1 }}>
                             {a.about}
                           </Typography>
-                          {a.risky && <Chip size="small" color="warning" variant="outlined" label="asks you first" />}
+                          {a.risky && <Chip size="small" color="warning" variant="outlined" label={tr("asks you first")} />}
                         </Stack>
                       </CardActionArea>
                       <Switch
@@ -402,7 +410,7 @@ function Gallery(props: { items: GalleryConnector[] | null; onInstalled: (name: 
   const [query, setQuery] = useState("");
   const [shelf, setShelf] = useState<string>("All");
   if (!items) return <CircularProgress />;
-  const shelfOf = (g: GalleryConnector) => (SHELVES.includes(g.category ?? "") ? (g.category as string) : "More");
+  const shelfOf = (g: GalleryConnector) => (SHELVES.includes(g.category ?? "") ? (g.category as string) : tr("More"));
   const shelves = [
     "All",
     ...SHELVES.filter((s) => items.some((g) => shelfOf(g) === s)),
@@ -419,7 +427,9 @@ function Gallery(props: { items: GalleryConnector[] | null; onInstalled: (name: 
     setBusy(g.name);
     try {
       await api.install(g.name);
-      say(`${g.title} installed: use it in blocs as ${g.name}.${g.actions[0].name}.`);
+      say(
+        tr("{title} installed: use it in blocs as {name}.{name2}.", { title: g.title, name: g.name, name2: g.actions[0].name }),
+      );
       onInstalled(g.name);
     } catch (err) {
       say(messageOf(err), true);
@@ -430,8 +440,10 @@ function Gallery(props: { items: GalleryConnector[] | null; onInstalled: (name: 
   const remove = (g: GalleryConnector) =>
     ask({
       title: `Remove ${g.title}?`,
-      text: "It goes to the trash (you can put it back). Blocs and agents that use it stop at that step. Its key stays saved until you remove it.",
-      label: "Remove",
+      text: tr(
+        "It goes to the trash (you can put it back). Blocs and agents that use it stop at that step. Its key stays saved until you remove it.",
+      ),
+      label: tr("Remove"),
       danger: true,
       onYes: async () => {
         setBusy(g.name);
@@ -451,13 +463,14 @@ function Gallery(props: { items: GalleryConnector[] | null; onInstalled: (name: 
     <Stack spacing={2}>
       {dialog}
       <Alert severity="info" icon={<ShieldOutlined />}>
-        Each tool talks to one official API, only when a bloc, an agent or Try it uses it: nothing is called when you install.
-        Keys go where you chose in Setup. Anything that sends, posts, buys or changes something always asks you first.
+        {tr(
+          "Each tool talks to one official API, only when a bloc, an agent or Try it uses it: nothing is called when you install. Keys go where you chose in Setup. Anything that sends, posts, buys or changes something always asks you first.",
+        )}
       </Alert>
       <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} sx={{ alignItems: { sm: "center" } }}>
         <TextField
           size="small"
-          placeholder="Search the store"
+          placeholder={tr("Search the store")}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           sx={{ minWidth: 240 }}
@@ -522,7 +535,7 @@ function Gallery(props: { items: GalleryConnector[] | null; onInstalled: (name: 
               ) : g.needsKey ? (
                 <Chip size="small" icon={<KeyOutlined />} label={g.auth.label || "needs a key"} />
               ) : (
-                <Chip size="small" color="success" variant="outlined" label="no key" />
+                <Chip size="small" color="success" variant="outlined" label={tr("no key")} />
               )}
             </Stack>
             {g.installed ? (
@@ -533,9 +546,9 @@ function Gallery(props: { items: GalleryConnector[] | null; onInstalled: (name: 
                   startIcon={<CheckRounded />}
                   onClick={() => navigate(`/tools?open=${g.name}`)}
                 >
-                  Installed: open
+                  {tr("Installed: open")}
                 </Button>
-                <Tooltip title="Remove">
+                <Tooltip title={tr("Remove")}>
                   <span>
                     <IconButton aria-label={`Remove ${g.title}`} disabled={busy === g.name} onClick={() => remove(g)}>
                       <DeleteOutlineOutlined />
@@ -551,23 +564,26 @@ function Gallery(props: { items: GalleryConnector[] | null; onInstalled: (name: 
                 startIcon={busy === g.name ? <CircularProgress size={14} /> : <AddRounded />}
                 onClick={() => void install(g)}
               >
-                Install
+                {tr("Install")}
               </Button>
             )}
           </Card>
         ))}
         <Card variant="outlined" sx={{ p: 2, display: "flex", flexDirection: "column", borderStyle: "dashed" }}>
-          <Typography sx={{ fontWeight: 700, mb: 1 }}>Not here? Make your own</Typography>
+          <Typography sx={{ fontWeight: 700, mb: 1 }}>{tr("Not here? Make your own")}</Typography>
           <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }}>
-            Any web API with a key (your shop, a price list, a search service, a company tool): give its address, its key and its
-            actions, without code. Walaa checks it as you type.
+            {tr(
+              "Any web API with a key (your shop, a price list, a search service, a company tool): give its address, its key and its actions, without code. Walaa checks it as you type.",
+            )}
           </Typography>
           <Button sx={{ mt: 1.5 }} variant="outlined" startIcon={<AddRounded />} onClick={() => navigate("/tools/new")}>
-            Make a connector
+            {tr("Make a connector")}
           </Button>
         </Card>
       </Box>
-      {!shown.length && <Typography color="text.secondary">Nothing in the store matches “{query}”.</Typography>}
+      {!shown.length && (
+        <Typography color="text.secondary">{tr("Nothing in the store matches “{query}”.", { query: query })}</Typography>
+      )}
     </Stack>
   );
 }
@@ -633,26 +649,32 @@ export default function Tools() {
         <Stack direction={{ xs: "column", md: "row" }} spacing={2} sx={{ alignItems: { md: "center" } }}>
           <Box sx={{ flex: 1 }}>
             <Typography variant="h4" sx={{ fontWeight: 700 }}>
-              Tools & connectors
+              {tr("Tools & connectors")}
             </Typography>
             <Typography color="text.secondary" sx={{ mt: 0.5, maxWidth: 720 }}>
-              What your blocs, agents, Telegram and Claude Desktop can use. Install more from the gallery, or connect any web API
-              in a few fields: no code.
+              {tr(
+                "What your blocs, agents, Telegram and Claude Desktop can use. Install more from the gallery, or connect any web API in a few fields: no code.",
+              )}
             </Typography>
             <Stack direction="row" spacing={1} sx={{ mt: 1.5, flexWrap: "wrap", rowGap: 1 }}>
-              <Chip label={`${tools?.length ?? "…"} tools`} />
-              <Chip label={`${actions} actions`} variant="outlined" />
+              <Chip label={tools ? plural(tools.length, "tool") : "…"} />
+              <Chip label={plural(actions, "action")} variant="outlined" />
               {asking > 0 && (
-                <Chip label={`${asking} ask you first`} variant="outlined" color="warning" icon={<ShieldOutlined />} />
+                <Chip
+                  label={tr("{asking} ask you first", { asking: asking })}
+                  variant="outlined"
+                  color="warning"
+                  icon={<ShieldOutlined />}
+                />
               )}
             </Stack>
           </Box>
           <Stack direction="row" spacing={1}>
             <Button variant="outlined" startIcon={<StorefrontOutlined />} onClick={() => navigate("/tools/gallery")}>
-              Gallery
+              {tr("Gallery")}
             </Button>
             <Button variant="contained" disableElevation startIcon={<AddRounded />} onClick={() => navigate("/tools/new")}>
-              New connector
+              {tr("New connector")}
             </Button>
           </Stack>
         </Stack>
@@ -669,23 +691,23 @@ export default function Tools() {
           value="installed"
           icon={<ExtensionOutlined />}
           iconPosition="start"
-          label={`Installed${tools ? ` · ${tools.length}` : ""}`}
+          label={`${tr("Installed")}${tools ? ` · ${tools.length}` : ""}`}
         />
-        <Tab value="gallery" icon={<StorefrontOutlined />} iconPosition="start" label="Store" />
+        <Tab value="gallery" icon={<StorefrontOutlined />} iconPosition="start" label={tr("Store")} />
         {(advanced || view === "plugins") && (
-          <Tab value="plugins" icon={<Inventory2Outlined />} iconPosition="start" label="Plugins" />
+          <Tab value="plugins" icon={<Inventory2Outlined />} iconPosition="start" label={tr("Plugins")} />
         )}
-        <Tab value="sites" icon={<PublicOutlined />} iconPosition="start" label="Sites & extension" />
-        <Tab value="accounts" icon={<ManageAccountsOutlined />} iconPosition="start" label="Accounts" />
+        <Tab value="sites" icon={<PublicOutlined />} iconPosition="start" label={tr("Sites & extension")} />
+        <Tab value="accounts" icon={<ManageAccountsOutlined />} iconPosition="start" label={tr("Accounts")} />
         {(advanced || view === "addresses") && (
-          <Tab value="addresses" icon={<LinkRounded />} iconPosition="start" label="Addresses" />
+          <Tab value="addresses" icon={<LinkRounded />} iconPosition="start" label={tr("Addresses")} />
         )}
         {(advanced || view === "new" || view === "edit") && (
           <Tab
             value="new"
             icon={<AddRounded />}
             iconPosition="start"
-            label={view === "edit" ? "Change a connector" : "Make a connector"}
+            label={view === "edit" ? tr("Change a connector") : tr("Make a connector")}
           />
         )}
       </Tabs>
@@ -695,7 +717,7 @@ export default function Tools() {
           <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} sx={{ alignItems: { sm: "center" } }}>
             <TextField
               size="small"
-              placeholder="Search tools and actions…"
+              placeholder={tr("Search tools and actions…")}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               sx={{ flex: 1, maxWidth: 420 }}
@@ -711,14 +733,15 @@ export default function Tools() {
             />
             <ToggleButtonGroup size="small" exclusive value={show} onChange={(_, v) => v && setShow(v)}>
               <ToggleButton value="all">All</ToggleButton>
-              <ToggleButton value="built-in">Built in</ToggleButton>
-              <ToggleButton value="connector">Connectors</ToggleButton>
-              <ToggleButton value="setup">Needs setup</ToggleButton>
+              <ToggleButton value="built-in">{tr("Built in")}</ToggleButton>
+              <ToggleButton value="connector">{tr("Connectors")}</ToggleButton>
+              <ToggleButton value="setup">{tr("Needs setup")}</ToggleButton>
             </ToggleButtonGroup>
           </Stack>
           {broken.map((b) => (
             <Alert key={b.name} severity="error">
-              data/connectors/{b.name}.json can't be used: {!b.ok && b.error}
+              data/connectors/{b.name}
+              {tr(".json can't be used:")} {!b.ok && b.error}
             </Alert>
           ))}
           {!tools ? (
@@ -740,12 +763,12 @@ export default function Tools() {
               ))}
             </Box>
           ) : (
-            <Empty text="No tool matches." />
+            <Empty text={tr("No tool matches.")} />
           )}
           <Divider />
           <Typography variant="body2" color="text.secondary">
-            In a bloc: <code>use tool &lt;tool&gt;.&lt;action&gt; with name = value -&gt; result</code>. Open a tool to copy its
-            lines or try it.
+            {tr("In a bloc:")} <code>{tr("use tool <tool>.<action> with name = value -> result")}</code>
+            {tr(". Open a tool to copy its lines or try it.")}
           </Typography>
         </Stack>
       )}
@@ -776,7 +799,7 @@ export default function Tools() {
       {(view === "new" || view === "edit") &&
         (view === "edit" && !editing ? (
           tools ? (
-            <Alert severity="warning">No connector called “{name}”.</Alert>
+            <Alert severity="warning">{tr("No connector called “{name}”.", { name: name })}</Alert>
           ) : (
             <CircularProgress />
           )

@@ -7,12 +7,13 @@ import { api, type Approval } from "../api";
 import { useMe, useRole } from "../auth";
 import { usePendingContext } from "../Shell";
 import ReviewEditor, { draftOf, editedOf, type Draft } from "./waiting/ReviewEditor";
+import { locale, t } from "../i18n";
 
 type Decision = "approve" | "skip" | "stop";
 
 function when(iso: string) {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString();
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString(locale());
 }
 
 export function Question({ a, onDone }: { a: Approval; onDone: () => void }) {
@@ -50,19 +51,19 @@ export function Question({ a, onDone }: { a: Approval; onDone: () => void }) {
           </Typography>
           <Chip size="small" label={a.total ? `step ${a.step} of ${a.total}` : `line ${a.step}`} />
           {a.source && <Chip size="small" variant="outlined" label={a.source} />}
-          {a.ownerOnly && <Chip size="small" color="warning" label="owner only" />}
+          {a.ownerOnly && <Chip size="small" color="warning" label={t("owner only")} />}
         </Stack>
         <Typography sx={{ mb: 1, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }} dir="auto">
           {a.description}
         </Typography>
         {locked && (
           <Alert severity="info" sx={{ mb: 1 }}>
-            Only an owner can answer this one: it runs a command on a server.
+            {t("Only an owner can answer this one: it runs a command on a server.")}
           </Alert>
         )}
         {a.reason && (
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-            Why it asks: {a.reason}
+            {t("Why it asks: {reason}", { reason: a.reason })}
           </Typography>
         )}
         {a.review && draft && <ReviewEditor review={a.review} draft={draft} onChange={setDraft} disabled={busy} />}
@@ -84,14 +85,14 @@ export function Question({ a, onDone }: { a: Approval; onDone: () => void }) {
           </Box>
         )}
         <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 1 }}>
-          Asked {when(a.createdAt)} · gives up {when(a.expiresAt)}
+          {t("Asked {asked} · gives up {ends}", { asked: when(a.createdAt), ends: when(a.expiresAt) })}
         </Typography>
         {a.stepUp && !locked && (
           <Stack direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ mt: 1.5, maxWidth: 520 }}>
             {local && (
               <TextField
                 size="small"
-                label="Owner's user name"
+                label={t("Owner's user name")}
                 autoComplete="username"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
@@ -100,12 +101,12 @@ export function Question({ a, onDone }: { a: Approval; onDone: () => void }) {
             <TextField
               size="small"
               type="password"
-              label="Your password, to approve"
+              label={t("Your password, to approve")}
               autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && password && void decide("approve")}
-              helperText="A command on a server: type your password again to say yes"
+              helperText={t("A command on a server: type your password again to say yes")}
               sx={{ flex: 1 }}
             />
           </Stack>
@@ -123,13 +124,13 @@ export function Question({ a, onDone }: { a: Approval; onDone: () => void }) {
           disabled={busy || locked || (!!a.stepUp && (!password || (local && !username)))}
           onClick={() => decide("approve")}
         >
-          {a.review ? "Looks good, go on" : "Yes, do it"}
+          {a.review ? t("Looks good, go on") : t("Yes, do it")}
         </Button>
         <Button startIcon={<SkipNextOutlined />} disabled={busy || locked} onClick={() => decide("skip")}>
-          {a.review ? "Use none of it" : "Skip this step"}
+          {a.review ? t("Use none of it") : t("Skip this step")}
         </Button>
         <Button color="error" startIcon={<StopCircleOutlined />} disabled={busy || locked} onClick={() => decide("stop")}>
-          Stop the run
+          {t("Stop the run")}
         </Button>
       </CardActions>
     </Card>
@@ -141,10 +142,10 @@ export default function Waiting() {
   const { items, error, refresh } = usePendingContext();
   return (
     <Stack spacing={2} sx={{ maxWidth: 980 }}>
-      <Typography variant="h5">Needs you</Typography>
-      {error && <Alert severity="error">Can't reach Walaa: {error}</Alert>}
+      <Typography variant="h5">{t("Needs you")}</Typography>
+      {error && <Alert severity="error">{t("Can't reach Walaa: {error}", { error: error })}</Alert>}
       {!error && items.length === 0 && (
-        <Alert severity="success">Nothing is waiting. When a run reaches a step that asks you first, it shows here.</Alert>
+        <Alert severity="success">{t("Nothing is waiting. When a run reaches a step that asks you first, it shows here.")}</Alert>
       )}
       {items.map((a) => (
         <Question key={a.id} a={a} onDone={refresh} />

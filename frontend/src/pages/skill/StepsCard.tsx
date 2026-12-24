@@ -3,6 +3,7 @@ import { Box, Button, Chip, Paper, Stack, Switch, Tooltip, Typography } from "@m
 import { useState } from "react";
 import { api, type Skill, type SkillStep } from "../../api";
 import { messageOf, useNotify } from "../../notify";
+import { t } from "../../i18n";
 
 function StepText({ st }: { st: SkillStep }) {
   const variable = (v: string) => /^\{\{(\w+)\}\}$/.exec(v)?.[1];
@@ -21,14 +22,14 @@ function StepText({ st }: { st: SkillStep }) {
         ))}
       {urlVar && <Chip size="small" color="secondary" variant="outlined" label={urlVar} sx={{ ml: 1 }} />}
       {!!st.pick && (
-        <Tooltip title="Whatever is in that place of the list on the day">
-          <Chip size="small" label="changes each time" sx={{ ml: 1 }} />
+        <Tooltip title={t("Whatever is in that place of the list on the day")}>
+          <Chip size="small" label={t("changes each time")} sx={{ ml: 1 }} />
         </Tooltip>
       )}
       {st.action === "read" && st.name && (
         <>
           {" → "}
-          <Chip size="small" color="secondary" variant="outlined" label={st.name} title="Brought back each run" />
+          <Chip size="small" color="secondary" variant="outlined" label={st.name} title={t("Brought back each run")} />
         </>
       )}
     </Box>
@@ -55,9 +56,9 @@ export default function StepsCard({ skill, onChanged }: { skill: Skill; onChange
   return (
     <Paper variant="outlined" sx={{ p: 2 }}>
       <Stack direction="row" sx={{ justifyContent: "space-between", alignItems: "center", mb: 1 }}>
-        <Typography variant="h6">Steps</Typography>
+        <Typography variant="h6">{t("Steps")}</Typography>
         <Typography variant="caption" color="text.secondary">
-          Ask me first
+          {t("Ask me first")}
         </Typography>
       </Stack>
       <Box component="ol" sx={{ m: 0, pl: 3 }}>
@@ -79,10 +80,10 @@ export default function StepsCard({ skill, onChanged }: { skill: Skill; onChange
               <Stack direction="row" spacing={1} sx={{ alignItems: "flex-start" }}>
                 <Box sx={{ flex: 1, minWidth: 0 }}>
                   <Typography variant="body2" component="div" sx={{ textDecoration: st.skip ? "line-through" : undefined }}>
-                    {st.skip && <b>Skipped: </b>}
+                    {st.skip && <b>{t("Skipped:")} </b>}
                     {asking && (
                       <Box component="b" sx={{ color: "warning.main" }}>
-                        {st.secret ? "You type this yourself: " : "Asks you first: "}
+                        {st.secret ? t("You type this yourself: ") : t("Asks you first: ")}
                       </Box>
                     )}
                     <StepText st={st} />
@@ -100,7 +101,7 @@ export default function StepsCard({ skill, onChanged }: { skill: Skill; onChange
                       sx={{ display: "flex", alignItems: "center", gap: 0.5 }}
                     >
                       <LockOutlined sx={{ fontSize: 14 }} />
-                      {st.secret ? "Only you type this." : "Sending, paying, deleting or publishing always asks."}
+                      {st.secret ? t("Only you type this.") : t("Sending, paying, deleting or publishing always asks.")}
                     </Typography>
                   )}
                   {st.skip && st.skipReason && (
@@ -114,10 +115,13 @@ export default function StepsCard({ skill, onChanged }: { skill: Skill; onChange
                       disabled={busy}
                       sx={{ px: 0, minWidth: 0 }}
                       onClick={() =>
-                        change({ skips: { [n]: !st.skip } }, st.skip ? `Step ${n} is back.` : `Step ${n} will be skipped.`)
+                        change(
+                          { skips: { [n]: !st.skip } },
+                          t(st.skip ? "Step {n} is back." : "Step {n} will be skipped.", { n }),
+                        )
                       }
                     >
-                      {st.skip ? "Bring it back" : "Skip this step"}
+                      {st.skip ? t("Bring it back") : t("Skip this step")}
                     </Button>
                   )}
                 </Box>
@@ -129,10 +133,10 @@ export default function StepsCard({ skill, onChanged }: { skill: Skill; onChange
                     onChange={(e) =>
                       change(
                         { approvals: { [n]: e.target.checked } },
-                        e.target.checked ? `Step ${n} will ask you first.` : `Step ${n} won't ask any more.`,
+                        t(e.target.checked ? "Step {n} will ask you first." : "Step {n} won't ask any more.", { n }),
                       )
                     }
-                    slotProps={{ input: { "aria-label": `Ask me before step ${n}: ${st.description}` } }}
+                    slotProps={{ input: { "aria-label": t("Ask me before step {n}: {what}", { n, what: st.description }) } }}
                   />
                 )}
               </Stack>
@@ -148,14 +152,16 @@ export default function StepsCard({ skill, onChanged }: { skill: Skill; onChange
       {Object.keys(skill.variables).length > 0 && (
         <Stack direction="row" sx={{ flexWrap: "wrap", gap: 0.5, mt: 1.5 }}>
           {Object.entries(skill.variables).map(([k, v]) => (
-            <Tooltip key={k} title={`last used: ${v.default ?? ""}`}>
+            <Tooltip key={k} title={t("last used: {v}", { v: v.default ?? "" })}>
               <Chip size="small" color="secondary" variant="outlined" label={`${k} · ${v.label || k}`} />
             </Tooltip>
           ))}
         </Stack>
       )}
       <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
-        Only on {(skill.allowedHosts ?? []).join(", ") || "any site"}. Walaa refuses to act anywhere else.
+        {t("Only on {sites}. Walaa refuses to act anywhere else.", {
+          sites: (skill.allowedHosts ?? []).join(", ") || t("any site"),
+        })}
       </Typography>
     </Paper>
   );

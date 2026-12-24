@@ -24,6 +24,7 @@ import { Link as RouterLink, useSearchParams } from "react-router";
 import { api, type AccountSpec, type AccountStatus, type ToolAccount } from "../../api";
 import { messageOf, useNotify } from "../../notify";
 import { CopyLine, ToolIcon } from "./parts";
+import { t } from "../../i18n";
 
 /** The sign-in page, asking for these permissions (or the ones a tool needs) on top of what it gave before. */
 export function signInLink(account: string, scopes: string[], tool?: string): string {
@@ -41,7 +42,7 @@ function useSignInResult(onBack: () => void) {
   const back = params.get("account");
   useEffect(() => {
     if (!back) return;
-    if (back === "connected") say("Connected. Every tool that needs it can use it now.");
+    if (back === "connected") say(t("Connected. Every tool that needs it can use it now."));
     else say(back, true);
     params.delete("account");
     setParams(params, { replace: true });
@@ -56,7 +57,7 @@ export function AccountNeed({ tool, need, onChanged }: { tool: string; need: Too
   return (
     <Box>
       <Typography variant="subtitle2" gutterBottom>
-        Uses your {need.title} account
+        {t("Uses your {title} account", { title: need.title })}
       </Typography>
       <Paper variant="outlined" sx={{ p: 1.5 }}>
         <Stack spacing={1}>
@@ -70,26 +71,26 @@ export function AccountNeed({ tool, need, onChanged }: { tool: string; need: Too
           ))}
           {!need.configured || !need.connected ? (
             <Typography variant="body2" color="text.secondary">
-              Set up your {need.title} account once in{" "}
+              {t("Set up your")} {need.title} {t("account once in")}{" "}
               <Link component={RouterLink} to="/tools/accounts">
-                Tools → Accounts
+                {t("Tools → Accounts")}
               </Link>
-              : every tool that needs it uses the same one.
+              {t(": every tool that needs it uses the same one.")}
             </Typography>
           ) : missing.length ? (
             <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
               <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }}>
-                {need.title} asks you on its own page, for this only.
+                {t("{title} asks you on its own page, for this only.", { title: need.title })}
               </Typography>
               <Button size="small" variant="contained" href={signInLink(need.account, [], tool)}>
-                Allow
+                {t("Allow")}
               </Button>
             </Stack>
           ) : (
             <Typography variant="body2" color="text.secondary">
-              Ready. Change it or disconnect in{" "}
+              {t("Ready. Change it or disconnect in")}{" "}
               <Link component={RouterLink} to="/tools/accounts">
-                Tools → Accounts
+                {t("Tools → Accounts")}
               </Link>
               .
             </Typography>
@@ -122,9 +123,9 @@ export default function Accounts({ onChanged }: { onChanged?: () => void }) {
   return (
     <Stack spacing={2}>
       <Typography variant="body2" color="text.secondary">
-        Connect an account once and every tool that needs it uses it: Google Sheets, Gmail, and your own connectors (Calendar,
-        Drive, GitHub…). Each tool asks only for what it needs, when you press Allow for it. Walaa never sees your password; the
-        sign-in is kept encrypted on this computer.
+        {t(
+          "Connect an account once and every tool that needs it uses it: Google Sheets, Gmail, and your own connectors (Calendar, Drive, GitHub…). Each tool asks only for what it needs, when you press Allow for it. Walaa never sees your password; the sign-in is kept encrypted on this computer.",
+        )}
       </Typography>
       {list.map((a) => (
         <AccountCard
@@ -178,7 +179,8 @@ function AccountCard({
   const used = a.builtin ? a.permissions.filter((p) => p.tools.length > 0) : a.permissions;
   const [ticked, setTicked] = useState<string[]>(a.permissions.filter((p) => p.tools.length > 0).map((p) => p.scope));
   const remove = async () => {
-    if (!window.confirm(`Delete your ${a.title} account? Walaa disconnects it and forgets its client.`)) return;
+    if (!window.confirm(t("Delete your {title} account? Walaa disconnects it and forgets its client.", { title: a.title })))
+      return;
     setBusy(true);
     try {
       await api.deleteAccount(a.name);
@@ -193,10 +195,10 @@ function AccountCard({
   const extra = !a.builtin && (
     <>
       <Button size="small" disabled={busy} onClick={onEdit}>
-        Change
+        {t("Change")}
       </Button>
       <Button size="small" color="error" disabled={busy} onClick={remove}>
-        Delete
+        {t("Delete")}
       </Button>
     </>
   );
@@ -225,17 +227,17 @@ function AccountCard({
             color="success"
             size="small"
             icon={<CheckCircleRounded />}
-            label={a.email ? `Connected as ${a.email}` : "Connected"}
+            label={a.email ? t("Connected as {email}", { email: a.email }) : t("Connected")}
           />
         ) : (
-          <Chip size="small" variant="outlined" label={a.configured ? "Not connected" : "Not set up"} />
+          <Chip size="small" variant="outlined" label={a.configured ? t("Not connected") : t("Not set up")} />
         )}
       </Stack>
 
       {a.connected ? (
         <Stack spacing={1}>
           <Typography variant="body2" color="text.secondary">
-            What it allowed, and the tools that use it:
+            {t("What it allowed, and the tools that use it:")}
           </Typography>
           {a.permissions.map((p) => (
             <Stack
@@ -263,7 +265,7 @@ function AccountCard({
                       ))
                     ) : (
                       <Typography variant="caption" color="text.secondary">
-                        no tool uses it now
+                        {t("no tool uses it now")}
                       </Typography>
                     )}
                   </Stack>
@@ -271,12 +273,12 @@ function AccountCard({
               </Stack>
               {!p.granted && (p.tools.length > 0 || !a.builtin) && (
                 <Button size="small" variant="outlined" href={signInLink(a.name, [p.scope])}>
-                  Allow
+                  {t("Allow")}
                 </Button>
               )}
               {p.api && (
                 <Link variant="caption" href={p.api} target="_blank" rel="noopener">
-                  Turn its API on
+                  {t("Turn its API on")}
                 </Link>
               )}
             </Stack>
@@ -288,9 +290,14 @@ function AccountCard({
               size="small"
               color="error"
               disabled={busy}
-              onClick={() => act(() => api.disconnectAccount(a.name), `Disconnected: revoked at ${a.title} for every tool.`)}
+              onClick={() =>
+                act(
+                  () => api.disconnectAccount(a.name),
+                  t("Disconnected: revoked at {title} for every tool.", { title: a.title }),
+                )
+              }
             >
-              Disconnect
+              {t("Disconnect")}
             </Button>
           </Stack>
         </Stack>
@@ -300,48 +307,51 @@ function AccountCard({
             <Typography variant="body2" color="text.secondary">
               1. In{" "}
               <Link href={a.console} target="_blank" rel="noopener">
-                {a.title} Cloud → Credentials
+                {t("{title} Cloud → Credentials", { title: a.title })}
               </Link>
-              , make an OAuth client ID of type “Web application” (once, for every tool). Add this as an Authorized redirect URI:
+              {t(
+                ", make an OAuth client ID of type “Web application” (once, for every tool). Add this as an Authorized redirect URI:",
+              )}
             </Typography>
           ) : (
             <Typography variant="body2" color="text.secondary">
               1. In{" "}
               {a.console ? (
                 <Link href={a.console} target="_blank" rel="noopener">
-                  {a.title}'s developer settings
+                  {t("{title}'s developer settings", { title: a.title })}
                 </Link>
               ) : (
-                `${a.title}'s developer settings`
+                t("{title}'s developer settings", { title: a.title })
               )}
-              , make an OAuth app (once, for every tool). {a.help} Give it this redirect (callback) address:
+              {t(", make an OAuth app (once, for every tool).")} {a.help} {t("Give it this redirect (callback) address:")}
             </Typography>
           )}
           <CopyLine text={a.redirect} />
           {a.configured ? (
             <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
               <Typography variant="body2" sx={{ flex: 1 }}>
-                2. Client {a.clientHint} is saved{a.fromEnv ? " (from .env)" : ", encrypted"}.
+                {t("2. Client")} {a.clientHint} {t("is saved")}
+                {a.fromEnv ? " (from .env)" : ", encrypted"}.
               </Typography>
               {!a.fromEnv && (
                 <Button
                   size="small"
                   color="error"
                   disabled={busy}
-                  onClick={() => act(() => api.forgetAccount(a.name), "Client removed.")}
+                  onClick={() => act(() => api.forgetAccount(a.name), t("Client removed."))}
                 >
-                  Remove
+                  {t("Remove")}
                 </Button>
               )}
             </Stack>
           ) : (
             <Stack spacing={1}>
               <Typography variant="body2" color="text.secondary">
-                2. Paste its client ID and secret:
+                {t("2. Paste its client ID and secret:")}
               </Typography>
               <TextField
                 size="small"
-                label="Client ID"
+                label={t("Client ID")}
                 placeholder={a.clientSuffix ? `…${a.clientSuffix}` : ""}
                 value={form.id}
                 onChange={(e) => setForm({ ...form, id: e.target.value })}
@@ -349,7 +359,7 @@ function AccountCard({
               <TextField
                 size="small"
                 type="password"
-                label="Client secret"
+                label={t("Client secret")}
                 autoComplete="new-password"
                 value={form.secret}
                 onChange={(e) => setForm({ ...form, secret: e.target.value })}
@@ -360,12 +370,12 @@ function AccountCard({
                   size="small"
                   disabled={busy || form.id.trim().length < 4 || form.secret.trim().length < 10}
                   onClick={() =>
-                    act(() => api.saveAccountClient(a.name, form.id.trim(), form.secret.trim()), "Saved and encrypted.").then(
+                    act(() => api.saveAccountClient(a.name, form.id.trim(), form.secret.trim()), t("Saved and encrypted.")).then(
                       () => setForm({ id: "", secret: "" }),
                     )
                   }
                 >
-                  Save client
+                  {t("Save client")}
                 </Button>
               </Box>
             </Stack>
@@ -373,10 +383,10 @@ function AccountCard({
           <Box>
             <Typography variant="body2" color="text.secondary">
               {a.builtin
-                ? "3. Tick what to allow now (you can allow more later, one tool at a time), and turn each one's API on:"
+                ? t("3. Tick what to allow now (you can allow more later, one tool at a time), and turn each one's API on:")
                 : used.length
-                  ? "3. Tick what to allow now (you can allow more later):"
-                  : "3. It has no permissions to choose: connecting gives what the service gives every app."}
+                  ? t("3. Tick what to allow now (you can allow more later):")
+                  : t("3. It has no permissions to choose: connecting gives what the service gives every app.")}
             </Typography>
             {used.map((p) => (
               <Stack key={p.scope} direction="row" spacing={1} sx={{ alignItems: "center" }}>
@@ -398,7 +408,7 @@ function AccountCard({
                 />
                 {p.api && (
                   <Link variant="caption" href={p.api} target="_blank" rel="noopener">
-                    Turn its API on
+                    {t("Turn its API on")}
                   </Link>
                 )}
               </Stack>
@@ -411,16 +421,16 @@ function AccountCard({
               disabled={!a.configured || (ticked.length === 0 && used.length > 0)}
               href={signInLink(a.name, ticked)}
             >
-              Connect {a.title}
+              {t("Connect {title}", { title: a.title })}
             </Button>
             <Typography variant="caption" color="text.secondary" sx={{ flex: 1 }}>
-              You say yes on {a.title}'s own page; Walaa never sees your password.
+              {t("You say yes on {title}'s own page; Walaa never sees your password.", { title: a.title })}
             </Typography>
             {extra}
           </Stack>
           <Alert severity="info">
-            Behind a proxy (Dokploy)? Set <code>WALAA_PUBLIC_URL=https://your.domain</code> in .env so the redirect address above
-            is right.
+            {t("Behind a proxy (Dokploy)? Set")} <code>{t("WALAA_PUBLIC_URL=https://your.domain")}</code>{" "}
+            {t("in .env so the redirect address above is right.")}
           </Alert>
         </Stack>
       )}
@@ -441,11 +451,12 @@ function AddAccount({ have, onPick }: { have: string[]; onPick: (spec: AccountSp
   return (
     <Paper variant="outlined" sx={{ p: 2, borderStyle: "dashed" }}>
       <Typography variant="subtitle1" gutterBottom>
-        Add an account
+        {t("Add an account")}
       </Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-        Any service that signs in with OAuth 2. You make your own app in its developer settings; Walaa keeps the secret encrypted.
-        Services without a public API (Netflix…) can't be added: there is nothing to sign in to.
+        {t(
+          "Any service that signs in with OAuth 2. You make your own app in its developer settings; Walaa keeps the secret encrypted. Services without a public API (Netflix…) can't be added: there is nothing to sign in to.",
+        )}
       </Typography>
       <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap", rowGap: 1 }}>
         {left.map((p) => (
@@ -454,7 +465,7 @@ function AddAccount({ have, onPick }: { have: string[]; onPick: (spec: AccountSp
           </Button>
         ))}
         <Button size="small" onClick={() => onPick({ ...EMPTY })}>
-          Another service…
+          {t("Another service…")}
         </Button>
       </Stack>
     </Paper>
@@ -539,7 +550,7 @@ function AccountForm({
         params: paramsOf(params),
         permissions: permsOf(perms),
       });
-      say(`${saved.title} added: paste its client next.`);
+      say(t("{title} added: paste its client next.", { title: saved.title }));
       onSaved(saved);
     } catch (err) {
       setError(messageOf(err));
@@ -556,15 +567,15 @@ function AccountForm({
           <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
             <TextField
               size="small"
-              label="Name people see"
+              label={t("Name people see")}
               value={spec.title}
               sx={{ flex: 1 }}
               onChange={(e) => set({ title: e.target.value, ...(isNew && !start.name ? { name: nameOf(e.target.value) } : {}) })}
             />
             <TextField
               size="small"
-              label="Short name"
-              helperText="small letters, digits, _"
+              label={t("Short name")}
+              helperText={t("small letters, digits, _")}
               value={spec.name}
               disabled={!isNew}
               onChange={(e) => set({ name: e.target.value })}
@@ -572,21 +583,21 @@ function AccountForm({
           </Stack>
           <TextField
             size="small"
-            label="Sign-in address (authorize)"
+            label={t("Sign-in address (authorize)")}
             placeholder="https://…/oauth/authorize"
             value={spec.signin}
             onChange={(e) => set({ signin: e.target.value })}
           />
           <TextField
             size="small"
-            label="Token address"
+            label={t("Token address")}
             placeholder="https://…/oauth/token"
             value={spec.token}
             onChange={(e) => set({ token: e.target.value })}
           />
           <TextField
             size="small"
-            label="Where to make the app (optional)"
+            label={t("Where to make the app (optional)")}
             value={spec.console}
             onChange={(e) => set({ console: e.target.value })}
           />
@@ -594,16 +605,16 @@ function AccountForm({
             size="small"
             multiline
             minRows={3}
-            label="Permissions (scopes), one per line"
-            placeholder={"repo — Your repositories\nread:user — Your profile"}
-            helperText="The scope, then — and what it lets Walaa do. Tools and connectors can only ask for these."
+            label={t("Permissions (scopes), one per line")}
+            placeholder={t("repo — Your repositories\nread:user — Your profile")}
+            helperText={t("The scope, then — and what it lets Walaa do. Tools and connectors can only ask for these.")}
             value={perms}
             onChange={(e) => setPerms(e.target.value)}
           />
           <TextField
             size="small"
-            label="Always asked (optional)"
-            placeholder="openid email offline_access"
+            label={t("Always asked (optional)")}
+            placeholder={t("openid email offline_access")}
             value={base}
             onChange={(e) => setBase(e.target.value)}
           />
@@ -611,42 +622,42 @@ function AccountForm({
             size="small"
             multiline
             minRows={1}
-            label="More values for the sign-in page (optional)"
-            placeholder="access_type=offline"
-            helperText="One name=value per line."
+            label={t("More values for the sign-in page (optional)")}
+            placeholder={t("access_type=offline")}
+            helperText={t("One name=value per line.")}
             value={params}
             onChange={(e) => setParams(e.target.value)}
           />
           <TextField
             size="small"
-            label="Revoke address (optional)"
+            label={t("Revoke address (optional)")}
             value={spec.revoke}
             onChange={(e) => set({ revoke: e.target.value })}
           />
           <Stack direction="row" spacing={2} sx={{ alignItems: "center" }}>
             <FormControlLabel
               control={<Switch checked={spec.pkce} onChange={(e) => set({ pkce: e.target.checked })} />}
-              label="PKCE"
+              label={t("PKCE")}
             />
             <TextField
               select
               size="small"
-              label="Client id and secret go"
+              label={t("Client id and secret go")}
               value={spec.clientAuth}
               sx={{ minWidth: 220 }}
               onChange={(e) => set({ clientAuth: e.target.value as AccountSpec["clientAuth"] })}
             >
-              <MenuItem value="post">in the form (most services)</MenuItem>
-              <MenuItem value="basic">as HTTP Basic (Spotify…)</MenuItem>
+              <MenuItem value="post">{t("in the form (most services)")}</MenuItem>
+              <MenuItem value="basic">{t("as HTTP Basic (Spotify…)")}</MenuItem>
             </TextField>
           </Stack>
           {error && <Alert severity="error">{error}</Alert>}
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Cancel</Button>
+        <Button onClick={onClose}>{t("Cancel")}</Button>
         <Button variant="contained" disabled={busy || !ready} onClick={save}>
-          {isNew ? "Add" : "Save"}
+          {isNew ? t("Add") : t("Save")}
         </Button>
       </DialogActions>
     </Dialog>

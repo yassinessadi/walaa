@@ -4,6 +4,7 @@ import LockOutlined from "@mui/icons-material/LockOutlined";
 import { Box, Button, Chip, Stack, Typography } from "@mui/material";
 import { useEffect, useState } from "react";
 import { api, type WatchSession } from "./api";
+import { t } from "./i18n";
 
 /** While the extension records, the whole app turns dark and says exactly what is being watched. */
 export default function WatchOverlay() {
@@ -36,7 +37,7 @@ export default function WatchOverlay() {
   return (
     <Box
       role="dialog"
-      aria-label="Walaa is watching"
+      aria-label={t("Walaa is watching")}
       sx={{
         position: "fixed",
         inset: 0,
@@ -61,53 +62,55 @@ export default function WatchOverlay() {
             }
             label={
               <span>
-                Watching only {w.allowedHosts.join(" and ")} · <b style={{ fontFamily: "monospace" }}>{timer}</b>
+                {t("Watching only")} {w.allowedHosts.join(" and ")} · <b style={{ fontFamily: "monospace" }}>{timer}</b>
               </span>
             }
             sx={{ bgcolor: "rgba(239,68,68,.15)", color: "inherit" }}
           />
           <Typography variant="body2" sx={{ opacity: 0.7 }}>
-            When you finish, press “Done, I finished” in the Walaa icon.
+            {t("When you finish, press “Done, I finished” in the Walaa icon.")}
           </Typography>
         </Stack>
         <Button variant="outlined" color="inherit" onClick={() => setHiddenFor(w.startedAt)}>
-          Hide
+          {t("Hide")}
         </Button>
       </Stack>
       <Typography variant="h4" sx={{ fontWeight: 700, mb: 4 }}>
-        {w.task || "Watching"}
+        {w.task || t("Watching")}
       </Typography>
       <Box sx={{ display: "grid", gap: 4, gridTemplateColumns: { xs: "minmax(0, 1fr)", md: "minmax(0, 1fr) minmax(0, 1fr)" } }}>
         <Box>
           <Typography variant="h6" sx={{ mb: 2 }}>
-            What I can see right now
+            {t("What I can see right now")}
           </Typography>
           <Stack spacing={1.5}>
             {w.allowedHosts.map((h) => (
               <Stack key={h} direction="row" sx={{ ...tile, justifyContent: "space-between", borderColor: "#8b8cf8" }}>
                 <b>{h}</b>
-                <Chip size="small" label="Learning" sx={{ bgcolor: "#8b8cf833", color: "#c4c5ff" }} />
+                <Chip size="small" label={t("Learning")} sx={{ bgcolor: "#8b8cf833", color: "#c4c5ff" }} />
               </Stack>
             ))}
             <Stack direction="row" sx={{ ...tile, justifyContent: "space-between", opacity: 0.6 }}>
-              <b>Other sites and apps</b>
+              <b>{t("Other sites and apps")}</b>
               <span>hidden</span>
             </Stack>
             <Stack direction="row" sx={{ ...tile, justifyContent: "space-between", opacity: 0.6 }}>
               <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
                 <LockOutlined fontSize="small" />
-                <b>Passwords, cards, bank</b>
+                <b>{t("Passwords, cards, bank")}</b>
               </Stack>
-              <span>never seen</span>
+              <span>{t("never seen")}</span>
             </Stack>
           </Stack>
         </Box>
         <Box>
           <Typography variant="h6" sx={{ mb: 2 }}>
-            Steps I've learned
+            {t("Steps I've learned")}
           </Typography>
           {w.steps.length === 0 && (
-            <Typography sx={{ opacity: 0.7 }}>Do the first step of the task. I'll list each one here as I see it.</Typography>
+            <Typography sx={{ opacity: 0.7 }}>
+              {t("Do the first step of the task. I'll list each one here as I see it.")}
+            </Typography>
           )}
           <Stack component="ol" spacing={1} sx={{ m: 0, p: 0, listStyle: "none" }}>
             {w.steps.map((st, i) => (
@@ -128,8 +131,7 @@ export default function WatchOverlay() {
                   {st.text}
                   {st.private ? (
                     <Box component="span" sx={{ opacity: 0.6 }}>
-                      {" "}
-                      (private, not saved)
+                      {t("(private, not saved)")}
                     </Box>
                   ) : st.value ? (
                     <Chip size="small" label={st.value} sx={{ ml: 1, bgcolor: "#8b8cf833", color: "#c4c5ff" }} />

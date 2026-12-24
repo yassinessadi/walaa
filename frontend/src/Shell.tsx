@@ -50,6 +50,8 @@ import { usePending } from "./usePending";
 import { useMe, useRole } from "./auth";
 import WatchOverlay from "./WatchOverlay";
 import { useMode } from "./mode";
+import LanguageSwitch from "./components/LanguageSwitch";
+import { lang, setLang, t } from "./i18n";
 
 const WIDTH = 248;
 
@@ -148,7 +150,10 @@ function AiChip() {
   useEffect(() => {
     api
       .health()
-      .then(setH)
+      .then((got) => {
+        setH(got);
+        if (got.language && got.language !== lang()) setLang(got.language); // Walaa's language, from Settings
+      })
       .catch(() => setH(null));
   }, []);
   if (!h) return null;
@@ -160,7 +165,7 @@ function AiChip() {
       clickable
       variant="outlined"
       color={h.aiReady ? "success" : "default"}
-      label={h.aiReady ? `AI: ${h.providerLabel}` : "No AI yet"}
+      label={h.aiReady ? t("AI: {name}", { name: h.providerLabel }) : t("No AI yet")}
       sx={{ display: { xs: "none", sm: "inline-flex" } }}
     />
   );
@@ -177,13 +182,15 @@ function ModeButton() {
   const { mode, setMode } = useColorScheme();
   const now = mode ?? "system";
   return (
-    <Tooltip title={`Colors: ${now} (click to change)`}>
-      <IconButton color="inherit" onClick={() => setMode(NEXT_MODE[now])} aria-label="Change colors">
+    <Tooltip title={t("Colors: {mode} (click to change)", { mode: t(now) })}>
+      <IconButton color="inherit" onClick={() => setMode(NEXT_MODE[now])} aria-label={t("Change colors")}>
         {MODE_ICON[now]}
       </IconButton>
     </Tooltip>
   );
 }
+
+/** English or العربية: Walaa's language (a setting: the server's messages and Telegram follow it too). */
 
 /** The person signed in: their account, People & access (owners) and sign out. */
 function UserMenu() {
@@ -194,7 +201,7 @@ function UserMenu() {
   return (
     <>
       <Tooltip title={`${user.name} (${user.role})`}>
-        <IconButton color="inherit" onClick={(e) => setAnchor(e.currentTarget)} aria-label="Your account">
+        <IconButton color="inherit" onClick={(e) => setAnchor(e.currentTarget)} aria-label={t("Your account")}>
           <Avatar sx={{ width: 28, height: 28, fontSize: 14, bgcolor: "primary.main" }}>
             {(user.name || user.username).slice(0, 1).toUpperCase()}
           </Avatar>
@@ -204,17 +211,17 @@ function UserMenu() {
         <Box sx={{ px: 2, py: 1 }}>
           <Typography sx={{ fontWeight: 600 }}>{user.name}</Typography>
           <Typography variant="caption" color="text.secondary">
-            {user.username} · {user.role}
-            {user.token ? ` · token “${user.token}”` : ""}
+            {user.username} · {t(user.role)}
+            {user.token ? ` · ${t("token “{name}”", { name: user.token })}` : ""}
           </Typography>
         </Box>
         <Divider />
         <MenuItem component={NavLink} to="/account">
-          Your account
+          {t("Your account")}
         </MenuItem>
         {user.role === "owner" && (
           <MenuItem component={NavLink} to="/people">
-            People & access
+            {t("People & access")}
           </MenuItem>
         )}
         {user.id !== "local" && !user.token && (
@@ -224,7 +231,7 @@ function UserMenu() {
               await refresh();
             }}
           >
-            Sign out
+            {t("Sign out")}
           </MenuItem>
         )}
       </Menu>
@@ -277,7 +284,7 @@ export default function Shell() {
                     letterSpacing: "0.08em",
                   }}
                 >
-                  {title}
+                  {t(title)}
                 </ListSubheader>
               )}
               {items
@@ -312,7 +319,7 @@ export default function Shell() {
                         p.icon
                       )}
                     </ListItemIcon>
-                    <ListItemText primary={p.label} slotProps={{ primary: { sx: { fontWeight: "inherit", fontSize: 14 } } }} />
+                    <ListItemText primary={t(p.label)} slotProps={{ primary: { sx: { fontWeight: "inherit", fontSize: 14 } } }} />
                   </ListItemButton>
                 ))}
             </Box>
@@ -323,8 +330,8 @@ export default function Shell() {
           placement="right"
           title={
             advanced
-              ? "Also shows the Blocs editor, agents, servers, people, plugins and making connectors"
-              : "Shows only what you need every week. Turn on for the Blocs editor, agents, servers and more"
+              ? t("Also shows the Blocs editor, agents, servers, people, plugins and making connectors")
+              : t("Shows only what you need every week. Turn on for the Blocs editor, agents, servers and more")
           }
         >
           <FormControlLabel
@@ -332,11 +339,12 @@ export default function Shell() {
             control={
               <Switch size="small" checked={advanced} onChange={(e) => setMode(e.target.checked ? "advanced" : "simple")} />
             }
-            label={<Typography variant="body2">Advanced mode</Typography>}
+            label={<Typography variant="body2">{t("Advanced mode")}</Typography>}
           />
         </Tooltip>
+        {role === "owner" && <LanguageSwitch sx={{ mt: 0.75 }} />}
         <Typography variant="caption" color="text.secondary" component="div" sx={{ mt: 0.5 }}>
-          {LOCAL ? "Runs on this computer." : "Runs on your server."} Risky steps always ask you.
+          {LOCAL ? t("Runs on this computer.") : t("Runs on your server.")} {t("Risky steps always ask you.")}
         </Typography>
       </Box>
     </Box>
@@ -359,7 +367,7 @@ export default function Shell() {
       >
         <Toolbar variant="dense" sx={{ gap: 1 }}>
           {!wide && (
-            <IconButton edge="start" color="inherit" onClick={() => setOpen(true)} aria-label="Menu">
+            <IconButton edge="start" color="inherit" onClick={() => setOpen(true)} aria-label={t("Menu")}>
               <MenuOutlined />
             </IconButton>
           )}
@@ -369,14 +377,14 @@ export default function Shell() {
               color="text.secondary"
               sx={{ display: { xs: "none", sm: "block" }, ml: 1, pl: 2, borderLeft: 1, borderColor: "divider" }}
             >
-              {page.label}
+              {t(page.label)}
             </Typography>
           )}
           <Box sx={{ flex: 1 }} />
           <RunTray />
           <AiChip />
-          <Tooltip title="Questions waiting for you">
-            <IconButton color="inherit" component={NavLink} to="/waiting" aria-label="Needs you">
+          <Tooltip title={t("Questions waiting for you")}>
+            <IconButton color="inherit" component={NavLink} to="/waiting" aria-label={t("Needs you")}>
               <Badge color="error" badgeContent={pending.items.length}>
                 <PendingActionsOutlined />
               </Badge>

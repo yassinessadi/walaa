@@ -36,6 +36,7 @@ import { useCallback, useEffect, useRef, useState, type ComponentType } from "re
 import { api, type Icon, type ToolAction } from "../../api";
 import { messageOf, useNotify } from "../../notify";
 import ChoiceButton from "../../editor/Choices";
+import { t } from "../../i18n";
 
 const ICONS: Record<string, ComponentType<{ sx?: object }>> = {
   youtube: YouTube,
@@ -170,10 +171,10 @@ export function CopyLine({ text }: { text: string }) {
       >
         {text}
       </Box>
-      <Tooltip title="Copy">
+      <Tooltip title={t("Copy")}>
         <IconButton
           size="small"
-          onClick={() => navigator.clipboard?.writeText(text).then(() => say("Copied: paste it in a bloc."))}
+          onClick={() => navigator.clipboard?.writeText(text).then(() => say(t("Copied: paste it in a bloc.")))}
         >
           <ContentCopyOutlined sx={{ fontSize: 16 }} />
         </IconButton>
@@ -309,15 +310,16 @@ export function TryAction({ tool, action }: { tool: string; action: ToolAction }
             </Link>
           ) : (
             <Typography variant="body2" color="text.secondary">
-              {Object.keys(filled).length ? "Not an address yet: keep typing" : "The address shows here as you type"}
+              {Object.keys(filled).length ? t("Not an address yet: keep typing") : t("The address shows here as you type")}
             </Typography>
           )}
         </Stack>
       )}
       {action.risky ? (
         <Alert severity="warning" variant="outlined" sx={{ py: 0 }}>
-          This one sends, changes or deletes something, so it asks you first every time. Use it in a bloc: Walaa asks before it
-          runs.
+          {t(
+            "This one sends, changes or deletes something, so it asks you first every time. Use it in a bloc: Walaa asks before it runs.",
+          )}
         </Alert>
       ) : (
         <Stack direction="row" spacing={1.5} sx={{ alignItems: "center", flexWrap: "wrap" }}>
@@ -328,12 +330,12 @@ export function TryAction({ tool, action }: { tool: string; action: ToolAction }
             onClick={() => run(filled)}
             disabled={busy || !ready}
           >
-            {tool === "browser" ? "Open it" : "Try it"}
+            {tool === "browser" ? t("Open it") : t("Try it")}
           </Button>
           {action.live && (
             <FormControlLabel
               control={<Switch size="small" checked={auto} onChange={(e) => setAuto(e.target.checked)} />}
-              label={<Typography variant="body2">Show results as I type</Typography>}
+              label={<Typography variant="body2">{t("Show results as I type")}</Typography>}
             />
           )}
         </Stack>

@@ -23,6 +23,7 @@ import { messageOf, useNotify } from "../../notify";
 import { TZ_CITY, cronOf, cronText, nextText, plural, when } from "../../words";
 import ClearRunsDialog from "../../components/ClearRunsDialog";
 import { useValues } from "./RunDialog";
+import { t } from "../../i18n";
 
 function Stat({ value, label, title }: { value: string | number; label: string; title?: string }) {
   return (
@@ -43,28 +44,28 @@ export function TrackRecord({ skill, stats, onCleared }: { skill: Skill; stats: 
   if (!stats.total)
     return (
       <Typography variant="body2" color="text.secondary">
-        It hasn't run yet. Press Test run to try it with the browser visible.
+        {t("It hasn't run yet. Press Test run to try it with the browser visible.")}
       </Typography>
     );
   return (
     <Paper variant="outlined" sx={{ p: 2, display: "flex", flexWrap: "wrap", gap: 4, alignItems: "center" }}>
-      <Stat value={stats.total} label={stats.total === 1 ? "run" : "runs"} />
-      <Stat value={`${stats.successRate ?? 0}%`} label="finished" />
-      <Stat value={stats.failed ?? 0} label="failed" />
-      <Stat value={when(stats.lastAt) || "—"} label="last run" />
+      <Stat value={stats.total} label={stats.total === 1 ? t("run") : t("runs")} />
+      <Stat value={`${stats.successRate ?? 0}%`} label={t("finished")} />
+      <Stat value={stats.failed ?? 0} label={t("failed")} />
+      <Stat value={when(stats.lastAt) || "—"} label={t("last run")} />
       {stats.lastScore?.total ? (
         <Stat
           value={`${stats.lastScore.done} of ${stats.lastScore.total}`}
-          label="steps went like you showed"
-          title="Steps of the last run that went the way you showed them"
+          label={t("steps went like you showed")}
+          title={t("Steps of the last run that went the way you showed them")}
         />
       ) : null}
       <Stack direction="row" spacing={1} sx={{ ml: "auto" }}>
         <Button variant="outlined" component={RouterLink} to={`/history/${encodeURIComponent(skill.name)}`}>
-          See runs
+          {t("See runs")}
         </Button>
         <Button color="error" onClick={() => setOpen(true)}>
-          Clear history
+          {t("Clear history")}
         </Button>
       </Stack>
       <ClearRunsDialog
@@ -98,7 +99,7 @@ export function ScheduleCard({ skill, schedules, onChanged }: { skill: Skill; sc
     const days = PRESETS.find((p) => p[0] === preset)![2];
     try {
       const sch = await api.addSchedule(skill.name, cronOf(time, days), values, show);
-      say(`It's on. Next run ${nextText(sch.nextRun)}.`);
+      say(t("It's on. Next run {nextText}.", { nextText: nextText(sch.nextRun) }));
       onChanged();
     } catch (err) {
       say(messageOf(err), true);
@@ -108,7 +109,7 @@ export function ScheduleCard({ skill, schedules, onChanged }: { skill: Skill; sc
   async function turnOff(id: string) {
     try {
       await api.removeSchedule(id);
-      say("Turned off.");
+      say(t("Turned off."));
       onChanged();
     } catch (err) {
       say(messageOf(err), true);
@@ -118,12 +119,12 @@ export function ScheduleCard({ skill, schedules, onChanged }: { skill: Skill; sc
   return (
     <Paper variant="outlined" sx={{ p: 2 }}>
       <Typography variant="h6" gutterBottom>
-        Run it on its own
+        {t("Run it on its own")}
       </Typography>
       <Stack spacing={1.5}>
         {mine.length === 0 && (
           <Typography variant="body2" color="text.secondary">
-            Not scheduled: it runs only when you press Test run.
+            {t("Not scheduled: it runs only when you press Test run.")}
           </Typography>
         )}
         {mine.map((x) => (
@@ -133,18 +134,24 @@ export function ScheduleCard({ skill, schedules, onChanged }: { skill: Skill; sc
                 On · {cronText(x.cron)}
               </Box>{" "}
               <Box component="span" sx={{ color: "text.secondary" }}>
-                · next {nextText(x.nextRun)}
+                {t("· next {nextText}", { nextText: nextText(x.nextRun) })}
               </Box>
             </Typography>
             <Button size="small" color="error" onClick={() => turnOff(x.id)}>
-              Turn off
+              {t("Turn off")}
             </Button>
           </Stack>
         ))}
-        <ToggleButtonGroup size="small" exclusive value={preset} onChange={(_, v) => v && setPreset(v)} aria-label="How often">
+        <ToggleButtonGroup
+          size="small"
+          exclusive
+          value={preset}
+          onChange={(_, v) => v && setPreset(v)}
+          aria-label={t("How often")}
+        >
           {PRESETS.map(([key, label]) => (
             <ToggleButton key={key} value={key}>
-              {label}
+              {t(label)}
             </ToggleButton>
           ))}
         </ToggleButtonGroup>
@@ -163,7 +170,7 @@ export function ScheduleCard({ skill, schedules, onChanged }: { skill: Skill; sc
         {fields.length > 0 && (
           <Accordion variant="outlined" disableGutters>
             <AccordionSummary expandIcon={<ExpandMoreOutlined />}>
-              <Typography variant="body2">Values to use each time</Typography>
+              <Typography variant="body2">{t("Values to use each time")}</Typography>
             </AccordionSummary>
             <AccordionDetails>
               <Stack spacing={1.5}>{fields}</Stack>
@@ -172,11 +179,11 @@ export function ScheduleCard({ skill, schedules, onChanged }: { skill: Skill; sc
         )}
         <FormControlLabel
           control={<Checkbox checked={show} onChange={(e) => setShow(e.target.checked)} />}
-          label="Show the browser when it runs"
+          label={t("Show the browser when it runs")}
         />
         <Box>
           <Button variant="contained" onClick={turnOn}>
-            Turn it on
+            {t("Turn it on")}
           </Button>
         </Box>
       </Stack>
@@ -200,11 +207,11 @@ export function EditInWords({
   const ready = !!health?.aiReady;
 
   async function update() {
-    if (!text.trim()) return say("Write what you want to change.", true);
+    if (!text.trim()) return say(t("Write what you want to change."), true);
     setBusy(true);
     try {
       const s = await api.editSkill(skill.name, text);
-      say(s.ai?.summary || "Updated.");
+      say(s.ai?.summary || t("Updated."));
       setText("");
       onChanged(s);
     } catch (err) {
@@ -217,7 +224,7 @@ export function EditInWords({
   return (
     <Paper variant="outlined" sx={{ p: 2 }}>
       <Typography variant="h6" gutterBottom>
-        Change it in words
+        {t("Change it in words")}
       </Typography>
       <Stack spacing={1.5}>
         <TextField
@@ -225,20 +232,22 @@ export function EditInWords({
           minRows={3}
           value={text}
           onChange={(e) => setText(e.target.value)}
-          placeholder="e.g. Call the search box “anime name”, and ask me before opening a video"
+          placeholder={t("e.g. Call the search box “anime name”, and ask me before opening a video")}
           slotProps={{ htmlInput: { maxLength: 1000 } }}
         />
         <Box>
           <Button variant="contained" disabled={!ready || busy} onClick={update}>
-            {busy ? "Updating…" : "Update skill"}
+            {busy ? t("Updating…") : t("Update skill")}
           </Button>
         </Box>
         <Typography variant="body2" color="text.secondary">
           {ready ? (
-            `${health?.providerLabel || "The AI"} can rename things, reword steps and add checkpoints. To change what a step does, show me the task again.`
+            t("{name} can rename things, reword steps and add checkpoints. To change what a step does, show me the task again.", {
+              name: health?.providerLabel || t("The AI"),
+            })
           ) : (
             <>
-              <Link href="/app/settings">Connect an AI in Settings</Link> to edit skills in words.
+              <Link href="/app/settings">{t("Connect an AI in Settings")}</Link> {t("to edit skills in words.")}
             </>
           )}
         </Typography>
@@ -268,14 +277,15 @@ export function ExtendCard({ skill }: { skill: Skill }) {
   return (
     <Paper variant="outlined" sx={{ p: 2 }}>
       <Typography variant="h6" gutterBottom>
-        Make it part of a bigger task
+        {t("Make it part of a bigger task")}
       </Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-        Use this skill as one step in a bloc: repeat it, run it for a list of values, ask the AI about the result, or chain it
-        with other skills.
+        {t(
+          "Use this skill as one step in a bloc: repeat it, run it for a list of values, ask the AI about the result, or chain it with other skills.",
+        )}
       </Typography>
       <Button variant="outlined" component={RouterLink} to="/editor" state={{ draft: blocWith(skill) }}>
-        Start a bloc with it
+        {t("Start a bloc with it")}
       </Button>
     </Paper>
   );
@@ -289,7 +299,7 @@ export function TimeCard({ skill }: { skill: Skill }) {
     const v = parseFloat(minutes);
     try {
       await api.changeSkill(skill.name, { minutesSaved: v > 0 ? v : null });
-      say("Saved. I'll count the time I save you.");
+      say(t("Saved. I'll count the time I save you."));
     } catch (err) {
       say(messageOf(err), true);
     }
@@ -297,7 +307,7 @@ export function TimeCard({ skill }: { skill: Skill }) {
   return (
     <Paper variant="outlined" sx={{ p: 2 }}>
       <Typography variant="h6" gutterBottom>
-        Time it takes you
+        {t("Time it takes you")}
       </Typography>
       <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
         <TextField
@@ -307,15 +317,15 @@ export function TimeCard({ skill }: { skill: Skill }) {
           onChange={(e) => setMinutes(e.target.value)}
           placeholder="min"
           sx={{ width: 100 }}
-          slotProps={{ htmlInput: { min: 1, max: 600, "aria-label": "Minutes by hand" } }}
+          slotProps={{ htmlInput: { min: 1, max: 600, "aria-label": t("Minutes by hand") } }}
         />
         <Typography variant="body2" color="text.secondary">
-          minutes by hand
+          {t("minutes by hand")}
         </Typography>
-        <Button onClick={save}>Save</Button>
+        <Button onClick={save}>{t("Save")}</Button>
       </Stack>
       <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-        Counted in “I saved you … this week” on Home.
+        {t("Counted in “I saved you … this week” on Home.")}
       </Typography>
     </Paper>
   );
@@ -331,14 +341,16 @@ export function AiChanges({ skill }: { skill: Skill }) {
     <Accordion variant="outlined" disableGutters>
       <AccordionSummary expandIcon={<ExpandMoreOutlined />}>
         <Typography variant="h6" sx={{ flex: 1 }}>
-          What the AI changed
+          {t("What the AI changed")}
         </Typography>
         <Typography variant="body2" color="text.secondary" sx={{ alignSelf: "center", mr: 1 }}>
           {changes.length ? plural(changes.length, "change") : "nothing"}
         </Typography>
       </AccordionSummary>
       <AccordionDetails>
-        {skill.ai?.request && <Typography variant="body2">You asked: “{skill.ai.request}”</Typography>}
+        {skill.ai?.request && (
+          <Typography variant="body2">{t("You asked: “{request}”", { request: skill.ai.request })}</Typography>
+        )}
         {skill.ai?.summary && (
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
             {skill.ai.summary}
@@ -364,7 +376,7 @@ export function AiChanges({ skill }: { skill: Skill }) {
             ) : (
               <Box key={i} sx={{ mb: 0.5 }}>
                 <Box>step {x.step}</Box>
-                <Box sx={add}>+ asks you first: {x.reason}</Box>
+                <Box sx={add}>{t("+ asks you first: {reason}", { reason: x.reason })}</Box>
               </Box>
             ),
           )}

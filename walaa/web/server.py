@@ -30,6 +30,7 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from walaa import DATA, RECORDINGS, ROOT, RUNS, SKILLS, __version__
 from walaa.core.store import read_json
@@ -152,6 +153,25 @@ def who(request: Request) -> dict | None:
     return accounts.from_session(request.cookies.get(SESSION_COOKIE, ""))
 
 
+def translate(detail):
+    """An error for a person, in the language of Settings (walaa/core/i18n.py); English when unknown."""
+    from walaa.core import i18n
+
+    try:
+        return i18n.translate(detail) if isinstance(detail, str) else detail
+    except Exception:  # noqa: BLE001 - a message is never lost to its translation
+        return detail
+
+
+@app.exception_handler(StarletteHTTPException)
+async def say_it_in_your_language(request: Request, exc: StarletteHTTPException):
+    """Every error the server gives (HTTPException's detail), translated; the rest stays as it was."""
+    from fastapi.exception_handlers import http_exception_handler
+
+    said = StarletteHTTPException(exc.status_code, translate(exc.detail), getattr(exc, "headers", None))
+    return await http_exception_handler(request, said)
+
+
 @app.middleware("http")
 async def guard(request: Request, call_next):
     from walaa.core import accounts
@@ -162,12 +182,12 @@ async def guard(request: Request, call_next):
         detail = "Walaa only answers on localhost."
         if not public_hosts():
             detail += f" To reach it at {host[:100]}, set WALAA_PUBLIC_HOSTS={host[:100]} (and create the owner account)."
-        return JSONResponse({"detail": detail}, status_code=403)
+        return JSONResponse({"detail": translate(detail)}, status_code=403)
     # ...and a page on another site can't make your browser send us actions.
     origin = request.headers.get("origin")
     method, path = request.method, request.url.path
     if method not in ("GET", "HEAD", "OPTIONS") and origin and not trusted_origin(origin):
-        return JSONResponse({"detail": "Actions are only accepted from the Walaa dashboard."}, status_code=403)
+        return JSONResponse({"detail": translate("Actions are only accepted from the Walaa dashboard.")}, status_code=403)
     if method == "OPTIONS":
         return await call_next(request)
     user = who(request)
@@ -176,15 +196,15 @@ async def guard(request: Request, call_next):
         if not accounts.has_accounts():
             # As before accounts: this computer only. On a server, nothing until the owner exists.
             if public_hosts() and not from_here(request):
-                return JSONResponse({"detail": "Create the owner account first", "setup": True}, status_code=401)
+                return JSONResponse({"detail": translate("Create the owner account first"), "setup": True}, status_code=401)
         else:
             if user is None and accounts.local_open() and from_here(request):
                 user = request.state.user = THIS_COMPUTER
             if user is None:
-                return JSONResponse({"detail": "Sign in first", "signIn": True}, status_code=401)
+                return JSONResponse({"detail": translate("Sign in first"), "signIn": True}, status_code=401)
             refused = accounts.allowed(user["role"], method, path)
             if refused:
-                return JSONResponse({"detail": refused}, status_code=403)
+                return JSONResponse({"detail": translate(refused)}, status_code=403)
     response = await call_next(request)
     if method not in ("GET", "HEAD") and not QUIET.fullmatch(path) and (user or accounts.has_accounts()):
         accounts.log(
@@ -632,7 +652,7 @@ def _asset(file: Path, gzip_ok: bool):
 
 @app.get("/health")
 def health():
-    from walaa.core import settings
+    from walaa.core import i18n, settings
 
     p = settings.provider()
     return {
@@ -642,7 +662,23 @@ def health():
         "canSearch": settings.can_search(p),
         "provider": p,
         "providerLabel": settings.PROVIDERS[p]["label"],
+        "language": i18n.language(),
     }
+
+
+class LanguageIn(BaseModel):
+    language: str = Field(..., pattern="^(en|ar)$")
+
+
+@app.put("/settings/language")
+def set_language(body: LanguageIn):
+    """The language of the app, the server's messages and Telegram (owner only, like every setting)."""
+    from walaa.channels import telegram
+    from walaa.core import i18n, settings
+
+    settings.update("ui", language=body.language)
+    threading.Thread(target=telegram.set_commands, daemon=True).start()  # the bot's menu in the new language
+    return {"language": i18n.language()}
 
 
 @app.get("/search/web")

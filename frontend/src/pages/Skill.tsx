@@ -10,6 +10,7 @@ import { AiChanges, EditInWords, ExtendCard, ScheduleCard, TimeCard, TrackRecord
 import DeleteSkillsDialog from "./skill/DeleteSkillsDialog";
 import RunDialog from "./skill/RunDialog";
 import StepsCard from "./skill/StepsCard";
+import { t } from "../i18n";
 
 /** The line a running skill shows while it works (polled while this page is open). */
 function LiveRun({ name, tick }: { name: string; tick: number }) {
@@ -19,7 +20,7 @@ function LiveRun({ name, tick }: { name: string; tick: number }) {
     const look = async () => {
       try {
         const run = await api.activeRun();
-        if (!stop) setLine(run && run.skill === name ? (run.lines.at(-1) ?? "Starting…") : null);
+        if (!stop) setLine(run && run.skill === name ? (run.lines.at(-1) ?? t("Starting…")) : null);
       } catch {
         if (!stop) setLine(null);
       }
@@ -33,8 +34,8 @@ function LiveRun({ name, tick }: { name: string; tick: number }) {
   }, [name, tick]);
   if (!line) return null;
   return (
-    <Alert severity="info" icon={<CircularProgress size={18} />} action={<Button href="/app/">Watch</Button>}>
-      Running now: {line}
+    <Alert severity="info" icon={<CircularProgress size={18} />} action={<Button href="/app/">{t("Watch")}</Button>}>
+      {t("Running now:")} {line}
     </Alert>
   );
 }
@@ -72,7 +73,7 @@ export default function Skill() {
 
   const back = (
     <Button component={Link} to="/skills" startIcon={<ArrowBackOutlined />} sx={{ alignSelf: "flex-start" }}>
-      Skills
+      {t("Skills")}
     </Button>
   );
   if (error)
@@ -94,17 +95,25 @@ export default function Skill() {
             {skill.task}
           </Typography>
           <Stack direction="row" sx={{ flexWrap: "wrap", gap: 0.5 }}>
-            <Chip size="small" color={ready ? "success" : "warning"} label={ready ? "Ready" : "Learning · show me once more"} />
-            <Chip size="small" variant="outlined" label={`learned from ${plural(skill.learnedFrom || 1, "recording")}`} />
+            <Chip
+              size="small"
+              color={ready ? "success" : "warning"}
+              label={ready ? t("Ready") : t("Learning · show me once more")}
+            />
+            <Chip
+              size="small"
+              variant="outlined"
+              label={t("learned from {plural}", { plural: plural(skill.learnedFrom || 1, "recording") })}
+            />
             <Chip size="small" variant="outlined" label={skill.name} sx={{ fontFamily: "monospace" }} />
           </Stack>
         </Box>
         <Stack direction="row" spacing={1}>
           <Button color="error" onClick={() => setDeleting(true)}>
-            Delete
+            {t("Delete")}
           </Button>
           <Button variant="contained" startIcon={<PlayArrowOutlined />} onClick={() => setRunning(true)}>
-            Test run
+            {t("Test run")}
           </Button>
         </Stack>
       </Stack>
@@ -135,7 +144,7 @@ export default function Skill() {
         names={[skill.name]}
         onClose={() => setDeleting(false)}
         onDone={() => {
-          say("Deleted. It's in the trash for 7 days.");
+          say(t("Deleted. It's in the trash for 7 days."));
           navigate("/skills");
         }}
       />

@@ -855,6 +855,8 @@ export interface Health {
   canSearch: boolean;
   provider: string;
   providerLabel: string;
+  /** The language of the app, the server's messages and Telegram (Settings). */
+  language?: "en" | "ar";
 }
 
 /** One skill run (GET /runs). */
@@ -1592,6 +1594,7 @@ export const api = {
   search: (q: string, tab: SearchTab, page = 1, time = "", lang = "") =>
     call<SearchPage>("GET", `/search/web?${new URLSearchParams({ q, tab, page: String(page), time, lang })}`),
   searchSuggest: (q: string) => call<string[]>("GET", `/search/suggest?${new URLSearchParams({ q })}`),
+  setLanguage: (language: "en" | "ar") => call<{ language: "en" | "ar" }>("PUT", "/settings/language", { language }),
   searchTools: (q: string) => call<SearchTools>("GET", `/search/tools?${new URLSearchParams({ q })}`),
   /** Use a tool action with any values (lists and tables too): never a risky one, those need your yes. */
   useTool: (tool: string, action: string, values: Record<string, unknown>) =>

@@ -1,4 +1,5 @@
 // Settings: trash, appearance, what leaves this computer, and where tools and sign-in went.
+import LanguageSwitch from "../../components/LanguageSwitch";
 import { Box, Button, Chip, Paper, Stack, ToggleButton, ToggleButtonGroup, Typography, useColorScheme } from "@mui/material";
 import { useCallback, useEffect, useState } from "react";
 import { Link as RouterLink } from "react-router";
@@ -6,6 +7,7 @@ import { api, type TrashItem } from "../../api";
 import { useConfirm } from "../../components/Confirm";
 import { messageOf, useNotify } from "../../notify";
 import { plural, when } from "../../words";
+import { t } from "../../i18n";
 
 const TRASH_KIND: Record<string, string> = {
   skill: "Skill",
@@ -25,18 +27,19 @@ export function MovedCard() {
   return (
     <Paper variant="outlined" sx={{ p: 2.5 }}>
       <Typography variant="h6" gutterBottom>
-        Tools and sites
+        {t("Tools and sites")}
       </Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-        Tool keys, the gallery and your own connectors are in Tools. Your sites, the Chrome extension and signing in to a site are
-        in Tools &amp; store → Sites &amp; extension.
+        {t(
+          "Tool keys, the gallery and your own connectors are in Tools. Your sites, the Chrome extension and signing in to a site are in Tools & store → Sites & extension.",
+        )}
       </Typography>
       <Stack direction="row" spacing={1}>
         <Button variant="outlined" component={RouterLink} to="/tools">
-          Open Tools
+          {t("Open Tools")}
         </Button>
         <Button component={RouterLink} to="/tools/sites">
-          Sites &amp; extension
+          {t("Sites & extension")}
         </Button>
       </Stack>
     </Paper>
@@ -63,16 +66,16 @@ export function TrashCard() {
   return (
     <Paper variant="outlined" sx={{ p: 2.5 }}>
       <Stack direction="row" sx={{ justifyContent: "space-between", alignItems: "center" }}>
-        <Typography variant="h6">Trash</Typography>
+        <Typography variant="h6">{t("Trash")}</Typography>
         {items.length > 0 && (
           <Button
             size="small"
             color="error"
             onClick={() =>
               ask({
-                title: `Delete ${plural(items.length, "item")} for good?`,
-                text: "They can't be brought back after this.",
-                label: "Delete for good",
+                title: t("Delete {plural} for good?", { plural: plural(items.length, "item") }),
+                text: t("They can't be brought back after this."),
+                label: t("Delete for good"),
                 onYes: async () => {
                   try {
                     await api.emptyTrash();
@@ -84,14 +87,14 @@ export function TrashCard() {
               })
             }
           >
-            Empty trash
+            {t("Empty trash")}
           </Button>
         )}
       </Stack>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-        What you delete waits here for {data?.days ?? 7} days, then goes for good.
+        {t("What you delete waits here for {n} days, then goes for good.", { n: data?.days ?? 7 })}
       </Typography>
-      {data && items.length === 0 && <Typography color="text.secondary">Nothing deleted lately.</Typography>}
+      {data && items.length === 0 && <Typography color="text.secondary">{t("Nothing deleted lately.")}</Typography>}
       {items.slice(0, 30).map((i) => (
         <Stack
           key={i.id}
@@ -113,14 +116,14 @@ export function TrashCard() {
             onClick={async () => {
               try {
                 await api.restore(i.id);
-                say(`${TRASH_KIND[i.kind] || "Item"} “${i.label}” is back.`);
+                say(`${TRASH_KIND[i.kind] || t("Item")} “${i.label}” is back.`);
                 void load();
               } catch (err) {
                 say(messageOf(err), true);
               }
             }}
           >
-            Restore
+            {t("Restore")}
           </Button>
         </Stack>
       ))}
@@ -135,21 +138,30 @@ export function AppearanceCard() {
   return (
     <Paper variant="outlined" sx={{ p: 2.5 }}>
       <Stack direction="row" sx={{ justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 1 }}>
-        <Typography variant="h6">Appearance</Typography>
+        <Typography variant="h6">{t("Appearance")}</Typography>
         <ToggleButtonGroup
           size="small"
           exclusive
           value={mode ?? "system"}
           onChange={(_, v) => v && setMode(v)}
-          aria-label="Appearance"
+          aria-label={t("Appearance")}
         >
-          <ToggleButton value="system">Auto</ToggleButton>
-          <ToggleButton value="light">Light</ToggleButton>
-          <ToggleButton value="dark">Dark</ToggleButton>
+          <ToggleButton value="system">{t("Auto")}</ToggleButton>
+          <ToggleButton value="light">{t("Light")}</ToggleButton>
+          <ToggleButton value="dark">{t("Dark")}</ToggleButton>
         </ToggleButtonGroup>
       </Stack>
       <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-        Auto follows Windows' light or dark setting. The button at the top right switches too.
+        {t("Auto follows Windows' light or dark setting. The button at the top right switches too.")}
+      </Typography>
+      <Stack direction="row" sx={{ justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 1, mt: 2 }}>
+        <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
+          {t("Language")}
+        </Typography>
+        <LanguageSwitch />
+      </Stack>
+      <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+        {t("For the app, Walaa's messages and your Telegram bot. Arabic reads from right to left.")}
       </Typography>
     </Paper>
   );
@@ -172,18 +184,18 @@ export function PrivacyCard() {
   return (
     <Paper variant="outlined" sx={{ p: 2.5 }}>
       <Typography variant="h6" gutterBottom>
-        What leaves this computer
+        {t("What leaves this computer")}
       </Typography>
       <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
         {items.map(([b, rest]) => (
           <Typography component="li" variant="body2" key={b} sx={{ mb: 1 }}>
-            <b>{b}</b>
-            {rest}
+            <b>{t(b)}</b>
+            {t(rest)}
           </Typography>
         ))}
       </Box>
       <Typography variant="body2" color="text.secondary">
-        Passwords, card numbers and codes are never recorded, so they can't be sent anywhere.
+        {t("Passwords, card numbers and codes are never recorded, so they can't be sent anywhere.")}
       </Typography>
     </Paper>
   );

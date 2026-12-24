@@ -8,6 +8,7 @@ import { messageOf, useNotify } from "../notify";
 import AiCard from "./settings/AiCard";
 import { DesktopCard, TelegramCard } from "./settings/Channels";
 import { AppearanceCard, MovedCard, PrivacyCard, TrashCard } from "./settings/Other";
+import { t } from "../i18n";
 
 export default function Settings() {
   const say = useNotify();
@@ -33,7 +34,7 @@ export default function Settings() {
   // While waiting for the phone to pair, notice when it does.
   useEffect(() => {
     if (!st) return;
-    if (paired.current === false && st.telegram.paired) say(`Paired with ${st.telegram.chatName} ✓`);
+    if (paired.current === false && st.telegram.paired) say(t("Paired with {chatName} ✓", { chatName: st.telegram.chatName }));
     paired.current = st.telegram.paired;
     if (!st.telegram.connected || st.telegram.paired) return;
     const timer = window.setInterval(() => void reload(), 3000);
@@ -55,10 +56,10 @@ export default function Settings() {
   return (
     <Stack spacing={3} sx={{ maxWidth: 1200 }}>
       <Stack direction="row" sx={{ justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 1 }}>
-        <Typography variant="h5">Settings</Typography>
+        <Typography variant="h5">{t("Settings")}</Typography>
         {role === "owner" && (
           <Button component={RouterLink} to="/setup" startIcon={<RocketLaunchOutlined />}>
-            {st.setup.done ? "Run the setup again" : "Finish the setup"}
+            {st.setup.done ? t("Run the setup again") : t("Finish the setup")}
           </Button>
         )}
       </Stack>

@@ -98,6 +98,8 @@ DEFAULTS = {
     "pictures": {"engine": "auto", "model": ""},
     # Tool actions you switched off in Tools ("gmail.send"), walaa/tools/registry.py: nothing uses them.
     "actions": {"off": []},
+    # The language of the app, the server's messages and Telegram: "en" or "ar" (walaa/core/i18n.py).
+    "ui": {"language": "en"},
 }
 
 

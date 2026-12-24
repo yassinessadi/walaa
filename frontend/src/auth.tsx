@@ -3,6 +3,7 @@ import { Alert, Box, Button, CircularProgress, Paper, Stack, TextField, Typograp
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { api, SIGNED_OUT, type Me, type Role } from "./api";
 import { messageOf } from "./notify";
+import { t } from "./i18n";
 
 const NO_ONE: Me = {
   user: null,
@@ -86,7 +87,10 @@ function SignIn({ onDone }: { onDone: () => void }) {
     }
   }
   return (
-    <Screen title="Sign in to Walaa" text="This Walaa has accounts. Sign in with the name and password the owner gave you.">
+    <Screen
+      title={t("Sign in to Walaa")}
+      text={t("This Walaa has accounts. Sign in with the name and password the owner gave you.")}
+    >
       <Stack
         component="form"
         spacing={2}
@@ -96,14 +100,14 @@ function SignIn({ onDone }: { onDone: () => void }) {
         }}
       >
         <TextField
-          label="User name"
+          label={t("User name")}
           autoComplete="username"
           autoFocus
           value={username}
           onChange={(e) => setUsername(e.target.value)}
         />
         <TextField
-          label="Password"
+          label={t("Password")}
           type="password"
           autoComplete="current-password"
           value={password}
@@ -111,10 +115,10 @@ function SignIn({ onDone }: { onDone: () => void }) {
         />
         {error && <Alert severity="error">{error}</Alert>}
         <Button type="submit" variant="contained" size="large" disabled={busy || !username.trim() || !password}>
-          {busy ? <CircularProgress size={22} color="inherit" /> : "Sign in"}
+          {busy ? <CircularProgress size={22} color="inherit" /> : t("Sign in")}
         </Button>
         <Typography variant="caption" color="text.secondary">
-          Forgot your password? The owner can set a new one in People & access.
+          {t("Forgot your password? The owner can set a new one in People & access.")}
         </Typography>
       </Stack>
     </Screen>
@@ -152,37 +156,37 @@ export function SetupForm({ needsCode, onDone }: { needsCode: boolean; onDone: (
         void go();
       }}
     >
-      <TextField label="Your name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Sara" />
+      <TextField label={t("Your name")} value={name} onChange={(e) => setName(e.target.value)} placeholder={t("Sara")} />
       <TextField
-        label="User name (to sign in)"
+        label={t("User name (to sign in)")}
         autoComplete="username"
         value={username}
         onChange={(e) => setUsername(e.target.value.toLowerCase())}
-        helperText="Small letters, digits, dots or dashes, like sara"
+        helperText={t("Small letters, digits, dots or dashes, like sara")}
       />
       <TextField
-        label="Password"
+        label={t("Password")}
         type="password"
         autoComplete="new-password"
         value={password}
         onChange={(e) => setPassword(e.target.value)}
-        helperText="At least 10 characters. A few words make a good one."
+        helperText={t("At least 10 characters. A few words make a good one.")}
       />
       <TextField
-        label="The password again"
+        label={t("The password again")}
         type="password"
         autoComplete="new-password"
         value={again}
         error={mismatch}
-        helperText={mismatch ? "Not the same" : " "}
+        helperText={mismatch ? t("Not the same") : " "}
         onChange={(e) => setAgain(e.target.value)}
       />
       {needsCode && (
         <TextField
-          label="Setup code"
+          label={t("Setup code")}
           value={code}
           onChange={(e) => setCode(e.target.value.toUpperCase())}
-          helperText="Printed in the server's logs: docker compose logs walaa, or the Logs tab in Dokploy"
+          helperText={t("Printed in the server's logs: docker compose logs walaa, or the Logs tab in Dokploy")}
         />
       )}
       {error && <Alert severity="error">{error}</Alert>}
@@ -192,7 +196,7 @@ export function SetupForm({ needsCode, onDone }: { needsCode: boolean; onDone: (
         size="large"
         disabled={busy || !username.trim() || password.length < 10 || password !== again || (needsCode && !code.trim())}
       >
-        {busy ? <CircularProgress size={22} color="inherit" /> : "Create the owner account"}
+        {busy ? <CircularProgress size={22} color="inherit" /> : t("Create the owner account")}
       </Button>
     </Stack>
   );
@@ -220,14 +224,14 @@ export function AuthGate({ children }: { children: ReactNode }) {
   if (!me)
     return (
       <Box sx={{ minHeight: "100vh", display: "grid", placeItems: "center", p: 2 }}>
-        {error ? <Alert severity="error">Can't reach Walaa: {error}</Alert> : <CircularProgress />}
+        {error ? <Alert severity="error">{t("Can't reach Walaa: {error}", { error: error })}</Alert> : <CircularProgress />}
       </Box>
     );
   if (me.signInNeeded && me.canSetup)
     return (
       <Screen
-        title="Welcome to Walaa"
-        text="This Walaa runs on a server and has no owner yet. Create the owner account: you can add other people after."
+        title={t("Welcome to Walaa")}
+        text={t("This Walaa runs on a server and has no owner yet. Create the owner account: you can add other people after.")}
       >
         <SetupForm needsCode={me.setupNeedsCode} onDone={refresh} />
       </Screen>

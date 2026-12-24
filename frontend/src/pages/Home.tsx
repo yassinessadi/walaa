@@ -30,6 +30,7 @@ import AskCard from "./home/AskCard";
 import { StatusChip } from "./History";
 import { skillStatus } from "./Skills";
 import { Question } from "./Waiting";
+import { locale, t } from "../i18n";
 
 const SKILLS_SHOWN = 6;
 const TODAY_SHOWN = 6;
@@ -96,7 +97,7 @@ function Working() {
   if (!run && blocs.length === 0 && finds.length === 0) return null;
   return (
     <Card
-      title="Working now"
+      title={t("Working now")}
       action={<Chip size="small" color="primary" label={plural((run ? 1 : 0) + blocs.length + finds.length, "run")} />}
     >
       <LinearProgress sx={{ mb: 1.5, borderRadius: 1 }} />
@@ -106,31 +107,34 @@ function Working() {
             <Typography variant="subtitle2">
               {run.skill}{" "}
               <Typography component="span" variant="caption" color="text.secondary">
-                skill · {sourceText(run.source)} · started {when(run.startedAt)}
+                {t("skill · {source} · started {when}", { source: sourceText(run.source), when: when(run.startedAt) })}
               </Typography>
             </Typography>
-            {(tail(run.lines, 3, /^[✓✗⏸↷◌]/).length ? tail(run.lines, 3, /^[✓✗⏸↷◌]/) : ["Starting the browser…"]).map((l, i) => (
-              <Typography key={i} variant="body2" color="text.secondary" noWrap>
-                {l}
-              </Typography>
-            ))}
+            {(tail(run.lines, 3, /^[✓✗⏸↷◌]/).length ? tail(run.lines, 3, /^[✓✗⏸↷◌]/) : [t("Starting the browser…")]).map(
+              (l, i) => (
+                <Typography key={i} variant="body2" color="text.secondary" noWrap>
+                  {l}
+                </Typography>
+              ),
+            )}
           </Box>
         )}
         {finds.map((j) => (
           <Box key={j.id}>
             <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
               <Typography variant="subtitle2" sx={{ flex: 1, minWidth: 0 }} noWrap dir="auto">
-                Finding “{j.request.query}”{" "}
+                {t("Finding “")}
+                {j.request.query}”{" "}
                 <Typography component="span" variant="caption" color="text.secondary">
-                  search · started {when(j.startedAt)}
+                  {t("search · started {when}", { when: when(j.startedAt) })}
                 </Typography>
               </Typography>
               <Button size="small" component={RouterLink} to="/find">
-                Follow
+                {t("Follow")}
               </Button>
             </Stack>
             <Typography variant="body2" color="text.secondary" noWrap dir="auto">
-              {j.steps[j.steps.length - 1]?.text ?? "Starting…"}
+              {j.steps[j.steps.length - 1]?.text ?? t("Starting…")}
             </Typography>
           </Box>
         ))}
@@ -141,14 +145,17 @@ function Working() {
             <Box key={b.id ?? b.startedAt}>
               <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
                 <Typography variant="subtitle2" sx={{ flex: 1, minWidth: 0 }} noWrap>
-                  {isAgent ? `Agent ${b.bloc.slice(6)}` : b.title || b.bloc}{" "}
+                  {isAgent ? t("Agent {name}", { name: b.bloc.slice(6) }) : b.title || b.bloc}{" "}
                   <Typography component="span" variant="caption" color="text.secondary">
-                    {isAgent || turn ? "agent" : "bloc"} · {sourceText(b.source)} · started {when(b.startedAt)}
+                    {t(isAgent || turn ? "agent · {source} · started {when}" : "bloc · {source} · started {when}", {
+                      source: sourceText(b.source),
+                      when: when(b.startedAt),
+                    })}
                   </Typography>
                 </Typography>
                 {b.id && (
                   <Button size="small" component={RouterLink} to={`/history/steps/${b.id}`}>
-                    Inspect
+                    {t("Inspect")}
                   </Button>
                 )}
                 {b.id && (
@@ -158,7 +165,7 @@ function Working() {
                     startIcon={<StopCircleOutlined />}
                     onClick={() => api.stop(b.id!).catch(() => undefined)}
                   >
-                    Stop
+                    {t("Stop")}
                   </Button>
                 )}
               </Stack>
@@ -184,7 +191,7 @@ function Working() {
 
 function greeting(now = new Date()) {
   const h = now.getHours();
-  return h < 5 ? "Good night" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+  return t(h < 5 ? "Good night" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening");
 }
 
 // [label, page, icon, only in advanced mode]
@@ -247,12 +254,12 @@ export default function Home() {
   };
   const headline =
     o.timeKnown && o.savedMinutesWeek
-      ? `I saved you ${duration(o.savedMinutesWeek)} this week.`
+      ? t("I saved you {time} this week.", { time: duration(o.savedMinutesWeek) })
       : o.runsWeek
-        ? `I ran ${plural(o.runsWeek, "task")} for you this week.`
+        ? t("I ran {tasks} for you this week.", { tasks: plural(o.runsWeek, "task") })
         : skills.length
-          ? "Ready when you are."
-          : "Show me a task, and I'll learn it.";
+          ? t("Ready when you are.")
+          : t("Show me a task, and I'll learn it.");
 
   const mine = (name: string) => schedules.filter((x) => x.skill === name && x.enabled !== false);
   const recent = (s: SkillSummary) => s.record?.lastAt || s.createdAt || "";
@@ -271,9 +278,17 @@ export default function Home() {
   const role = useRole();
   const setup: [boolean, string, string][] = settings
     ? [
-        [!!health?.aiReady, "Connect an AI", "Claude, ChatGPT, Gemini or a local model: for Find for me and smarter skills."],
-        [settings.telegram.paired, "Connect Telegram", "Run skills, approve steps and search from your phone."],
-        [settings.claudeDesktop.connected, "Add Walaa to Claude Desktop", "Manage Walaa by chatting with Claude, no API key."],
+        [
+          !!health?.aiReady,
+          t("Connect an AI"),
+          t("Claude, ChatGPT, Gemini or a local model: for Find for me and smarter skills."),
+        ],
+        [settings.telegram.paired, t("Connect Telegram"), t("Run skills, approve steps and search from your phone.")],
+        [
+          settings.claudeDesktop.connected,
+          t("Add Walaa to Claude Desktop"),
+          t("Manage Walaa by chatting with Claude, no API key."),
+        ],
       ]
     : [];
 
@@ -284,11 +299,11 @@ export default function Home() {
           severity="info"
           action={
             <Button color="inherit" size="small" component={RouterLink} to="/setup">
-              Set up
+              {t("Set up")}
             </Button>
           }
         >
-          Finish setting up Walaa: your AI (a key or a local model), Telegram, and where your keys are kept.
+          {t("Finish setting up Walaa: your AI (a key or a local model), Telegram, and where your keys are kept.")}
         </Alert>
       )}
       <Paper
@@ -307,14 +322,14 @@ export default function Home() {
       >
         <Box sx={{ flex: "1 1 380px", minWidth: 0 }}>
           <Typography variant="overline" color="text.secondary">
-            {greeting()} · {new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}
+            {greeting()} · {new Date().toLocaleDateString(locale(), { weekday: "long", day: "numeric", month: "long" })}
           </Typography>
           <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: 26, sm: 34 } }}>
             {headline}
           </Typography>
           {!o.timeKnown && skills.length > 0 && (
             <Typography color="text.secondary" sx={{ mt: 1 }}>
-              Tell me how long each task takes you by hand (on a skill's page) and I'll count the time I save you.
+              {t("Tell me how long each task takes you by hand (on a skill's page) and I'll count the time I save you.")}
             </Typography>
           )}
           <Stack direction="row" sx={{ flexWrap: "wrap", gap: 1, mt: 2 }}>
@@ -328,15 +343,15 @@ export default function Home() {
                 startIcon={icon}
                 sx={{ borderRadius: 5, bgcolor: "background.paper" }}
               >
-                {label}
+                {t(label)}
               </Button>
             ))}
           </Stack>
         </Box>
         <Stack direction="row" spacing={2}>
-          <Count n={o.runsWeek} label="runs" />
-          <Count n={o.skillsOn} label="skills on" />
-          <Count n={o.mistakesWeek} label={o.mistakesWeek === 1 ? "mistake" : "mistakes"} />
+          <Count n={o.runsWeek} label={t("runs")} />
+          <Count n={o.skillsOn} label={t("skills on")} />
+          <Count n={o.mistakesWeek} label={o.mistakesWeek === 1 ? t("mistake") : t("mistakes")} />
         </Stack>
       </Paper>
 
@@ -353,27 +368,27 @@ export default function Home() {
           {pending[0] && (
             <Box>
               <Typography variant="overline" color="warning.main">
-                Needs you {pending.length > 1 ? `(${pending.length})` : ""}
+                {t("Needs you")} {pending.length > 1 ? `(${pending.length})` : ""}
               </Typography>
               <Question a={pending[0]} onDone={refresh} />
             </Box>
           )}
           <Working />
           <Card
-            title="Your skills"
+            title={t("Your skills")}
             action={
               skills.length > 0 && (
                 <Link component={RouterLink} to="/skills">
-                  All {skills.length} →
+                  {t("All {length} →", { length: skills.length })}
                 </Link>
               )
             }
           >
             {skills.length === 0 ? (
               <Stack spacing={1.5} sx={{ alignItems: "flex-start" }}>
-                <Typography color="text.secondary">Show Walaa a task once in Chrome and it becomes a skill.</Typography>
+                <Typography color="text.secondary">{t("Show Walaa a task once in Chrome and it becomes a skill.")}</Typography>
                 <Button variant="contained" component={RouterLink} to="/teach">
-                  Teach a new task
+                  {t("Teach a new task")}
                 </Button>
               </Stack>
             ) : (
@@ -407,7 +422,7 @@ export default function Home() {
                         {s.task}
                       </Typography>
                       <Typography variant="body2" color="text.secondary" noWrap>
-                        {s.hosts.join(" → ") || "any site"} ·{" "}
+                        {s.hosts.join(" → ") || t("any site")} ·{" "}
                         {sch.length
                           ? `${sch.map((x) => cronText(x.cron)).join(" + ")}${next ? `, next ${nextText(next)}` : ""}`
                           : "on demand"}
@@ -417,7 +432,7 @@ export default function Home() {
                       <StatusChip status={s.record.lastStatus} />
                     ) : (
                       <Typography variant="caption" color="text.secondary">
-                        not run
+                        {t("not run")}
                       </Typography>
                     )}
                     <Chip size="small" variant="outlined" color={color} label={label} />
@@ -430,16 +445,16 @@ export default function Home() {
 
         <Stack spacing={2.5}>
           <Card
-            title="Today"
+            title={t("Today")}
             action={
               today.length > TODAY_SHOWN && (
                 <Link component={RouterLink} to="/history">
-                  {today.length - TODAY_SHOWN} more →
+                  {today.length - TODAY_SHOWN} {t("more →")}
                 </Link>
               )
             }
           >
-            {today.length === 0 && <Typography color="text.secondary">Nothing has run today yet.</Typography>}
+            {today.length === 0 && <Typography color="text.secondary">{t("Nothing has run today yet.")}</Typography>}
             {today.slice(0, TODAY_SHOWN).map((e, i) => (
               <Stack key={i} direction="row" spacing={1.5} sx={{ py: 0.75, alignItems: "center" }}>
                 <Typography variant="body2" color="text.secondary" sx={{ fontFamily: "monospace" }}>
@@ -448,8 +463,8 @@ export default function Home() {
                 <Typography variant="body2" sx={{ flex: 1, minWidth: 0 }} noWrap>
                   {e.skill}:{" "}
                   {e.status === "done"
-                    ? `finished, ${plural(e.stepsDone || 0, "step")}`
-                    : (RUN_STATUS[e.status]?.[0] ?? e.status).toLowerCase()}
+                    ? t("finished, {steps}", { steps: plural(e.stepsDone || 0, "step") })
+                    : t(RUN_STATUS[e.status]?.[0] ?? e.status).toLowerCase()}
                 </Typography>
                 <StatusChip status={e.status} />
               </Stack>
@@ -457,10 +472,10 @@ export default function Home() {
           </Card>
 
           <Card
-            title="Your lists"
+            title={t("Your lists")}
             action={
               <Link component={RouterLink} to="/lists">
-                Open →
+                {t("Open →")}
               </Link>
             }
           >
@@ -492,9 +507,9 @@ export default function Home() {
               ))
             ) : (
               <Typography variant="body2" color="text.secondary">
-                Walaa finds things, you check them, it keeps what you approve: an anime list, things to buy, notes.{" "}
+                {t("Walaa finds things, you check them, it keeps what you approve: an anime list, things to buy, notes.")}{" "}
                 <Link component={RouterLink} to="/lists">
-                  Start a list
+                  {t("Start a list")}
                 </Link>
               </Typography>
             )}
@@ -504,7 +519,7 @@ export default function Home() {
             <Paper key={n.title} variant="outlined" sx={{ p: 2.5, borderColor: "secondary.main", borderStyle: "dashed" }}>
               <Stack direction="row" spacing={1} sx={{ alignItems: "center", color: "secondary.main", mb: 1 }}>
                 <TipsAndUpdatesOutlined fontSize="small" />
-                <Typography variant="overline">I noticed something</Typography>
+                <Typography variant="overline">{t("I noticed something")}</Typography>
               </Stack>
               <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
                 {n.title}
@@ -513,13 +528,13 @@ export default function Home() {
                 {n.text}
               </Typography>
               <Button variant="contained" color="secondary" size="small" onClick={() => noticed(n)}>
-                {n.action?.label || "Teach me"}
+                {n.action?.label || t("Teach me")}
               </Button>
             </Paper>
           ))}
 
           {setup.length > 0 && !setup.every(([done]) => done) && (
-            <Card title="Finish setting up">
+            <Card title={t("Finish setting up")}>
               {setup.map(([done, title, text]) => (
                 <Stack key={title} direction="row" spacing={1.5} sx={{ py: 0.75 }}>
                   {done ? <CheckCircleOutlined color="success" /> : <RadioButtonUncheckedOutlined color="disabled" />}
@@ -538,7 +553,7 @@ export default function Home() {
                 </Stack>
               ))}
               <Typography variant="caption" color="text.secondary">
-                All optional. Walaa works on this computer without them.
+                {t("All optional. Walaa works on this computer without them.")}
               </Typography>
             </Card>
           )}

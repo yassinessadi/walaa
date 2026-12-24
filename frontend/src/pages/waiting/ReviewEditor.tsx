@@ -15,6 +15,7 @@ import {
   Typography,
 } from "@mui/material";
 import type { Cell, Review, ReviewRow } from "../../api";
+import { t } from "../../i18n";
 
 /** A column holding a picture's address: shown as a thumbnail above its text. */
 const PICTURE = /^(image|picture|thumbnail|photo)$/i;
@@ -77,7 +78,8 @@ export function editedOf(draft: Draft): unknown {
 }
 
 export function keptOf(draft: Draft): string {
-  if (draft.kind === "table") return `${draft.rows.filter((r) => r.keep).length} of ${draft.rows.length} rows kept`;
+  if (draft.kind === "table")
+    return t("{length} of {length2} rows kept", { length: draft.rows.filter((r) => r.keep).length, length2: draft.rows.length });
   if (draft.kind === "list") return `${draft.items.filter((i) => i.keep).length} of ${draft.items.length} kept`;
   return "";
 }
@@ -109,7 +111,7 @@ export default function ReviewEditor({
             <TableHead>
               <TableRow>
                 <TableCell padding="checkbox">
-                  <Tooltip title={allKept ? "Untick all" : "Tick all"}>
+                  <Tooltip title={allKept ? t("Untick all") : t("Tick all")}>
                     <Checkbox
                       size="small"
                       checked={allKept}
@@ -134,7 +136,7 @@ export default function ReviewEditor({
                       size="small"
                       checked={r.keep}
                       disabled={disabled}
-                      slotProps={{ input: { "aria-label": `Keep row ${i + 1}` } }}
+                      slotProps={{ input: { "aria-label": t("Keep row {n}", { n: i + 1 }) } }}
                       onChange={(e) => setRow(i, { keep: e.target.checked })}
                     />
                   </TableCell>
@@ -179,7 +181,7 @@ export default function ReviewEditor({
             })
           }
         >
-          Add a row
+          {t("Add a row")}
         </Button>
       </>
     );
@@ -194,7 +196,7 @@ export default function ReviewEditor({
               size="small"
               checked={it.keep}
               disabled={disabled}
-              slotProps={{ input: { "aria-label": `Keep item ${i + 1}` } }}
+              slotProps={{ input: { "aria-label": t("Keep item {n}", { n: i + 1 }) } }}
               onChange={(e) => setItem(i, { keep: e.target.checked })}
             />
             <TextField
@@ -213,7 +215,7 @@ export default function ReviewEditor({
             disabled={disabled}
             onClick={() => onChange({ ...draft, items: [...draft.items, { keep: true, text: "" }] })}
           >
-            Add one
+            {t("Add one")}
           </Button>
         </Box>
       </Stack>
@@ -259,7 +261,7 @@ export default function ReviewEditor({
       {body}
       {more > 0 && (
         <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5 }}>
-          {more} more weren't shown and won't be passed on.
+          {t("{more} more weren't shown and won't be passed on.", { more: more })}
         </Typography>
       )}
     </Box>

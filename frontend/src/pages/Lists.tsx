@@ -30,6 +30,7 @@ import { api, slug, type ListInfo, type ListItem, type MyList, type NoteInfo } f
 import { useConfirm } from "../components/Confirm";
 import { messageOf, useNotify } from "../notify";
 import { plural, when } from "../words";
+import { t } from "../i18n";
 
 /** Statuses a new list can start with. */
 const KINDS: { label: string; statuses: string[] }[] = [
@@ -40,7 +41,7 @@ const KINDS: { label: string; statuses: string[] }[] = [
 ];
 
 const HIDDEN = new Set(["id", "status", "added", "title", "name", "text", "url", "link"]);
-const titleOf = (i: ListItem) => String(i.title ?? i.name ?? i.text ?? i.url ?? i.link ?? "(no title)");
+const titleOf = (i: ListItem) => String(i.title ?? i.name ?? i.text ?? i.url ?? i.link ?? t("(no title)"));
 const linkOf = (i: ListItem) => {
   const u = String(i.url ?? i.link ?? "");
   return /^https?:\/\//.test(u) ? u : "";
@@ -70,21 +71,21 @@ function NewList({ open, onClose, onMade }: { open: boolean; onClose: () => void
   }
   return (
     <Dialog open={open} onClose={onClose} fullWidth maxWidth="xs">
-      <DialogTitle>New list</DialogTitle>
+      <DialogTitle>{t("New list")}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 1 }}>
           <TextField
             autoFocus
-            label="Title"
-            placeholder="My anime"
+            label={t("Title")}
+            placeholder={t("My anime")}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && title.trim() && make()}
           />
-          <TextField select label="Each item is" value={kind} onChange={(e) => setKind(Number(e.target.value))}>
+          <TextField select label={t("Each item is")} value={kind} onChange={(e) => setKind(Number(e.target.value))}>
             {KINDS.map((k, i) => (
               <MenuItem key={k.label} value={i}>
-                {k.label}
+                {t(k.label)}
               </MenuItem>
             ))}
           </TextField>
@@ -92,9 +93,9 @@ function NewList({ open, onClose, onMade }: { open: boolean; onClose: () => void
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Cancel</Button>
+        <Button onClick={onClose}>{t("Cancel")}</Button>
         <Button variant="contained" disabled={busy || !title.trim()} onClick={make}>
-          Make it
+          {t("Make it")}
         </Button>
       </DialogActions>
     </Dialog>
@@ -150,15 +151,18 @@ function ListView({ name, onChanged, onGone }: { name: string; onChanged: () => 
             {list.about || `Walaa adds to it with: use tool lists.add with list = "${list.name}", items = …`}
           </Typography>
         </Box>
-        <Tooltip title="Delete this list">
+        <Tooltip title={t("Delete this list")}>
           <IconButton
-            aria-label="Delete list"
+            aria-label={t("Delete list")}
             onClick={() =>
               ask({
-                title: `Delete ${list.title}?`,
-                text: `Its ${plural(list.items.length, "item")} go to the trash with it (Settings → Other puts it back).`,
-                label: "Delete",
-                onYes: () => act(() => api.deleteList(list.name), `${list.title} is in the trash.`).then(onGone),
+                title: t("Delete {name}?", { name: list.title }),
+                text: t("Its {items} go to the trash with it (Settings → Other puts it back).", {
+                  items: plural(list.items.length, "item"),
+                }),
+                label: t("Delete"),
+                onYes: () =>
+                  act(() => api.deleteList(list.name), t("{name} is in the trash.", { name: list.title })).then(onGone),
               })
             }
           >
@@ -168,11 +172,11 @@ function ListView({ name, onChanged, onGone }: { name: string; onChanged: () => 
       </Stack>
 
       <Stack direction="row" spacing={1} sx={{ my: 2, flexWrap: "wrap", rowGap: 1 }}>
-        <Chip label={`All ${list.items.length}`} color={show ? "default" : "primary"} onClick={() => setShow("")} />
+        <Chip label={t("All {n}", { n: list.items.length })} color={show ? "default" : "primary"} onClick={() => setShow("")} />
         {list.statuses.map((s) => (
           <Chip
             key={s}
-            label={`${s} ${counts[s]}`}
+            label={`${t(s)} ${counts[s]}`}
             color={show === s ? "primary" : "default"}
             variant={show === s ? "filled" : "outlined"}
             onClick={() => setShow(s)}
@@ -184,7 +188,7 @@ function ListView({ name, onChanged, onGone }: { name: string; onChanged: () => 
         <TextField
           size="small"
           fullWidth
-          placeholder="Add a title…"
+          placeholder={t("Add a title…")}
           value={adding}
           onChange={(e) => setAdding(e.target.value)}
           onKeyDown={(e) => {
@@ -205,13 +209,15 @@ function ListView({ name, onChanged, onGone }: { name: string; onChanged: () => 
             act(() => api.addItems(list.name, [text]));
           }}
         >
-          Add
+          {t("Add")}
         </Button>
       </Stack>
 
       {shown.length === 0 && (
         <Typography color="text.secondary" sx={{ py: 3, textAlign: "center" }}>
-          {list.items.length ? `Nothing is “${show}”.` : "Empty for now. Add a title above, or let a bloc fill it."}
+          {list.items.length
+            ? t("Nothing is “{status}”.", { status: t(show) })
+            : t("Empty for now. Add a title above, or let a bloc fill it.")}
         </Typography>
       )}
       <Stack spacing={1}>
@@ -237,7 +243,14 @@ function ListView({ name, onChanged, onGone }: { name: string; onChanged: () => 
                 <Stack direction="row" spacing={0.5} sx={{ alignItems: "center" }}>
                   <Typography sx={{ fontWeight: 600, overflowWrap: "anywhere" }}>{titleOf(i)}</Typography>
                   {link && (
-                    <IconButton size="small" component={Link} href={link} target="_blank" rel="noreferrer" aria-label="Open link">
+                    <IconButton
+                      size="small"
+                      component={Link}
+                      href={link}
+                      target="_blank"
+                      rel="noreferrer"
+                      aria-label={t("Open link")}
+                    >
                       <OpenInNewOutlined fontSize="inherit" />
                     </IconButton>
                   )}
@@ -260,16 +273,19 @@ function ListView({ name, onChanged, onGone }: { name: string; onChanged: () => 
                 value={i.status}
                 onChange={(e) => act(() => api.changeItem(list.name, i.id, { status: e.target.value }))}
                 sx={{ gridColumn: { xs: "1 / -1", sm: "auto" }, gridRow: { xs: 2, sm: "auto" } }}
-                slotProps={{ htmlInput: { "aria-label": `Status of ${titleOf(i)}` } }}
+                slotProps={{ htmlInput: { "aria-label": t("Status of {name}", { name: titleOf(i) }) } }}
               >
                 {list.statuses.map((s) => (
                   <MenuItem key={s} value={s}>
-                    {s}
+                    {t(s)}
                   </MenuItem>
                 ))}
               </TextField>
-              <Tooltip title="Remove">
-                <IconButton aria-label={`Remove ${titleOf(i)}`} onClick={() => act(() => api.removeItem(list.name, i.id))}>
+              <Tooltip title={t("Remove")}>
+                <IconButton
+                  aria-label={t("Remove {name}", { name: titleOf(i) })}
+                  onClick={() => act(() => api.removeItem(list.name, i.id))}
+                >
                   <DeleteOutlineOutlined fontSize="small" />
                 </IconButton>
               </Tooltip>
@@ -310,7 +326,7 @@ function NoteView({ name, onChanged, onGone }: { name: string; onChanged: () => 
       await api.saveNote(name, text);
       setSaved(text.trim() + "\n");
       setText(text.trim() + "\n");
-      say("Saved.");
+      say(t("Saved."));
       onChanged();
     } catch (err) {
       setError(messageOf(err));
@@ -326,21 +342,21 @@ function NoteView({ name, onChanged, onGone }: { name: string; onChanged: () => 
           {name}
         </Typography>
         <Button variant="contained" disabled={!text.trim() || text === saved} onClick={save}>
-          Save
+          {t("Save")}
         </Button>
         {!isNew && (
-          <Tooltip title="Delete this note">
+          <Tooltip title={t("Delete this note")}>
             <IconButton
-              aria-label="Delete note"
+              aria-label={t("Delete note")}
               onClick={() =>
                 ask({
-                  title: `Delete the note ${name}?`,
-                  text: "It goes to the trash (Settings → Other puts it back).",
-                  label: "Delete",
+                  title: t("Delete the note {name}?", { name }),
+                  text: t("It goes to the trash (Settings → Other puts it back)."),
+                  label: t("Delete"),
                   onYes: async () => {
                     try {
                       await api.deleteNote(name);
-                      say(`${name} is in the trash.`);
+                      say(t("{name} is in the trash.", { name: name }));
                       onChanged();
                       onGone();
                     } catch (err) {
@@ -365,7 +381,7 @@ function NoteView({ name, onChanged, onGone }: { name: string; onChanged: () => 
         multiline
         minRows={12}
         maxRows={30}
-        placeholder="Write here. Walaa adds to notes with: use tool notes.write with note = …, text = …"
+        placeholder={t("Write here. Walaa adds to notes with: use tool notes.write with note = …, text = …")}
         value={text}
         onChange={(e) => setText(e.target.value)}
         slotProps={{ input: { sx: { fontFamily: "inherit", lineHeight: 1.7 } } }}
@@ -454,12 +470,14 @@ export default function Lists() {
   return (
     <Stack spacing={2}>
       <Box>
-        <Typography variant="h5">Lists & notes</Typography>
+        <Typography variant="h5">{t("Lists & notes")}</Typography>
         <Typography color="text.secondary">
-          What Walaa keeps for you after you checked it: an anime list, things to buy, notes it wrote. All on this computer.
+          {t(
+            "What Walaa keeps for you after you checked it: an anime list, things to buy, notes it wrote. All on this computer.",
+          )}
         </Typography>
       </Box>
-      {error && <Alert severity="error">Can't reach Walaa: {error}</Alert>}
+      {error && <Alert severity="error">{t("Can't reach Walaa: {error}", { error: error })}</Alert>}
       <NewList
         open={making}
         onClose={() => setMaking(false)}
@@ -470,21 +488,21 @@ export default function Lists() {
         }}
       />
       <Dialog open={noteDraft !== null} onClose={() => setNoteDraft(null)} fullWidth maxWidth="xs">
-        <DialogTitle>New note</DialogTitle>
+        <DialogTitle>{t("New note")}</DialogTitle>
         <DialogContent>
           <TextField
             autoFocus
             fullWidth
-            label="Title"
-            placeholder="Ideas for the trip"
+            label={t("Title")}
+            placeholder={t("Ideas for the trip")}
             sx={{ mt: 1 }}
             value={noteDraft ?? ""}
             onChange={(e) => setNoteDraft(e.target.value)}
-            helperText={noteDraft ? `Saved as ${noteName(noteDraft)}.md` : " "}
+            helperText={noteDraft ? t("Saved as {name}", { name: `${noteName(noteDraft)}.md` }) : " "}
           />
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setNoteDraft(null)}>Cancel</Button>
+          <Button onClick={() => setNoteDraft(null)}>{t("Cancel")}</Button>
           <Button
             variant="contained"
             disabled={!noteDraft?.trim()}
@@ -494,7 +512,7 @@ export default function Lists() {
               go(`/notes/${n}`);
             }}
           >
-            Start writing
+            {t("Start writing")}
           </Button>
         </DialogActions>
       </Dialog>
@@ -509,15 +527,15 @@ export default function Lists() {
       >
         <Stack spacing={3}>
           <Side
-            title="Lists"
+            title={t("Lists")}
             icon={<ChecklistOutlined fontSize="small" color="primary" />}
             onAdd={() => setMaking(true)}
-            addLabel="New list"
+            addLabel={t("New list")}
           >
             {!data && <Skeleton variant="rounded" height={56} />}
             {data?.lists.length === 0 && (
               <Typography variant="body2" color="text.secondary">
-                No lists yet.
+                {t("No lists yet.")}
               </Typography>
             )}
             {data?.lists.map((l) => (
@@ -531,14 +549,14 @@ export default function Lists() {
             ))}
           </Side>
           <Side
-            title="Notes"
+            title={t("Notes")}
             icon={<NoteAltOutlined fontSize="small" color="primary" />}
             onAdd={() => setNoteDraft("")}
-            addLabel="New note"
+            addLabel={t("New note")}
           >
             {data?.notes.length === 0 && (
               <Typography variant="body2" color="text.secondary">
-                No notes yet.
+                {t("No notes yet.")}
               </Typography>
             )}
             {data?.notes.map((n) => (
@@ -552,13 +570,13 @@ export default function Lists() {
             ))}
           </Side>
           {sheets.length > 0 && (
-            <Side title="Sheets" icon={<TableChartOutlined fontSize="small" color="primary" />}>
+            <Side title={t("Sheets")} icon={<TableChartOutlined fontSize="small" color="primary" />}>
               {sheets.map((x) => (
                 <Card key={x.name} variant="outlined">
                   <CardActionArea component="a" href={`/sheets/${encodeURIComponent(x.name)}/download`} sx={{ px: 1.5, py: 1 }}>
                     <Typography sx={{ fontWeight: 600, overflowWrap: "anywhere" }}>{x.name}</Typography>
                     <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
-                      {plural(x.rows, "row")} · download (opens in Excel)
+                      {t("{plural} · download (opens in Excel)", { plural: plural(x.rows, "row") })}
                     </Typography>
                   </CardActionArea>
                 </Card>
@@ -576,17 +594,18 @@ export default function Lists() {
             data && (
               <Card variant="outlined" sx={{ p: 3 }}>
                 <Typography variant="h6" gutterBottom>
-                  Start a list
+                  {t("Start a list")}
                 </Typography>
                 <Typography color="text.secondary" sx={{ mb: 2 }}>
-                  Make one here, or let Walaa fill it: the Blocs editor has an example that finds the best anime of the year, lets
-                  you check the list, then adds what you kept to “My anime”.
+                  {t(
+                    "Make one here, or let Walaa fill it: the Blocs editor has an example that finds the best anime of the year, lets you check the list, then adds what you kept to “My anime”.",
+                  )}
                 </Typography>
                 <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap", rowGap: 1 }}>
                   <Button variant="contained" startIcon={<AddOutlined />} onClick={() => setMaking(true)}>
-                    New list
+                    {t("New list")}
                   </Button>
-                  <Button onClick={() => go("/editor")}>Open the Blocs editor</Button>
+                  <Button onClick={() => go("/editor")}>{t("Open the Blocs editor")}</Button>
                 </Stack>
               </Card>
             )

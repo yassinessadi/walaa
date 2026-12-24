@@ -3,6 +3,7 @@ import { useState } from "react";
 import { api } from "../../api";
 import { messageOf } from "../../notify";
 import { plural } from "../../words";
+import { t } from "../../i18n";
 
 /** Delete skills: they go to the trash for 7 days, so this can be undone in Settings. */
 export default function DeleteSkillsDialog(props: {
@@ -35,10 +36,10 @@ export default function DeleteSkillsDialog(props: {
 
   return (
     <Dialog open={open} onClose={busy ? undefined : onClose}>
-      <DialogTitle>Delete {plural(names.length, "skill")}?</DialogTitle>
+      <DialogTitle>{t("Delete {plural}?", { plural: plural(names.length, "skill") })}</DialogTitle>
       <DialogContent>
         <DialogContentText>
-          They go to the trash (Settings) for 7 days. Their schedules are removed; run history stays until you clear it.
+          {t("They go to the trash (Settings) for 7 days. Their schedules are removed; run history stays until you clear it.")}
         </DialogContentText>
         {error && (
           <Alert severity="error" sx={{ mt: 2, whiteSpace: "pre-line" }}>
@@ -48,10 +49,10 @@ export default function DeleteSkillsDialog(props: {
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose} disabled={busy}>
-          Cancel
+          {t("Cancel")}
         </Button>
         <Button color="error" variant="contained" onClick={go} disabled={busy || !names.length}>
-          Delete
+          {t("Delete")}
         </Button>
       </DialogActions>
     </Dialog>

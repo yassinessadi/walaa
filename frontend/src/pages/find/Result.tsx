@@ -5,6 +5,7 @@ import StarRounded from "@mui/icons-material/StarRounded";
 import { Box, Button, Card, Chip, Link, Stack, Typography } from "@mui/material";
 import { useState } from "react";
 import type { FindItem } from "../../api";
+import { t } from "../../i18n";
 
 export const KIND_ICON: Record<string, string> = {
   product: "🛍",
@@ -83,7 +84,7 @@ export default function Result({ r, best, view }: { r: FindItem; best: boolean; 
       <Stack spacing={0.75} sx={{ p: grid ? 1.75 : 0, flex: 1, minWidth: 0 }}>
         <Stack direction="row" sx={{ justifyContent: "space-between", gap: 1, alignItems: "flex-start" }}>
           <Box sx={{ minWidth: 0 }}>
-            {best && <Chip size="small" color="secondary" label="Best pick for you" sx={{ mb: 0.5 }} />}
+            {best && <Chip size="small" color="secondary" label={t("Best pick for you")} sx={{ mb: 0.5 }} />}
             {url ? (
               <Link
                 href={url}
@@ -153,7 +154,7 @@ export default function Result({ r, best, view }: { r: FindItem; best: boolean; 
         )}
         {kind === "person" && (
           <Typography variant="body2" color="text.secondary">
-            Public information only.
+            {t("Public information only.")}
           </Typography>
         )}
         {(r.review || r.pros?.length || r.cons?.length) && (
@@ -178,7 +179,7 @@ export default function Result({ r, best, view }: { r: FindItem; best: boolean; 
         )}
         {r.picked === false && (
           <Typography variant="caption" color="text.secondary">
-            Also matches on the page
+            {t("Also matches on the page")}
           </Typography>
         )}
         <Stack direction="row" spacing={1} sx={{ pt: 0.5, mt: "auto" }}>
@@ -191,7 +192,7 @@ export default function Result({ r, best, view }: { r: FindItem; best: boolean; 
               rel="noopener noreferrer"
               endIcon={<OpenInNewOutlined />}
             >
-              {kind === "video" ? "Watch" : kind === "product" ? "Open offer" : "Open"}
+              {kind === "video" ? t("Watch") : kind === "product" ? t("Open offer") : t("Open")}
             </Button>
           )}
           {mapUrl && (
@@ -203,7 +204,7 @@ export default function Result({ r, best, view }: { r: FindItem; best: boolean; 
               rel="noopener noreferrer"
               startIcon={<MapOutlined />}
             >
-              Map
+              {t("Map")}
             </Button>
           )}
         </Stack>

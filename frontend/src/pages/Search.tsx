@@ -35,6 +35,7 @@ import SaveResults, { type SavedRow } from "../components/SaveResults";
 import { messageOf } from "../notify";
 import { friendlyError } from "../words";
 import { ToolIcon } from "./tools/parts";
+import { t } from "../i18n";
 
 const TABS: { value: SearchTab; label: string }[] = [
   { value: "all", label: "All" },
@@ -119,7 +120,7 @@ function ToolAnswer({ c }: { c: ToolCard }) {
           <Stack direction="row" sx={{ gap: 1, alignItems: "center", mb: 0.75 }}>
             <ToolIcon name={c.tool} icon={c.icon} size={24} />
             <Typography variant="caption" color="text.secondary">
-              From your tool {c.from}
+              {t("From your tool {name}", { name: c.from })}
             </Typography>
           </Stack>
           {c.title && (
@@ -144,7 +145,7 @@ function ToolAnswer({ c }: { c: ToolCard }) {
               {c.facts.map((f) => (
                 <Box key={f.label}>
                   <Typography variant="caption" color="text.secondary" component="div">
-                    {f.label}
+                    {t(f.label)}
                   </Typography>
                   <Typography sx={{ fontSize: 20, fontWeight: 650 }} dir="auto">
                     {f.value}
@@ -437,7 +438,7 @@ export default function Search() {
       setHits([]);
       return;
     }
-    document.title = `${q} · Walaa search`;
+    document.title = t("{q} · Walaa search", { q: q });
     let gone = false;
     setLoading(true);
     setError("");
@@ -584,7 +585,9 @@ export default function Search() {
                     )}
                   </Typography>
                   <Typography variant="caption" color="text.secondary">
-                    {o.rest ? `Ask your tool ${o.helper.title}` : `Your tool ${o.helper.title}: type what after “${o.word}”`}
+                    {o.rest
+                      ? t("Ask your tool {name}", { name: o.helper.title })
+                      : t("Your tool {name}: type what after “{word}”", { name: o.helper.title, word: o.word })}
                   </Typography>
                 </Box>
               </>
@@ -596,7 +599,7 @@ export default function Search() {
             {...p}
             inputRef={box}
             autoFocus={big}
-            placeholder="Search the web with Walaa"
+            placeholder={t("Search the web with Walaa")}
             slotProps={{
               ...p.slotProps,
               htmlInput: { ...p.slotProps.htmlInput, dir: "auto", "aria-label": "Search", enterKeyHint: "search" },
@@ -606,7 +609,7 @@ export default function Search() {
                 startAdornment: (
                   <InputAdornment position="start">
                     {using ? (
-                      <Tooltip title={`Your tool ${using.helper.title} answers this search`}>
+                      <Tooltip title={t("Your tool {name} answers this search", { name: using.helper.title })}>
                         <Box sx={{ display: "flex" }}>
                           <ToolIcon name={using.helper.tool} icon={using.helper.icon} size={26} />
                         </Box>
@@ -619,12 +622,12 @@ export default function Search() {
                 endAdornment: (
                   <InputAdornment position="end" sx={{ mr: 1 }}>
                     {text && (
-                      <IconButton size="small" aria-label="Clear" onClick={() => setText("")}>
+                      <IconButton size="small" aria-label={t("Clear")} onClick={() => setText("")}>
                         <CloseRounded fontSize="small" />
                       </IconButton>
                     )}
-                    <Tooltip title="Search by picture">
-                      <IconButton aria-label="Search by picture" onClick={() => navigate("/find?by=picture")}>
+                    <Tooltip title={t("Search by picture")}>
+                      <IconButton aria-label={t("Search by picture")} onClick={() => navigate("/find?by=picture")}>
                         <ImageSearchOutlined />
                       </IconButton>
                     </Tooltip>
@@ -644,14 +647,14 @@ export default function Search() {
       <Stack sx={{ alignItems: "center", pt: { xs: 6, md: "14vh" }, px: 2, gap: 3 }}>
         <Typography sx={{ fontSize: { xs: 40, md: 56 }, fontWeight: 750, letterSpacing: -1.5 }}>
           <Box component="span" sx={{ color: "primary.main" }}>
-            Walaa
+            {t("Walaa")}
           </Box>{" "}
-          search
+          {t("search")}
         </Typography>
         {searchBox(true)}
         <Box sx={{ width: 1, maxWidth: 680 }}>
           <Typography variant="overline" color="text.secondary" sx={{ display: "block", textAlign: "center", mb: 1 }}>
-            {helpers.length ? "Your tools answer too" : "Tools can answer searches too"}
+            {helpers.length ? t("Your tools answer too") : t("Tools can answer searches too")}
           </Typography>
           <Box sx={{ display: "grid", gap: 1.5, gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))" }}>
             {helpers.map((h) => (
@@ -715,18 +718,18 @@ export default function Search() {
               </Box>
               <Box sx={{ minWidth: 0 }}>
                 <Typography variant="body2" sx={{ fontWeight: 650 }}>
-                  {helpers.length ? "More tools" : "Add tools"}
+                  {helpers.length ? t("More tools") : t("Add tools")}
                 </Typography>
                 <Typography variant="caption" noWrap component="div">
-                  weather, Wikipedia…
+                  {t("weather, Wikipedia…")}
                 </Typography>
               </Box>
             </Paper>
           </Box>
         </Box>
         <Typography variant="caption" color="text.secondary" sx={{ textAlign: "center" }}>
-          <Key>/</Key> search · <Key>↓</Key>
-          <Key>↑</Key> move · <Key>Enter</Key> open · your own engine (Settings → AI) · safe search on
+          <Key>/</Key> {t("search ·")} <Key>↓</Key>
+          <Key>↑</Key> {t("move ·")} <Key>{t("Enter")}</Key> {t("open · your own engine (Settings → AI) · safe search on")}
         </Typography>
       </Stack>
     );
@@ -740,14 +743,14 @@ export default function Search() {
           onClick={() => navigate("/search")}
           sx={{ all: "unset", cursor: "pointer", fontSize: 26, fontWeight: 750, letterSpacing: -0.8, color: "primary.main" }}
         >
-          Walaa
+          {t("Walaa")}
         </Typography>
         {searchBox(false)}
       </Stack>
       <Stack direction="row" sx={{ alignItems: "center", gap: 2, flexWrap: "wrap", borderBottom: 1, borderColor: "divider" }}>
         <Tabs value={tab} onChange={(_, v) => go({ tab: v })} sx={{ minHeight: 40, "& .MuiTab-root": { minHeight: 40 } }}>
-          {TABS.map((t) => (
-            <Tab key={t.value} value={t.value} label={t.label} />
+          {TABS.map((x) => (
+            <Tab key={x.value} value={x.value} label={t(x.label)} />
           ))}
         </Tabs>
         <Box sx={{ flex: 1 }} />
@@ -761,9 +764,9 @@ export default function Search() {
           onChange={(e) => go({ time: e.target.value })}
           sx={{ minWidth: 110 }}
         >
-          {TIMES.map((t) => (
-            <MenuItem key={t.value} value={t.value} disabled={tab === "images" && !!t.value}>
-              {t.label}
+          {TIMES.map((x) => (
+            <MenuItem key={x.value} value={x.value} disabled={tab === "images" && !!x.value}>
+              {t(x.label)}
             </MenuItem>
           ))}
         </TextField>
@@ -776,9 +779,9 @@ export default function Search() {
           onChange={(e) => go({ lang: e.target.value })}
           sx={{ minWidth: 120 }}
         >
-          {LANGS.map((t) => (
-            <MenuItem key={t.value} value={t.value}>
-              {t.label}
+          {LANGS.map((x) => (
+            <MenuItem key={x.value} value={x.value}>
+              {t(x.label)}
             </MenuItem>
           ))}
         </TextField>
@@ -786,7 +789,7 @@ export default function Search() {
 
       {page?.correction && (
         <Typography variant="body1">
-          Did you mean{" "}
+          {t("Did you mean")}{" "}
           <Link
             component="button"
             onClick={() => go({ q: page.correction })}
@@ -800,17 +803,24 @@ export default function Search() {
       {error && <Alert severity="error">{error}</Alert>}
       {!loading && !!page?.fallback?.length && hits.length > 0 && (
         <Typography variant="caption" color="text.secondary">
-          Your SearXNG's own web engines gave nothing
-          {page.unresponsive?.length ? ` (${page.unresponsive.map((u) => u.engine).join(", ")} paused)` : ""}, so Walaa asked{" "}
-          {page.fallback.join(", ")}.
+          {t("Your SearXNG's own web engines gave nothing")}
+          {page.unresponsive?.length
+            ? ` (${t("{names} paused", { names: page.unresponsive.map((u) => u.engine).join(", ") })})`
+            : ""}
+          {t(", so Walaa asked {names}.", { names: page.fallback.join(", ") })}
         </Typography>
       )}
       {!loading && page && !hits.length && (
         <Alert severity="info">
-          Nothing found for “{q}”.
+          {t("Nothing found for “{q}”.", { q })}{" "}
           {page.unresponsive?.length
-            ? ` Some engines of your SearXNG didn't answer: ${page.unresponsive.map((u) => `${u.engine} (${u.why.toLowerCase()})`).join(", ")}. Try again later, or turn on more engines in SearXNG's settings.`
-            : " Try other words, another tab or any time."}
+            ? t(
+                "Some engines of your SearXNG didn't answer: {names}. Try again later, or turn on more engines in SearXNG's settings.",
+                {
+                  names: page.unresponsive.map((u) => `${u.engine} (${u.why.toLowerCase()})`).join(", "),
+                },
+              )
+            : t("Try other words, another tab or any time.")}
         </Alert>
       )}
 
@@ -831,7 +841,7 @@ export default function Search() {
             <Paper variant="outlined" sx={{ p: 2, mb: 1.5, borderRadius: 3, borderColor: answer ? "primary.main" : "divider" }}>
               <Stack direction="row" sx={{ alignItems: "center", gap: 1, flexWrap: "wrap" }}>
                 <AutoAwesomeOutlined color="primary" fontSize="small" />
-                <Typography sx={{ fontWeight: 650, flex: 1 }}>Answer with AI</Typography>
+                <Typography sx={{ fontWeight: 650, flex: 1 }}>{t("Answer with AI")}</Typography>
                 <FormControlLabel
                   sx={{ mr: 0 }}
                   control={
@@ -844,18 +854,18 @@ export default function Search() {
                       }}
                     />
                   }
-                  label={<Typography variant="caption">every search</Typography>}
+                  label={<Typography variant="caption">{t("every search")}</Typography>}
                 />
                 {!answer && !answering && (
                   <Button size="small" variant="contained" onClick={() => void ask(q, hits)}>
-                    Answer
+                    {t("Answer")}
                   </Button>
                 )}
               </Stack>
               {answering && (
                 <Stack sx={{ mt: 1 }}>
                   <Typography variant="caption" color="text.secondary">
-                    Reading the first pages and writing an answer with the AI of Settings…
+                    {t("Reading the first pages and writing an answer with the AI of Settings…")}
                   </Typography>
                   <Skeleton width="95%" />
                   <Skeleton width="88%" />
@@ -889,7 +899,7 @@ export default function Search() {
               )}
               {!answer && !answering && !answerError && (
                 <Typography variant="caption" color="text.secondary" component="div" sx={{ mt: 0.5 }}>
-                  The AI of Settings reads the first results and pages, and answers with numbered sources.
+                  {t("The AI of Settings reads the first results and pages, and answers with numbered sources.")}
                 </Typography>
               )}
             </Paper>
@@ -985,7 +995,7 @@ export default function Search() {
           {!loading && page?.more && (
             <Box sx={{ textAlign: "center", mt: 2 }}>
               <Button variant="outlined" onClick={() => void loadMore()} disabled={more} sx={{ borderRadius: 6, px: 4 }}>
-                {more ? <CircularProgress size={18} /> : "More results"}
+                {more ? <CircularProgress size={18} /> : t("More results")}
               </Button>
             </Box>
           )}
@@ -993,7 +1003,7 @@ export default function Search() {
           {!loading && tab !== "images" && !!page?.suggestions.length && (
             <Box sx={{ mt: 3 }}>
               <Typography variant="h6" sx={{ fontSize: 17, mb: 1 }}>
-                Related searches
+                {t("Related searches")}
               </Typography>
               <Box sx={{ display: "grid", gap: 1, gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))" }}>
                 {page.suggestions.map((s) => (
@@ -1106,7 +1116,7 @@ export default function Search() {
                 <Typography sx={{ fontWeight: 650 }} dir="auto">
                   {preview.title}
                 </Typography>
-                <IconButton size="small" aria-label="Close" onClick={() => setPreview(null)}>
+                <IconButton size="small" aria-label={t("Close")} onClick={() => setPreview(null)}>
                   <CloseRounded />
                 </IconButton>
               </Stack>
@@ -1120,7 +1130,7 @@ export default function Search() {
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                Visit the page
+                {t("Visit the page")}
               </Button>
               {preview.image?.startsWith("https://") && (
                 <Button
@@ -1128,7 +1138,7 @@ export default function Search() {
                   startIcon={<ImageSearchOutlined />}
                   onClick={() => navigate(`/find?by=picture&url=${encodeURIComponent(preview.image ?? "")}`)}
                 >
-                  Find look-alikes
+                  {t("Find look-alikes")}
                 </Button>
               )}
             </Stack>

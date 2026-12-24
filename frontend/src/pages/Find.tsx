@@ -37,6 +37,7 @@ import { friendlyError, plural, when } from "../words";
 import SaveResults from "../components/SaveResults";
 import ByPicture from "./find/ByPicture";
 import Result, { KIND_ICON } from "./find/Result";
+import { t } from "../i18n";
 
 const EXAMPLES = [
   "Coffee shops with wifi in Maarif, Casablanca",
@@ -56,7 +57,7 @@ const SORTS = ["best fit", "lowest price", "best rated", "closest"];
 
 function sorted(f: FindData) {
   const items = [...(f.results ?? [])];
-  const by = f.request?.sort || "best fit";
+  const by = f.request?.sort || t("best fit");
   if (by === "lowest price") items.sort((a, b) => (a.price ?? Infinity) - (b.price ?? Infinity));
   if (by === "best rated") items.sort((a, b) => (b.rating ?? -1) - (a.rating ?? -1));
   const best = items.find((r) => r.url === f.bestPick);
@@ -132,7 +133,7 @@ function Confirm({
         <DialogContentText>{text}</DialogContentText>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Cancel</Button>
+        <Button onClick={onClose}>{t("Cancel")}</Button>
         <Button
           color="error"
           variant="contained"
@@ -158,19 +159,19 @@ export default function Find() {
   return (
     <Stack spacing={3} sx={{ maxWidth: byPicture ? "none" : 1300 }}>
       <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 1 }}>
-        <Typography variant="h5">Find anything</Typography>
+        <Typography variant="h5">{t("Find anything")}</Typography>
         <ToggleButtonGroup
           size="small"
           exclusive
           value={byPicture ? "picture" : "words"}
           onChange={(_, v) => v && navigate(v === "picture" ? "/find?by=picture" : "/find")}
-          aria-label="Find by"
+          aria-label={t("Find by")}
         >
           <ToggleButton value="words">
-            <SearchOutlined fontSize="small" sx={{ mr: 0.75 }} /> By words
+            <SearchOutlined fontSize="small" sx={{ mr: 0.75 }} /> {t("By words")}
           </ToggleButton>
           <ToggleButton value="picture">
-            <ImageSearchOutlined fontSize="small" sx={{ mr: 0.75 }} /> By picture
+            <ImageSearchOutlined fontSize="small" sx={{ mr: 0.75 }} /> {t("By picture")}
           </ToggleButton>
         </ToggleButtonGroup>
       </Stack>
@@ -246,7 +247,7 @@ function ByWords() {
           if (j.status === "done" && j.findId) {
             void loadPast();
             navigate(`/find/${j.findId}`);
-          } else say(friendlyError(j.error ?? "The search didn't work."), true);
+          } else say(friendlyError(j.error ?? t("The search didn't work.")), true);
         })
         .catch(() => {
           setJob(null); // Walaa restarted: the search is gone
@@ -266,7 +267,7 @@ function ByWords() {
           const sig = list.map((p) => p.id).join(",");
           if (sig === pageIds.current) return;
           if (!first && list[0] && !pageIds.current.startsWith(list[0].id))
-            say(`Walaa has “${list[0].title}”. Press “Find in this page”.`);
+            say(t("Walaa has “{title}”. Press “Find in this page”.", { title: list[0].title }));
           pageIds.current = sig;
           first = false;
           setPages(list);
@@ -299,7 +300,7 @@ function ByWords() {
     if (page) {
       body.page = page.id;
       if (body.query.trim().length < 2) body.query = page.title.slice(0, 300);
-    } else if (body.query.trim().length < 2) return say("Write what you're looking for first.", true);
+    } else if (body.query.trim().length < 2) return say(t("Write what you're looking for first."), true);
     setBusy(page ? "page" : "search");
     setError("");
     try {
@@ -328,7 +329,7 @@ function ByWords() {
   const prices = items.map((r) => r.price).filter((p): p is number => typeof p === "number");
   const googleYourself = () => {
     const q = form.query.trim();
-    if (!q) return say("Write what you're looking for first.", true);
+    if (!q) return say(t("Write what you're looking for first."), true);
     window.open(`https://www.google.com/search?q=${encodeURIComponent(q)}`, "_blank", "noopener");
   };
   const host = (u: string) => {
@@ -366,21 +367,21 @@ function ByWords() {
                 fullWidth
                 value={form.query}
                 onChange={(e) => setForm({ ...form, query: e.target.value })}
-                placeholder="What are you looking for? A phone, a café, a video, a plumber…"
-                slotProps={{ htmlInput: { maxLength: 300, dir: "auto", "aria-label": "What are you looking for?" } }}
+                placeholder={t("What are you looking for? A phone, a café, a video, a plumber…")}
+                slotProps={{ htmlInput: { maxLength: 300, dir: "auto", "aria-label": t("What are you looking for?") } }}
               />
               <Button type="submit" variant="contained" disabled={!canSearch || !!busy} sx={{ px: 3 }}>
-                {busy === "search" ? "Searching…" : "Search"}
+                {busy === "search" ? t("Searching…") : t("Search")}
               </Button>
             </Box>
             <Stack direction="row" sx={{ flexWrap: "wrap", gap: 1, my: 1.5 }}>
-              {EXAMPLES.map((t) => (
-                <Chip key={t} variant="outlined" label={t} onClick={() => setForm({ ...form, query: t })} />
+              {EXAMPLES.map((x) => (
+                <Chip key={x} variant="outlined" label={t(x)} onClick={() => setForm({ ...form, query: t(x) })} />
               ))}
             </Stack>
             <Accordion variant="outlined" disableGutters expanded={more} onChange={(_, v) => setMore(v)}>
               <AccordionSummary expandIcon={<ExpandMoreOutlined />}>
-                <Typography variant="body2">More options</Typography>
+                <Typography variant="body2">{t("More options")}</Typography>
               </AccordionSummary>
               <AccordionDetails>
                 <Box
@@ -392,16 +393,16 @@ function ByWords() {
                 >
                   <TextField
                     size="small"
-                    label="Where"
-                    placeholder="e.g. Casablanca"
+                    label={t("Where")}
+                    placeholder={t("e.g. Casablanca")}
                     value={form.location}
                     onChange={(e) => setForm({ ...form, location: e.target.value })}
                     slotProps={{ htmlInput: { maxLength: 120 } }}
                   />
                   <TextField
                     size="small"
-                    label="Budget"
-                    placeholder="e.g. under 4000 DH"
+                    label={t("Budget")}
+                    placeholder={t("e.g. under 4000 DH")}
                     value={form.budget}
                     onChange={(e) => setForm({ ...form, budget: e.target.value })}
                     slotProps={{ htmlInput: { maxLength: 80 } }}
@@ -409,13 +410,13 @@ function ByWords() {
                   <TextField
                     select
                     size="small"
-                    label="Sort by"
+                    label={t("Sort by")}
                     value={form.sort}
                     onChange={(e) => setForm({ ...form, sort: e.target.value })}
                   >
                     {SORTS.map((s) => (
                       <MenuItem key={s} value={s}>
-                        {s}
+                        {t(s)}
                       </MenuItem>
                     ))}
                   </TextField>
@@ -425,8 +426,8 @@ function ByWords() {
                   multiline
                   minRows={2}
                   size="small"
-                  label="What matters to you"
-                  placeholder="e.g. open late, good reviews, delivery, original box…"
+                  label={t("What matters to you")}
+                  placeholder={t("e.g. open late, good reviews, delivery, original box…")}
                   value={form.needs}
                   onChange={(e) => setForm({ ...form, needs: e.target.value })}
                   sx={{ mt: 1.5 }}
@@ -438,28 +439,28 @@ function ByWords() {
               {!health?.aiReady ? (
                 <>
                   <Link component={RouterLink} to="/settings">
-                    Connect an AI in Settings
+                    {t("Connect an AI in Settings")}
                   </Link>{" "}
-                  to search.
+                  {t("to search.")}
                 </>
               ) : !canSearch ? (
                 <>
-                  Your local model needs web search for the Search button (
+                  {t("Your local model needs web search for the Search button")} (
                   <Link component={RouterLink} to="/settings">
-                    Settings → AI → Local
+                    {t("Settings → AI → Local")}
                   </Link>
                   ).
                 </>
               ) : local ? (
-                "Your words go to the search engine you chose; your local model reads the results."
+                t("Your words go to the search engine you chose; your local model reads the results.")
               ) : (
-                `Only what you type here is sent to ${health.providerLabel}.`
+                t("Only what you type here is sent to {name}.", { name: health.providerLabel })
               )}{" "}
-              Or{" "}
+              {t("Or")}{" "}
               <Link component="button" type="button" onClick={googleYourself}>
-                search Google yourself ↗
+                {t("search Google yourself ↗")}
               </Link>
-              , then in Chrome click the Walaa extension → “Read this page for Walaa”.
+              {t(", then in Chrome click the Walaa extension → “Read this page for Walaa”.")}
             </Typography>
           </Paper>
 
@@ -468,15 +469,19 @@ function ByWords() {
               <CircularProgress size={32} />
               <Box>
                 <Typography sx={{ fontWeight: 600 }} dir="auto">
-                  {busy === "page" ? "Reading your page…" : `Searching${job ? ` for “${job.request.query}”` : ""}…`}
+                  {busy === "page"
+                    ? t("Reading your page…")
+                    : job
+                      ? t("Searching for “{q}”…", { q: job.request.query })
+                      : t("Searching…")}
                 </Typography>
                 <Typography variant="body2" color="text.secondary">
                   {busy === "page"
-                    ? "Picking what fits from the page you gave me."
+                    ? t("Picking what fits from the page you gave me.")
                     : local
-                      ? "Your local model is reading the results: this can take a minute."
-                      : "This can take a minute."}{" "}
-                  It goes on if you reload or leave this page.
+                      ? t("Your local model is reading the results: this can take a minute.")
+                      : t("This can take a minute.")}{" "}
+                  {t("It goes on if you reload or leave this page.")}
                 </Typography>
                 {job && job.steps.length > 0 && (
                   <Box component="ol" sx={{ m: 0, mt: 1, pl: 2.5 }}>
@@ -510,7 +515,7 @@ function ByWords() {
                   </Typography>
                   <Typography variant="body2" color="text.secondary">
                     {found.kind && found.kind !== "other"
-                      ? `${KIND_ICON[found.kind] ?? ""} ${KIND_TITLE[found.kind] ?? found.kind} · `
+                      ? `${KIND_ICON[found.kind] ?? ""} ${t(KIND_TITLE[found.kind] ?? found.kind)} · `
                       : ""}
                     {plural(items.length, "result")} · {when(found.at)}
                   </Typography>
@@ -522,12 +527,15 @@ function ByWords() {
                 )}
                 {prices.length > 1 && (
                   <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-                    Prices from {Math.min(...prices).toLocaleString()} to {Math.max(...prices).toLocaleString()}.
+                    {t("Prices from {low} to {high}.", {
+                      low: Math.min(...prices).toLocaleString(),
+                      high: Math.max(...prices).toLocaleString(),
+                    })}
                   </Typography>
                 )}
                 {found.bestPickWhy && (
                   <Typography variant="body2" dir="auto" sx={{ mt: 0.5 }}>
-                    <b>Best pick: </b>
+                    <b>{t("Best pick:")} </b>
                     {found.bestPickWhy}
                   </Typography>
                 )}
@@ -538,7 +546,7 @@ function ByWords() {
                 )}
                 {found.verdict && (
                   <Alert severity="info" icon={<AutoAwesomeOutlined />} sx={{ mt: 1 }} dir="auto">
-                    <b>Walaa's review: </b>
+                    <b>{t("Walaa's review:")} </b>
                     {found.verdict}
                   </Alert>
                 )}
@@ -553,12 +561,12 @@ function ByWords() {
                         localStorage.setItem(VIEW_KEY, v);
                       }
                     }}
-                    aria-label="Show as"
+                    aria-label={t("Show as")}
                   >
-                    <ToggleButton value="grid" aria-label="Grid">
+                    <ToggleButton value="grid" aria-label={t("Grid")}>
                       <GridViewOutlined fontSize="small" />
                     </ToggleButton>
-                    <ToggleButton value="list" aria-label="List">
+                    <ToggleButton value="list" aria-label={t("List")}>
                       <ViewListOutlined fontSize="small" />
                     </ToggleButton>
                   </ToggleButtonGroup>
@@ -570,9 +578,9 @@ function ByWords() {
                         startIcon={<AutoAwesomeOutlined />}
                         disabled={reviewing}
                         onClick={review}
-                        title="Compares the results using only what was found"
+                        title={t("Compares the results using only what was found")}
                       >
-                        {reviewing ? "Reviewing…" : "AI review"}
+                        {reviewing ? t("Reviewing…") : t("AI review")}
                       </Button>
                     )}
                     {items.length > 0 && (
@@ -580,17 +588,17 @@ function ByWords() {
                         <Button
                           size="small"
                           variant="outlined"
-                          onClick={() => say(`Saved ${download(found, "csv")} in your Downloads.`)}
-                          title="Opens in Excel"
+                          onClick={() => say(t("Saved {download} in your Downloads.", { download: download(found, "csv") }))}
+                          title={t("Opens in Excel")}
                         >
-                          Export CSV
+                          {t("Export CSV")}
                         </Button>
                         <Button
                           size="small"
                           variant="outlined"
-                          onClick={() => say(`Saved ${download(found, "json")} in your Downloads.`)}
+                          onClick={() => say(t("Saved {download} in your Downloads.", { download: download(found, "json") }))}
                         >
-                          JSON
+                          {t("JSON")}
                         </Button>
                         <SaveResults
                           query={found.request.query || "search"}
@@ -611,13 +619,13 @@ function ByWords() {
                     <Button
                       size="small"
                       variant="outlined"
-                      title="A bloc that searches again on a schedule and tells you"
+                      title={t("A bloc that searches again on a schedule and tells you")}
                       onClick={() => navigate("/editor", { state: { draft: repeatBloc(found) } })}
                     >
-                      Repeat it…
+                      {t("Repeat it…")}
                     </Button>
                     <Button size="small" color="error" onClick={() => setAsk("one")}>
-                      Delete
+                      {t("Delete")}
                     </Button>
                   </Stack>
                 </Stack>
@@ -625,7 +633,7 @@ function ByWords() {
               {items.length === 0 ? (
                 <Paper variant="outlined" sx={{ p: 3 }}>
                   <Typography color="text.secondary">
-                    Nothing that fits. Try other words, fewer options, or a page you open yourself.
+                    {t("Nothing that fits. Try other words, fewer options, or a page you open yourself.")}
                   </Typography>
                 </Paper>
               ) : (
@@ -644,7 +652,7 @@ function ByWords() {
               {found.tips && found.tips.length > 0 && (
                 <Accordion variant="outlined" disableGutters>
                   <AccordionSummary expandIcon={<ExpandMoreOutlined />}>
-                    <Typography sx={{ fontWeight: 600 }}>Tips</Typography>
+                    <Typography sx={{ fontWeight: 600 }}>{t("Tips")}</Typography>
                   </AccordionSummary>
                   <AccordionDetails>
                     {found.tips.map((t) => (
@@ -657,7 +665,9 @@ function ByWords() {
               )}
               {prices.length > 0 && (
                 <Typography variant="body2" color="text.secondary">
-                  Prices and stock change quickly: check on the seller's page before paying. Walaa never buys or pays for you.
+                  {t(
+                    "Prices and stock change quickly: check on the seller's page before paying. Walaa never buys or pays for you.",
+                  )}
                 </Typography>
               )}
             </>
@@ -667,12 +677,13 @@ function ByWords() {
         <Stack spacing={2.5}>
           <Paper variant="outlined" sx={{ p: 2 }}>
             <Typography variant="h6" gutterBottom>
-              Pages you gave Walaa
+              {t("Pages you gave Walaa")}
             </Typography>
             {pages.length === 0 && (
               <Typography variant="body2" color="text.secondary">
-                None yet. In Chrome, open any page (a Google search, a shop, a map list…), click the Walaa extension → “Read this
-                page for Walaa”. It stays on this computer.
+                {t(
+                  "None yet. In Chrome, open any page (a Google search, a shop, a map list…), click the Walaa extension → “Read this page for Walaa”. It stays on this computer.",
+                )}
               </Typography>
             )}
             <Stack spacing={1}>
@@ -693,13 +704,13 @@ function ByWords() {
                         onClick={() => search(p)}
                         sx={{ mt: 0.5 }}
                       >
-                        Find in this page
+                        {t("Find in this page")}
                       </Button>
                     </Box>
                   </Box>
                   <IconButton
                     size="small"
-                    aria-label="Delete this page"
+                    aria-label={t("Delete this page")}
                     onClick={async () => {
                       await api.deletePage(p.id).catch(() => {});
                       setPages((all) => all.filter((x) => x.id !== p.id));
@@ -714,10 +725,10 @@ function ByWords() {
 
           <Paper variant="outlined" sx={{ p: 2 }}>
             <Stack direction="row" sx={{ justifyContent: "space-between", alignItems: "center", mb: 1 }}>
-              <Typography variant="h6">Your searches</Typography>
+              <Typography variant="h6">{t("Your searches")}</Typography>
               {past.length > 0 && (
                 <Button size="small" color="error" onClick={() => setAsk("all")}>
-                  Clear all
+                  {t("Clear all")}
                 </Button>
               )}
             </Stack>
@@ -726,16 +737,16 @@ function ByWords() {
                 size="small"
                 fullWidth
                 type="search"
-                placeholder="Filter…"
+                placeholder={t("Filter…")}
                 value={filter}
                 onChange={(e) => setFilter(e.target.value)}
                 sx={{ mb: 1 }}
-                slotProps={{ htmlInput: { "aria-label": "Filter your searches" } }}
+                slotProps={{ htmlInput: { "aria-label": t("Filter your searches") } }}
               />
             )}
             {past.length === 0 && (
               <Typography variant="body2" color="text.secondary">
-                Nothing yet. Your searches are kept here, on this computer.
+                {t("Nothing yet. Your searches are kept here, on this computer.")}
               </Typography>
             )}
             {shownPast.map((f) => (
@@ -766,7 +777,7 @@ function ByWords() {
                 </Box>
                 <IconButton
                   size="small"
-                  aria-label="Delete"
+                  aria-label={t("Delete")}
                   onClick={async (e) => {
                     e.preventDefault();
                     await api.deleteFind(f.id).catch(() => {});
@@ -784,9 +795,9 @@ function ByWords() {
 
       <Confirm
         open={ask === "one"}
-        title="Delete this search?"
-        text="It goes to the trash (Settings) for 7 days."
-        label="Delete"
+        title={t("Delete this search?")}
+        text={t("It goes to the trash (Settings) for 7 days.")}
+        label={t("Delete")}
         onClose={() => setAsk(null)}
         onYes={async () => {
           try {
@@ -800,9 +811,9 @@ function ByWords() {
       />
       <Confirm
         open={ask === "all"}
-        title={`Delete all ${past.length} ${past.length === 1 ? "search" : "searches"}?`}
-        text="They go to the trash (Settings) for 7 days, where you can bring them back."
-        label="Delete all"
+        title={t("Delete all {length} {v}?", { length: past.length, v: past.length === 1 ? "search" : "searches" })}
+        text={t("They go to the trash (Settings) for 7 days, where you can bring them back.")}
+        label={t("Delete all")}
         onClose={() => setAsk(null)}
         onYes={async () => {
           try {

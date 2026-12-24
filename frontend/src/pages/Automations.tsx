@@ -10,6 +10,7 @@ import { api, type BlocInfo, type Schedule, type SkillSummary } from "../api";
 import { useConfirm } from "../components/Confirm";
 import { messageOf, useNotify } from "../notify";
 import { cronText, nextText, when } from "../words";
+import { t } from "../i18n";
 
 interface Row {
   key: string;
@@ -88,23 +89,25 @@ export default function Automations() {
         }}
       >
         <Typography variant="h4" sx={{ fontWeight: 700 }}>
-          Automations
+          {t("Automations")}
         </Typography>
         <Typography color="text.secondary" sx={{ mt: 0.5, maxWidth: 760 }}>
-          What Walaa does by itself, and when. A risky step still waits for your yes (here, in Needs you or in Telegram).
+          {t("What Walaa does by itself, and when. A risky step still waits for your yes (here, in Needs you or in Telegram).")}
         </Typography>
         <Stack direction="row" spacing={1} sx={{ mt: 2 }}>
           <Button variant="contained" disableElevation component={RouterLink} to="/skills" startIcon={<SchoolOutlined />}>
-            Schedule a skill
+            {t("Schedule a skill")}
           </Button>
           <Button variant="outlined" component={RouterLink} to="/editor" startIcon={<AccountTreeOutlined />}>
-            Make a bloc that runs by itself
+            {t("Make a bloc that runs by itself")}
           </Button>
         </Stack>
       </Paper>
       {!running && (
         <Alert severity="warning">
-          The scheduler is off on this server (WALAA_SCHEDULER=0 or --no-scheduler): nothing below runs by itself until it is on.
+          {t(
+            "The scheduler is off on this server (WALAA_SCHEDULER=0 or --no-scheduler): nothing below runs by itself until it is on.",
+          )}
         </Alert>
       )}
       {!rows ? (
@@ -147,7 +150,7 @@ export default function Automations() {
                 </Typography>
                 <Stack direction="row" spacing={1} sx={{ alignItems: "center", mt: 0.5, flexWrap: "wrap", rowGap: 0.5 }}>
                   <Chip size="small" icon={<ScheduleOutlined />} label={r.how} variant="outlined" />
-                  <Chip size="small" label={r.kind === "skill" ? "Skill" : "Bloc"} />
+                  <Chip size="small" label={r.kind === "skill" ? t("Skill") : t("Bloc")} />
                   {r.last && (
                     <Typography variant="caption" color={r.lastStatus === "failed" ? "error" : "text.secondary"}>
                       last: {r.lastStatus ?? "ran"} {when(r.last)}
@@ -162,17 +165,17 @@ export default function Automations() {
                 <Typography sx={{ fontWeight: 700 }}>{r.next ? nextText(r.next) : "—"}</Typography>
               </Box>
               {r.schedule ? (
-                <Tooltip title="Stop this schedule">
+                <Tooltip title={t("Stop this schedule")}>
                   <IconButton
                     onClick={() =>
                       ask({
-                        title: "Stop this schedule?",
-                        text: `“${r.title}” won't run ${r.how} any more. The skill stays.`,
-                        label: "Stop it",
+                        title: t("Stop this schedule?"),
+                        text: t("“{name}” won't run {how} any more. The skill stays.", { name: r.title, how: r.how }),
+                        label: t("Stop it"),
                         onYes: async () => {
                           try {
                             await api.removeSchedule(r.schedule!.id);
-                            say("Schedule stopped.");
+                            say(t("Schedule stopped."));
                             void load();
                           } catch (err) {
                             say(messageOf(err), true);
@@ -185,9 +188,9 @@ export default function Automations() {
                   </IconButton>
                 </Tooltip>
               ) : (
-                <Tooltip title="Change its “when” in the editor (Start)">
+                <Tooltip title={t("Change its “when” in the editor (Start)")}>
                   <Button size="small" component={RouterLink} to={r.to}>
-                    Open
+                    {t("Open")}
                   </Button>
                 </Tooltip>
               )}
@@ -197,12 +200,12 @@ export default function Automations() {
       ) : (
         <Paper variant="outlined" sx={{ p: 5, textAlign: "center", borderStyle: "dashed" }}>
           <ScheduleOutlined sx={{ fontSize: 40, color: "text.disabled" }} />
-          <Typography sx={{ fontWeight: 600, mt: 1 }}>Nothing runs by itself yet</Typography>
+          <Typography sx={{ fontWeight: 600, mt: 1 }}>{t("Nothing runs by itself yet")}</Typography>
           <Typography color="text.secondary" sx={{ mb: 2 }}>
-            Put a skill on a schedule from its page, or give a bloc a “when” (every morning at 9, weekdays at 8…).
+            {t("Put a skill on a schedule from its page, or give a bloc a “when” (every morning at 9, weekdays at 8…).")}
           </Typography>
           <Button variant="contained" component={RouterLink} to="/skills" startIcon={<AddRounded />}>
-            Schedule a skill
+            {t("Schedule a skill")}
           </Button>
         </Paper>
       )}

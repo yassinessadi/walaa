@@ -22,6 +22,7 @@ import { useEffect, useState } from "react";
 import { api, type AiSettings } from "../../api";
 import { useConfirm } from "../../components/Confirm";
 import { messageOf, useNotify } from "../../notify";
+import { t } from "../../i18n";
 
 const mono = { fontFamily: "monospace" };
 
@@ -107,8 +108,8 @@ export default function AiCard({ ai, reload }: { ai: AiSettings; reload: () => P
       const r = await api.testAi();
       say(
         r.asked
-          ? `It works ✓ You asked for ${r.asked}; ${r.model} answered (the AI company chose it).`
-          : `It works ✓ (${r.model})`,
+          ? t("It works ✓ You asked for {asked}; {model} answered (the AI company chose it).", { asked: r.asked, model: r.model })
+          : t("It works ✓ ({model})", { model: r.model }),
       );
     } catch (err) {
       say(messageOf(err), true);
@@ -123,7 +124,7 @@ export default function AiCard({ ai, reload }: { ai: AiSettings; reload: () => P
       exclusive
       value={viewing}
       onChange={(_, v) => v && setViewing(v)}
-      aria-label="AI provider"
+      aria-label={t("AI provider")}
       sx={{ flexWrap: "wrap" }}
     >
       {Object.entries(ai.providers).map(([key, v]) => (
@@ -138,18 +139,19 @@ export default function AiCard({ ai, reload }: { ai: AiSettings; reload: () => P
   return (
     <Paper variant="outlined" sx={{ p: 2.5 }}>
       <Stack direction="row" sx={{ justifyContent: "space-between", alignItems: "center", mb: 1 }}>
-        <Typography variant="h6">AI</Typography>
+        <Typography variant="h6">{t("AI")}</Typography>
         {active && (
           <Chip
             size="small"
             color="secondary"
-            label={viewing === "local" ? "Walaa uses your local model" : `Walaa uses ${info.label}`}
+            label={viewing === "local" ? t("Walaa uses your local model") : t("Walaa uses {label}", { label: info.label })}
           />
         )}
       </Stack>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-        Used to name things in new skills, understand tasks you describe, edit skills in words, Find for me and lang-bloc. Only
-        the parts listed under “What leaves this computer” are sent.
+        {t(
+          "Used to name things in new skills, understand tasks you describe, edit skills in words, Find for me and lang-bloc. Only the parts listed under “What leaves this computer” are sent.",
+        )}
       </Typography>
       {tabs}
       {viewing === "local" ? (
@@ -164,26 +166,31 @@ export default function AiCard({ ai, reload }: { ai: AiSettings; reload: () => P
               <Chip
                 size="small"
                 color="success"
-                label={info.key.source === ".env" ? "Key from .env" : `Key saved · ends in …${info.key.hint || "••••"}`}
+                label={
+                  info.key.source === ".env" ? t("Key from .env") : t("Key saved · ends in …{v}", { v: info.key.hint || "••••" })
+                }
               />
             ) : (
-              <Chip size="small" label="No key yet" />
+              <Chip size="small" label={t("No key yet")} />
             )}
           </Stack>
           <KeyForm
-            placeholder={`Paste your ${info.label} API key`}
-            label={`${info.label} API key`}
-            button={info.key.set ? "Replace key" : "Save key"}
+            placeholder={t("Paste your {label} API key", { label: info.label })}
+            label={t("{label} API key", { label: info.label })}
+            button={info.key.set ? t("Replace key") : t("Save key")}
             onSave={(v) =>
-              run(async () => {
-                await api.saveKey(viewing, v);
-                if (!active) await api.setAi({ provider: viewing });
-              }, `${info.label} key saved and encrypted.`)
+              run(
+                async () => {
+                  await api.saveKey(viewing, v);
+                  if (!active) await api.setAi({ provider: viewing });
+                },
+                t("{label} key saved and encrypted.", { label: info.label }),
+              )
             }
           />
           <Stack direction="row" spacing={2}>
             <Link href={info.keysUrl} target="_blank" rel="noopener noreferrer">
-              Get a {info.label} key ↗
+              {t("Get a {label} key ↗", { label: info.label })}
             </Link>
             {info.key.source === "dashboard" && (
               <Link
@@ -191,47 +198,52 @@ export default function AiCard({ ai, reload }: { ai: AiSettings; reload: () => P
                 color="error"
                 onClick={() =>
                   ask({
-                    title: `Remove the ${info.label} key?`,
-                    text: "Walaa will stop using it. You can paste it again later.",
-                    label: "Remove key",
-                    onYes: () => run(() => api.removeKey(viewing), "Key removed."),
+                    title: t("Remove the {label} key?", { label: info.label }),
+                    text: t("Walaa will stop using it. You can paste it again later."),
+                    label: t("Remove key"),
+                    onYes: () => run(() => api.removeKey(viewing), t("Key removed.")),
                   })
                 }
               >
-                Remove key
+                {t("Remove key")}
               </Link>
             )}
           </Stack>
           <TextField
             size="small"
-            label="Model"
+            label={t("Model")}
             value={model}
             onChange={(e) => setModel(e.target.value)}
             slotProps={{ htmlInput: { maxLength: 80, style: mono } }}
-            helperText={`Default: ${info.defaultModel}. Change it only if you know the exact model name.`}
+            helperText={t("Default: {defaultModel}. Change it only if you know the exact model name.", {
+              defaultModel: info.defaultModel,
+            })}
           />
           <Stack direction="row" spacing={1}>
             <Button
               variant={active ? "outlined" : "contained"}
               onClick={() =>
-                run(() => api.setAi({ provider: viewing, model }), active ? "Model saved." : `Walaa now uses ${info.label}.`)
+                run(
+                  () => api.setAi({ provider: viewing, model }),
+                  active ? t("Model saved.") : t("Walaa now uses {label}.", { label: info.label }),
+                )
               }
             >
-              {active ? "Save model" : `Use ${info.label}`}
+              {active ? t("Save model") : `Use ${info.label}`}
             </Button>
             <Button variant="outlined" disabled={!(active && info.key.set) || testing} onClick={test}>
-              {testing ? "Testing…" : "Test connection"}
+              {testing ? t("Testing…") : t("Test connection")}
             </Button>
           </Stack>
           <Typography variant="body2" color="text.secondary" sx={{ display: "flex", gap: 0.5, alignItems: "center" }}>
             <LockOutlined fontSize="inherit" />
             {ai.encrypted
-              ? "Keys are encrypted with your Windows account and are never shown again, not even here."
-              : "Keys are stored on this computer, readable only by your user account."}
+              ? t("Keys are encrypted with your Windows account and are never shown again, not even here.")
+              : t("Keys are stored on this computer, readable only by your user account.")}
           </Typography>
           {viewing !== "claude" && (
             <Typography variant="body2" color="text.secondary">
-              {info.label} works for everything, but Walaa was tuned on Claude; check its first results.
+              {t("{label} works for everything, but Walaa was tuned on Claude; check its first results.", { label: info.label })}
             </Typography>
           )}
         </Stack>
@@ -278,53 +290,53 @@ function Local(props: {
   return (
     <Stack spacing={1.75} sx={{ mt: 2 }}>
       <Stack direction="row" spacing={1} sx={{ alignItems: "center", flexWrap: "wrap" }}>
-        <Typography sx={{ fontWeight: 600 }}>A model on your own computer</Typography>
+        <Typography sx={{ fontWeight: 600 }}>{t("A model on your own computer")}</Typography>
         <Chip
           size="small"
           color="success"
-          label={ai.localSearch ? "Free · only web searches leave this computer" : "Free · nothing leaves this computer"}
+          label={ai.localSearch ? t("Free · only web searches leave this computer") : t("Free · nothing leaves this computer")}
         />
       </Stack>
       <Box component="ol" sx={{ m: 0, pl: 2.5, "& li": { mb: 0.5 }, fontSize: 14 }}>
         <li>
           Install{" "}
           <Link href="https://ollama.com/download" target="_blank" rel="noopener noreferrer">
-            Ollama ↗
+            {t("Ollama ↗")}
           </Link>{" "}
           (or{" "}
           <Link href="https://lmstudio.ai" target="_blank" rel="noopener noreferrer">
-            LM Studio ↗
+            {t("LM Studio ↗")}
           </Link>{" "}
-          and start its server).
+          {t("and start its server).")}
         </li>
         <li>
-          Get a model, in a terminal: <Code>ollama pull qwen2.5:3b</Code> (good with Arabic; <Code>qwen2.5:1.5b</Code> is faster,{" "}
-          <Code>qwen2.5:7b</Code> smarter).
+          {t("Get a model, in a terminal:")} <Code>ollama pull qwen2.5:3b</Code> {t("(good with Arabic;")}{" "}
+          <Code>qwen2.5:1.5b</Code> {t("is faster,")} <Code>qwen2.5:7b</Code> smarter).
         </li>
-        <li>Press “Find my models”, pick one, then “Use the local model”.</li>
+        <li>{t("Press “Find my models”, pick one, then “Use the local model”.")}</li>
       </Box>
       <TextField
         size="small"
-        label="Server address"
+        label={t("Server address")}
         value={url}
         onChange={(e) => setUrl(e.target.value)}
         slotProps={{ htmlInput: { maxLength: 300, spellCheck: false, style: mono } }}
-        helperText="Ollama: http://localhost:11434/v1 · LM Studio: http://localhost:1234/v1"
+        helperText={t("Ollama: http://localhost:11434/v1 · LM Studio: http://localhost:1234/v1")}
       />
       {!ai.localIsThisComputer && (
         <Alert severity="warning">
-          This address is another computer: what Walaa asks the model goes there over your network.
+          {t("This address is another computer: what Walaa asks the model goes there over your network.")}
         </Alert>
       )}
       <Box>
         <Button variant="outlined" onClick={detect} disabled={looking}>
-          {looking ? "Looking…" : "Find my models"}
+          {looking ? t("Looking…") : t("Find my models")}
         </Button>
       </Box>
       {problem && <Alert severity="error">{problem}</Alert>}
       {models && models.length === 0 && (
         <Typography variant="body2">
-          The server is running but has no models yet. In a terminal: <Code>ollama pull llama3.1:8b</Code>
+          {t("The server is running but has no models yet. In a terminal:")} <Code>ollama pull llama3.1:8b</Code>
         </Typography>
       )}
       {models && models.length > 0 && (
@@ -345,49 +357,50 @@ function Local(props: {
         options={models ?? []}
         inputValue={model}
         onInputChange={(_, v) => setModel(v)}
-        renderInput={(params) => <TextField {...params} size="small" label="Model" placeholder="e.g. llama3.1:8b" />}
+        renderInput={(params) => <TextField {...params} size="small" label={t("Model")} placeholder={t("e.g. llama3.1:8b")} />}
       />
       <Stack direction="row" spacing={1}>
         <Button
           variant={active ? "outlined" : "contained"}
           onClick={() => {
-            if (!model.trim()) return say("Choose a model first: press “Find my models”.", true);
+            if (!model.trim()) return say(t("Choose a model first: press “Find my models”."), true);
             void run(
               () => api.setAi({ provider: "local", model, localUrl: url }),
-              active ? "Saved." : "Walaa now uses your local model.",
+              active ? t("Saved.") : t("Walaa now uses your local model."),
             );
           }}
         >
-          {active ? "Save" : "Use the local model"}
+          {active ? t("Save") : t("Use the local model")}
         </Button>
         <Button variant="outlined" disabled={!(active && info.model) || testing} onClick={test}>
-          {testing ? "Testing… (a first answer can take a minute)" : "Test connection"}
+          {testing ? t("Testing… (a first answer can take a minute)") : t("Test connection")}
         </Button>
       </Stack>
       <Typography variant="body2" color="text.secondary">
-        Small models (1–3B) answer in seconds on a laptop but make more mistakes; 7B is better and slower. Check a local model's
-        first results.
+        {t(
+          "Small models (1–3B) answer in seconds on a laptop but make more mistakes; 7B is better and slower. Check a local model's first results.",
+        )}
       </Typography>
       <WebSearch ai={ai} run={run} />
       <Accordion variant="outlined" disableGutters>
         <AccordionSummary expandIcon={<ExpandMoreOutlined />}>
-          <Typography variant="body2">My server needs a key</Typography>
+          <Typography variant="body2">{t("My server needs a key")}</Typography>
         </AccordionSummary>
         <AccordionDetails>
           <Stack spacing={1.5}>
             <Typography variant="body2" color="text.secondary">
-              Most don't. If yours does, it's encrypted like the others.
+              {t("Most don't. If yours does, it's encrypted like the others.")}
             </Typography>
             <KeyForm
-              placeholder="Only if your server asks for one"
-              label="Local server key"
-              button="Save key"
-              onSave={(v) => run(() => api.saveKey("local", v), "Key saved and encrypted.")}
+              placeholder={t("Only if your server asks for one")}
+              label={t("Local server key")}
+              button={t("Save key")}
+              onSave={(v) => run(() => api.saveKey("local", v), t("Key saved and encrypted."))}
             />
             {info.key.set && (
               <Box>
-                <Button size="small" color="error" onClick={() => run(() => api.removeKey("local"), "Key removed.")}>
-                  Remove key
+                <Button size="small" color="error" onClick={() => run(() => api.removeKey("local"), t("Key removed."))}>
+                  {t("Remove key")}
                 </Button>
               </Box>
             )}
@@ -402,11 +415,11 @@ function Local(props: {
 function WebSearch({ ai, run }: { ai: AiSettings; run: (job: () => Promise<unknown>, ok?: string) => Promise<void> }) {
   const st = ai.search;
   const [searx, setSearx] = useState(st.searxngUrl);
-  const status = !ai.localSearch ? "Off" : st.ready ? "On" : "Needs setup";
+  const status = !ai.localSearch ? t("Off") : st.ready ? t("On") : t("Needs setup");
   return (
     <Accordion variant="outlined" disableGutters defaultExpanded={ai.localSearch}>
       <AccordionSummary expandIcon={<ExpandMoreOutlined />}>
-        <Typography sx={{ fontWeight: 600, flex: 1 }}>Search the web for Find for me</Typography>
+        <Typography sx={{ fontWeight: 600, flex: 1 }}>{t("Search the web for Find for me")}</Typography>
         <Chip size="small" color={ai.localSearch && st.ready ? "success" : "default"} label={status} sx={{ mr: 1 }} />
       </AccordionSummary>
       <AccordionDetails>
@@ -417,16 +430,17 @@ function WebSearch({ ai, run }: { ai: AiSettings; run: (job: () => Promise<unkno
               onChange={(e) =>
                 run(
                   () => api.setAi({ provider: ai.provider, localSearch: e.target.checked }),
-                  e.target.checked ? "Web search is on for the local model." : "Web search is off.",
+                  e.target.checked ? t("Web search is on for the local model.") : t("Web search is off."),
                 )
               }
               slotProps={{ input: { "aria-label": "Let the local model search the web" } }}
             />
-            <Typography variant="body2">Let the local model search the web</Typography>
+            <Typography variant="body2">{t("Let the local model search the web")}</Typography>
           </Stack>
           <Typography variant="body2" color="text.secondary">
-            Your search words go to the engine you choose, and Walaa opens the top few pages in a fresh hidden browser with no
-            cookies or sign-ins. Nothing else of yours is sent. The model may only use links Walaa found.
+            {t(
+              "Your search words go to the engine you choose, and Walaa opens the top few pages in a fresh hidden browser with no cookies or sign-ins. Nothing else of yours is sent. The model may only use links Walaa found.",
+            )}
           </Typography>
           {ai.localSearch && (
             <>
@@ -435,18 +449,19 @@ function WebSearch({ ai, run }: { ai: AiSettings; run: (job: () => Promise<unkno
                 exclusive
                 value={st.engine}
                 onChange={(_, v) => v && run(() => api.setAi({ provider: ai.provider, searchEngine: v }))}
-                aria-label="Search engine"
+                aria-label={t("Search engine")}
               >
-                <ToggleButton value="searxng">SearXNG (yours)</ToggleButton>
-                <ToggleButton value="brave">Brave Search API</ToggleButton>
+                <ToggleButton value="searxng">{t("SearXNG (yours)")}</ToggleButton>
+                <ToggleButton value="brave">{t("Brave Search API")}</ToggleButton>
               </ToggleButtonGroup>
-              {!st.engine && <Alert severity="warning">Choose a search engine to finish.</Alert>}
+              {!st.engine && <Alert severity="warning">{t("Choose a search engine to finish.")}</Alert>}
               {st.engine === "searxng" && (
                 <>
                   <Typography variant="body2" color="text.secondary">
-                    A free search engine you run yourself, e.g. with Docker:{" "}
-                    <Code>docker run -d -p 8888:8080 searxng/searxng</Code>. In its settings.yml add <Code>json</Code> under{" "}
-                    <Code>search → formats</Code>, then restart it.
+                    {t("A free search engine you run yourself, e.g. with Docker:")}{" "}
+                    <Code>docker run -d -p 8888:8080 searxng/searxng</Code>
+                    {t(". In its settings.yml add")} <Code>json</Code> under <Code>search → formats</Code>
+                    {t(", then restart it.")}
                   </Typography>
                   <Stack direction="row" spacing={1}>
                     <TextField
@@ -460,9 +475,9 @@ function WebSearch({ ai, run }: { ai: AiSettings; run: (job: () => Promise<unkno
                     />
                     <Button
                       variant="outlined"
-                      onClick={() => run(() => api.setAi({ provider: ai.provider, searxngUrl: searx }), "Address saved.")}
+                      onClick={() => run(() => api.setAi({ provider: ai.provider, searxngUrl: searx }), t("Address saved."))}
                     >
-                      Save address
+                      {t("Save address")}
                     </Button>
                   </Stack>
                 </>
@@ -470,28 +485,32 @@ function WebSearch({ ai, run }: { ai: AiSettings; run: (job: () => Promise<unkno
               {st.engine === "brave" && (
                 <>
                   <Typography variant="body2" color="text.secondary">
-                    Brave's official search API, with a free monthly allowance.{" "}
+                    {t("Brave's official search API, with a free monthly allowance.")}{" "}
                     <Link href="https://brave.com/search/api/" target="_blank" rel="noopener noreferrer">
-                      Get a key ↗
+                      {t("Get a key ↗")}
                     </Link>
                   </Typography>
                   <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
                     {st.braveKey.set ? (
-                      <Chip size="small" color="success" label={`Key saved · ends in …${st.braveKey.hint || "••••"}`} />
+                      <Chip
+                        size="small"
+                        color="success"
+                        label={t("Key saved · ends in …{v}", { v: st.braveKey.hint || "••••" })}
+                      />
                     ) : (
-                      <Chip size="small" label="No key yet" />
+                      <Chip size="small" label={t("No key yet")} />
                     )}
                     {st.braveKey.set && (
-                      <Button size="small" color="error" onClick={() => run(() => api.removeSearchKey(), "Key removed.")}>
-                        Remove key
+                      <Button size="small" color="error" onClick={() => run(() => api.removeSearchKey(), t("Key removed."))}>
+                        {t("Remove key")}
                       </Button>
                     )}
                   </Stack>
                   <KeyForm
-                    placeholder="Paste your Brave Search API key"
-                    label="Brave Search API key"
-                    button={st.braveKey.set ? "Replace key" : "Save key"}
-                    onSave={(v) => run(() => api.saveSearchKey(v), "Key saved and encrypted.")}
+                    placeholder={t("Paste your Brave Search API key")}
+                    label={t("Brave Search API key")}
+                    button={st.braveKey.set ? t("Replace key") : t("Save key")}
+                    onSave={(v) => run(() => api.saveSearchKey(v), t("Key saved and encrypted."))}
                   />
                 </>
               )}
