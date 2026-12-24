@@ -1338,6 +1338,7 @@ class ShowTask(BaseModel):
 class TryTask(ShowTask):
     description: str = Field(min_length=3, max_length=2000)
     look: bool = True  # show the AI a picture of the page, when a local model can see
+    in_chrome: bool = False  # in your own Chrome, through the extension
 
 
 SHOWING = {"on": False, "last": None, "task": "", "mode": "show", "lines": [], "proc": None}
@@ -1349,7 +1350,7 @@ def browser_job(mode: str, body: ShowTask, extra: list) -> dict:
     from walaa.skills import schedules, showme
     from walaa.skills.runner import headless_only
 
-    if headless_only():
+    if headless_only() and "--in-chrome" not in extra:
         raise HTTPException(400, "Showing me needs a screen: this Walaa runs without one (Docker). Use the Chrome extension.")
     sites = [s.strip().lower() for s in body.sites if re.fullmatch(r"[a-z0-9.-]+(:\d+)?", s.strip().lower())]
     from urllib.parse import urlparse
@@ -1411,7 +1412,8 @@ def try_task(body: TryTask):
 
     if not settings.ai_ready():
         raise HTTPException(400, "Trying a task needs an AI: connect one in Settings, or show me the task instead.")
-    return browser_job("try", body, ["--describe", body.description, *([] if body.look else ["--no-look"])])
+    extra = ["--describe", body.description, *([] if body.look else ["--no-look"])]
+    return browser_job("try", body, [*extra, "--in-chrome"] if body.in_chrome else extra)
 
 
 @app.get("/teach/look")

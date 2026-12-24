@@ -374,6 +374,13 @@ const ar: Dict = {
     "يستعمل تسجيلات دخولك في Chrome: سجّل الدخول إلى {host} في Chrome كالمعتاد قبل أن تبدأ.",
   "Does {host} need you signed in, or refuse Walaa's browser (Google's sign-in says “This browser may not be secure”)? Tick Run it in my Chrome: it uses the sign-in you already have in Chrome.":
     "هل يحتاج {host} أن تكون مسجّل الدخول، أو يرفض متصفح ولاء (تسجيل دخول Google يقول «This browser may not be secure»)؟ اختر «شغّلها في Chrome الخاص بي»: تستعمل تسجيل الدخول الذي لديك في Chrome.",
+  "Allow these sites for Walaa in the Chrome tab that opened, then press Try it in my Chrome again.":
+    "اسمح لولاء بهذه المواقع في تبويب Chrome الذي فُتح، ثم اضغط «جرّبها في Chrome الخاص بي» مرة أخرى.",
+  "I'm trying the task in your Chrome. Answer me in Needs you when I ask.":
+    "أجرّب المهمة في Chrome الخاص بك. أجبني في «يحتاجك» حين أسألك.",
+  "Let Walaa try it in my Chrome": "دع ولاء تجرّبها في Chrome الخاص بي",
+  "To try it in your Chrome, update the Walaa extension ({have} → {want}): chrome://extensions, then ⟳ on Walaa.":
+    "لتجرّبها في Chrome، حدّث إضافة ولاء ({have} ← {want}): افتح chrome://extensions ثم اضغط ⟳ على ولاء.",
   "Add a title…": "أضف عنواناً…",
   Add: "أضف",
   "Nothing is “{status}”.": "لا شيء بحالة «{status}».",

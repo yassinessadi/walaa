@@ -23,6 +23,7 @@ import { api, type Health, type Recording, type TeachPlan } from "../api";
 import { messageOf, useNotify } from "../notify";
 import { when } from "../words";
 import { t as tr } from "../i18n";
+import { TRY_VERSION, atLeast, toExtension } from "../extension";
 
 const SUGGESTIONS = [
   "Every morning I search YouTube for new anime episodes and open the first result",
@@ -64,6 +65,20 @@ function Understood({
   // Let the AI look at the page too (a local model that sees pictures: the picture stays here).
   const [look, setLook] = useState<{ can: boolean; why: string } | null>(null);
   const [useLook, setUseLook] = useState(true);
+  // Try it in your own Chrome (your sign-ins), when the extension is new enough.
+  const [extId, setExtId] = useState<string | null>(null);
+  const [oldExt, setOldExt] = useState<string | null>(null); // connected, but too old to try in Chrome
+  useEffect(() => {
+    if (aiReady)
+      api
+        .extension()
+        .then((e) => {
+          const ok = e.connected && !!e.id && atLeast(e.installed, TRY_VERSION);
+          setExtId(ok ? e.id! : null);
+          setOldExt(e.connected && !ok ? e.installed || "?" : null);
+        })
+        .catch(() => setExtId(null));
+  }, [aiReady]);
   useEffect(() => {
     if (aiReady)
       api
@@ -147,7 +162,7 @@ function Understood({
     ) : null;
   const first = plan.sites[0];
 
-  async function openWalaa(how: "show" | "try") {
+  async function openWalaa(how: "show" | "try" | "chrome") {
     const site = sites
       .split(",")
       .map((x) => x.trim())
@@ -156,14 +171,25 @@ function Understood({
     try {
       const url = /^https?:\/\//.test(site[0]) ? site[0] : `https://${site[0]}`;
       const hosts = site.map((h) => h.replace(/^https?:\/\//, "").split("/")[0]);
-      if (how === "try") {
+      if (how === "chrome" && extId) {
+        const r = await toExtension<{ ok: boolean; needs?: string[] }>(extId, { kind: "walaa-drive", hosts });
+        if (r?.needs?.length) {
+          await toExtension(extId, { kind: "walaa-allow", hosts: r.needs, for: "skill" }).catch(() => {});
+          return say(
+            tr("Allow these sites for Walaa in the Chrome tab that opened, then press Try it in my Chrome again."),
+            true,
+          );
+        }
+        await api.tryTask(url, task.trim(), hosts, description || task.trim(), false, true);
+        say(tr("I'm trying the task in your Chrome. Answer me in Needs you when I ask."));
+      } else if (how === "try") {
         await api.tryTask(url, task.trim(), hosts, description || task.trim(), !!look?.can && useLook);
         say(tr("Walaa's browser is opening. I'll try the task; answer me in Needs you when I ask."));
       } else {
         await api.showTask(url, task.trim(), hosts);
         say(tr("Walaa's browser is opening. Do the task there, then press Done, I finished."));
       }
-      setMode(how);
+      setMode(how === "chrome" ? "try" : how);
       setLines([]);
       setWatching(true);
     } catch (err) {
@@ -278,7 +304,20 @@ function Understood({
                     {tr("Let Walaa try it first")}
                   </Button>
                 )}
+                {aiReady && extId && (
+                  <Button variant="outlined" onClick={() => void openWalaa("chrome")}>
+                    {tr("Let Walaa try it in my Chrome")}
+                  </Button>
+                )}
               </Stack>
+              {aiReady && oldExt && (
+                <Typography variant="body2" color="text.secondary">
+                  {tr(
+                    "To try it in your Chrome, update the Walaa extension ({have} → {want}): chrome://extensions, then ⟳ on Walaa.",
+                    { have: oldExt, want: TRY_VERSION },
+                  )}
+                </Typography>
+              )}
               {aiReady && look && (
                 <FormControlLabel
                   control={

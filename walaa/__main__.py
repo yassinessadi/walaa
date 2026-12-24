@@ -369,6 +369,7 @@ def main(argv=None):
     p.add_argument(
         "--no-look", action="store_true", help="don't show the AI a picture of the page (it only does with a local model)"
     )
+    p.add_argument("--in-chrome", action="store_true", help="try it in your own Chrome, with the Walaa extension (0.12.0+)")
 
     p = sub.add_parser("schedule", help="run skills at set times (while the server is running)")
     ssub = p.add_subparsers(dest="schedule_command", required=True)
@@ -486,13 +487,13 @@ def main(argv=None):
 
         sys.exit(0 if show_task(args.url, args.task, args.host, args.chromium) else 1)
     elif args.command == "try":
-        from walaa.skills.attempt import try_task
+        from walaa.skills.attempt import try_in_chrome, try_task
 
-        sys.exit(
-            0
-            if try_task(args.describe, args.task, args.url, args.host, args.chromium, look=False if args.no_look else None)
-            else 1
-        )
+        if args.in_chrome:
+            got = try_in_chrome(args.describe, args.task, args.url, args.host)
+        else:
+            got = try_task(args.describe, args.task, args.url, args.host, args.chromium, look=False if args.no_look else None)
+        sys.exit(0 if got else 1)
     elif args.command == "schedule":
         cmd_schedule(parser, args)
     elif args.command == "approvals":

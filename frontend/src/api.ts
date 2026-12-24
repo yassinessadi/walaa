@@ -1634,8 +1634,8 @@ export const api = {
   /** Teach in Walaa's own browser, without the extension. */
   showTask: (url: string, task: string, sites: string[]) => call<{ opened: string }>("POST", "/teach/show", { url, task, sites }),
   /** Let Walaa try the task itself from your words; it asks you before anything risky. */
-  tryTask: (url: string, task: string, sites: string[], description: string, look = true) =>
-    call<{ opened: string }>("POST", "/teach/try", { url, task, sites, description, look }),
+  tryTask: (url: string, task: string, sites: string[], description: string, look = true, inChrome = false) =>
+    call<{ opened: string }>("POST", "/teach/try", { url, task, sites, description, look, in_chrome: inChrome }),
   /** Can the AI see a picture of the page while it tries? (only a local model that sees pictures) */
   canLook: () => call<{ can: boolean; why: string }>("GET", "/teach/look"),
   showing: () =>

@@ -245,3 +245,62 @@ def test_the_screen_picture_has_the_numbers_then_takes_them_away():
     )
     assert shot.startswith("data:image/jpeg;base64,")
     assert calls[0] == (attempt.MARKS_JS, ([[0, 7]],)) and calls[-1][0] == attempt.UNMARK_JS
+
+
+class FakeChrome:
+    """Answers like the extension's drive.js: a search page, then results."""
+
+    def __init__(self):
+        self.ops, self.box, self.searched = [], "", False
+
+    def __call__(self, command, timeout):
+        op = command["op"]
+        self.ops.append(command)
+        url = "https://www.youtube.com/results" if self.searched else "https://www.youtube.com/"
+        if op == "look":
+            box = opt("Search", role="searchbox", typing=True, search=True) | {"i": 4, "value": self.box, "visible": True}
+            return {"ok": True, "url": url, "title": "YouTube", "text": "videos", "elements": [box]}
+        if op == "act":
+            if command["do"] == "type":
+                self.box = command["text"]
+            elif command["do"] == "enter":
+                self.searched = True
+            return {"ok": True, "found": True, "url": url}
+        if op == "show-end":
+            return {"ok": True, "steps": [{"action": "fill", "value": self.box}, {"action": "press", "key": "Enter"}]}
+        return {"ok": True, "url": url}
+
+
+def test_trying_in_chrome_does_the_steps_there_and_keeps_a_recording(tmp_path, monkeypatch):
+    monkeypatch.setattr(showme, "RECORDINGS", tmp_path / "rec")
+    monkeypatch.setattr(showme, "SHOW_DONE", tmp_path / "done")
+    answers = iter(
+        [
+            {"do": "type", "number": 0, "text": "cats", "say": "Typing"},
+            {"do": "enter", "number": 0, "text": "", "say": "Searching"},
+            {"do": "done", "number": -1, "text": "", "say": "Done"},
+        ]
+    )
+    chrome = FakeChrome()
+    rid = attempt.try_in_chrome(
+        "search youtube for cats", "Cats", "https://www.youtube.com/", [], ask=lambda *a, **k: next(answers), call=chrome
+    )
+    assert [c["op"] for c in chrome.ops][:2] == ["open", "record-start"]
+    acts = [(c["i"], c["do"], c["text"]) for c in chrome.ops if c["op"] == "act"]
+    assert acts == [(4, "type", "cats"), (4, "enter", "")]  # by the element's own number on the page
+    import json
+
+    rec = json.loads((tmp_path / "rec" / f"{rid}.json").read_text(encoding="utf-8"))
+    assert rec["triedBy"] == "walaa-chrome" and rec["finished"] is True
+    assert [s["action"] for s in rec["steps"]] == ["goto", "fill", "press"]
+
+
+def test_trying_in_chrome_stops_when_chrome_does_not_answer(tmp_path, monkeypatch):
+    monkeypatch.setattr(showme, "SHOW_DONE", tmp_path / "done")
+    rid = attempt.try_in_chrome("x", "x", "https://www.youtube.com/", [], ask=lambda *a, **k: {}, call=lambda c, t: None)
+    assert rid is None
+
+
+def test_trying_in_chrome_never_starts_on_google_search():
+    with pytest.raises(SystemExit):
+        attempt.try_in_chrome("x", "x", "https://www.google.com/", [], ask=lambda *a, **k: {}, call=lambda c, t: None)

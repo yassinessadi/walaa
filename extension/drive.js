@@ -140,6 +140,102 @@ function walaaDoStep(step, value) {
   return { ok: true, found: true, how, text, url: location.href };
 }
 
+// "Let Walaa try it in my Chrome": the page's buttons, links and fields, numbered, for the AI
+// (the same list as Walaa's own browser makes, attempt.py ELEMENTS_JS). Self-contained.
+function walaaLook() {
+  const sel =
+    "a[href], button, input:not([type=hidden]), textarea, select, [role=button], [role=link], [role=tab], " +
+    "[role=menuitem], [role=option], [role=checkbox], [role=combobox], [role=searchbox], [role=textbox], [contenteditable=true]";
+  document.querySelectorAll("[data-walaa-n]").forEach((x) => x.removeAttribute("data-walaa-n"));
+  const elements = [...document.querySelectorAll(sel)].map((e, i) => {
+    e.setAttribute("data-walaa-n", String(i)); // so Walaa acts on this very element
+    const tag = e.tagName.toLowerCase();
+    const type = (e.getAttribute("type") || "").toLowerCase();
+    const role =
+      e.getAttribute("role") ||
+      (tag === "a" ? "link" : ["input", "textarea", "select"].includes(tag) ? (type === "search" ? "searchbox" : "field") : tag);
+    const ac = (e.getAttribute("autocomplete") || "").toLowerCase();
+    const secret = type === "password" || /cc-|one-time-code|current-password|new-password/.test(ac);
+    const name = (
+      e.getAttribute("aria-label") ||
+      e.innerText ||
+      (e.value && tag !== "input" && e.value) ||
+      e.placeholder ||
+      e.title ||
+      (e.labels && e.labels[0] && e.labels[0].innerText) ||
+      e.getAttribute("name") ||
+      ""
+    )
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 80);
+    const typing =
+      (["input", "textarea", "select"].includes(tag) && !["submit", "button", "checkbox", "radio", "reset", "image"].includes(type)) ||
+      e.isContentEditable ||
+      ["combobox", "searchbox", "textbox"].includes(role);
+    const submit = (tag === "button" && (type === "submit" || (!type && !!e.form))) || (tag === "input" && ["submit", "image"].includes(type));
+    const r = e.getBoundingClientRect();
+    const value =
+      typing && !secret
+        ? (tag === "select" ? (e.selectedOptions[0] || {}).text || "" : e.isContentEditable ? e.innerText : e.value || "")
+            .replace(/\s+/g, " ")
+            .trim()
+            .slice(0, 60)
+        : "";
+    return {
+      i,
+      role,
+      name,
+      typing,
+      secret,
+      submit,
+      value,
+      select: tag === "select",
+      search: type === "search" || role === "searchbox" || /search|بحث|recherche/i.test(name + " " + (e.getAttribute("name") || "")),
+      visible: !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length) && r.bottom > -50,
+      onscreen: r.top < innerHeight && r.bottom > 0,
+    };
+  });
+  const text = (document.body?.innerText || "").replace(/\s+/g, " ").trim().slice(0, 1500);
+  return { ok: true, url: location.href, title: document.title, text, elements };
+}
+
+// Do one step on an element "look" numbered: click, type, choose or Enter. Never a secret field.
+function walaaAct(i, what, text) {
+  const el = document.querySelector(`[data-walaa-n="${Number(i)}"]`);
+  if (!el) return { ok: false, found: false, url: location.href, error: "it's not on the page any more" };
+  const type = (el.getAttribute("type") || "").toLowerCase();
+  const secret = type === "password" || /cc-|one-time-code|current-password|new-password/.test(el.getAttribute("autocomplete") || "");
+  if (secret) return { ok: false, found: true, secret: true, url: location.href };
+  el.scrollIntoView({ block: "center" });
+  const clean = (s) => (s || "").replace(/\s+/g, " ").trim();
+  if (what === "click") {
+    el.click();
+  } else if (what === "type") {
+    el.focus();
+    if (el.isContentEditable) el.textContent = text;
+    else {
+      const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+      setter ? setter.call(el, text) : (el.value = text);
+    }
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  } else if (what === "choose") {
+    const opt = [...(el.options || [])].find((o) => clean(o.text) === clean(text) || o.value === text);
+    if (!opt) return { ok: false, found: true, url: location.href, error: `no option “${text}”` };
+    el.value = opt.value;
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  } else if (what === "enter") {
+    el.focus();
+    const ev = (t) => new KeyboardEvent(t, { key: "Enter", code: "Enter", bubbles: true, cancelable: true });
+    const go = el.dispatchEvent(ev("keydown"));
+    el.dispatchEvent(ev("keyup"));
+    if (go && el.form) el.form.requestSubmit();
+  } else return { ok: false, found: true, error: `unknown ${what}` };
+  return { ok: true, found: true, url: location.href };
+}
+
 const DRIVE_MS = 25000; // one wait for the next step; Walaa answers sooner when it has one
 let driving = false;
 
@@ -220,6 +316,29 @@ async function doCommand(cmd) {
       result.url = after?.url || result.url;
     }
     return result;
+  }
+  if (cmd.op === "look") {
+    const [res] = await chrome.scripting
+      .executeScript({ target: { tabId: tab.id }, func: walaaLook })
+      .catch((e) => [{ result: { ok: false, error: String(e?.message || e) } }]);
+    return res?.result || { ok: false, error: "couldn't read the page" };
+  }
+  if (cmd.op === "act") {
+    if (!["click", "type", "choose", "enter"].includes(cmd.do)) return { ok: false, error: "unknown step" };
+    const [res] = await chrome.scripting
+      .executeScript({ target: { tabId: tab.id }, func: walaaAct, args: [cmd.i, cmd.do, String(cmd.text ?? "")] })
+      .catch((e) => [{ result: { ok: false, error: String(e?.message || e) } }]);
+    const result = res?.result || { ok: false };
+    if (result.ok && ["click", "enter"].includes(cmd.do)) {
+      const after = await settled(tab.id);
+      result.url = after?.url || result.url;
+    }
+    return result;
+  }
+  if (cmd.op === "record-start") {
+    // the whole try is recorded in this tab: Walaa's steps and the ones you show
+    await chrome.tabs.update(tab.id, { active: true });
+    return startSession({ task: cmd.task, allowedHosts: hosts, lessonFor: "drive" });
   }
   if (cmd.op === "show-start") {
     await chrome.tabs.update(tab.id, { active: true });

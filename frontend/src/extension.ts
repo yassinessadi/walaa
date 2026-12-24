@@ -31,3 +31,6 @@ export function atLeast(installed: string | null | undefined, wanted: string): b
 
 /** Runs in your Chrome need this version of the extension. */
 export const DRIVE_VERSION = "0.11.0";
+
+/** "Let Walaa try it in my Chrome" needs this version of the extension. */
+export const TRY_VERSION = "0.12.0";

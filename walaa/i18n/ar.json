@@ -319,5 +319,8 @@
   "only with a local model (Ollama): a picture of your page isn't sent to a cloud AI": "مع نموذج محلي فقط (Ollama): صورة صفحتك لا تُرسل إلى ذكاء اصطناعي سحابي",
   "the local model “{model}” can't see pictures (qwen3.5:4b can)": "النموذج المحلي «{model}» لا يرى الصور (qwen3.5:4b يراها)",
   "👁 When I'm unsure, I look at the page (its picture stays on this computer).": "👁 حين لا أكون متأكدة أنظر إلى الصفحة (صورتها تبقى على هذا الحاسوب).",
-  "👁 Looking at the page…": "👁 أنظر إلى الصفحة…"
+  "👁 Looking at the page…": "👁 أنظر إلى الصفحة…",
+  "Chrome didn't answer: is it open, with the Walaa extension 0.12.0 or newer?": "لم يُجب Chrome: هل هو مفتوح، وفيه إضافة ولاء 0.12.0 أو أحدث؟",
+  "Allow Walaa on {sites} in Chrome first, then try again.": "اسمح لولاء بـ {sites} في Chrome أولًا، ثم حاول مرة أخرى.",
+  "Opening the task in your Chrome…": "أفتح المهمة في Chrome الخاص بك…"
 }

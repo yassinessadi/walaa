@@ -270,6 +270,193 @@ def act(page, step: dict):
         loc.press("Enter", timeout=8000)
 
 
+def stopped() -> bool:
+    """The app's Stop button (or "Done, I finished")."""
+    from walaa.skills import showme
+
+    return showme.SHOW_DONE.exists()
+
+
+def try_loop(b, description: str, name: str, hosts: list, ask, look: bool, wait_s: float, max_steps: int, say) -> str:
+    """The try itself, the same in Walaa's browser and in your Chrome (b: the browser, see
+    InWalaa and InChrome). Returns "done" (the task looks finished) or "stopped"."""
+    from walaa.core import approvals
+    from walaa.skills.runner import NEVER_HERE, host_allowed, never_here
+
+    history = []
+
+    def show(n: int, why: str, what: str) -> str:
+        """Ask you to do this step yourself in the browser; what you do is recorded."""
+        b.showing(True)
+        a = approvals.create(name, n, max_steps, what, why, {}, "dashboard", wait_s, show_me={"kind": "add", "why": why})
+        say(f"🖐 {why}: show me in the browser, then press “I did it” in Walaa.")
+        decision = b.wait(a["id"])
+        b.showing(False)
+        return decision
+
+    n = 0
+    retries = 0
+    options = []
+    while n < max_steps and not b.closed and not stopped():
+        n += 1
+        try:
+            page = b.read()
+            host = urlparse(page["url"]).netloc
+            if never_here(host):
+                say(f"✋ {NEVER_HERE}")
+                return "stopped"
+            if not host_allowed(hosts, host):
+                decision = show(n, f"{host} isn't one of this task's sites", "Show me what comes next")
+                if decision != "approve":
+                    return "done" if decision == "skip" else "stopped"
+                history.append("You showed me a step")
+                continue
+            options = page["options"]
+            content = (
+                f"The task: {description.strip()[:1500]}\n\n"
+                f"Done so far:\n{chr(10).join(f'- {h}' for h in history[-12:]) or '- nothing yet'}\n\n"
+                f"Page: {page['title'][:120]} · {page['url'][:200]}\n"
+                f"Part of its text: {page['text']}\n\n"
+                f"On the page:\n{menu(options)}"
+            )
+            answer = ask(SYSTEM, SCHEMA, content, max_tokens=200)
+            if stopped():  # you pressed Stop while the AI was thinking
+                break
+            step = decide(answer, options)
+            if look and step["kind"] in ("show", "retry") and step.get("field") is None:
+                # the words weren't enough: look at the page (slower, so only when unsure)
+                picture = b.picture(options)
+                if picture:
+                    say("👁 Looking at the page…")
+                    try:
+                        seen = [{"type": "text", "text": content}, {"type": "image_url", "image_url": {"url": picture}}]
+                        answer = ask(SYSTEM + LOOK_NOTE, SCHEMA, seen, max_tokens=200)
+                        if stopped():
+                            break
+                        step = decide(answer, options)
+                    except Exception as err:
+                        if b.closed or stopped():
+                            raise
+                        look = False  # the model couldn't take the picture: words only from now on
+                        say(f"I'll go on without the page's picture ({str(err)[:80]}).")
+        except Gone:
+            raise
+        except Exception as err:
+            if b.closed:
+                break
+            step = {"kind": "show", "why": "I couldn't read this page", "say": str(err)[:120]}
+        if step.get("say"):
+            say(step["say"])
+        if step["kind"] == "done":
+            say("✓ I think the task is done.")
+            return "done"
+        if step["kind"] == "retry" and step.get("field") is not None:
+            o = options[step["field"]]
+            try:  # small models "click" a field: ask them only what goes in it
+                words = ask(
+                    FILL_SYSTEM,
+                    FILL_SCHEMA,
+                    f"The task: {description.strip()[:1500]}\nThe field: {o['role']} “{o['name']}”{' (a search box)' if o['search'] else ''}",
+                    max_tokens=100,
+                )
+                text = "" if stopped() else str(words.get("text") or "").strip()
+            except Exception:
+                text = ""
+            if text:
+                step = decide({"do": "type", "number": step["field"], "text": text, "say": f"Typing “{text}”"}, options)
+                say(step.get("say") or "")
+        if step["kind"] == "retry":
+            retries += 1
+            history.append(f"(Not done: {step['note']})")
+            if retries < 3:
+                continue
+            step = {"kind": "show", "why": "I'm not sure what comes next"}
+        elif step["kind"] in ("act", "ask") and history[-1:] == [step["what"]]:
+            step = {
+                "kind": "show",
+                "why": "I was about to do the same step again",
+                "what": "Show me what comes next, or Skip if it's done",
+            }
+        if step["kind"] != "retry":
+            retries = 0
+        if step["kind"] == "ask":
+            a = approvals.create(name, n, max_steps, step["what"], f"I ask first: {step['why']}", {}, "dashboard", wait_s)
+            say(f"⏸ {step['what']}: waiting for your OK in Walaa.")
+            decision = b.wait(a["id"])
+            if decision == "skip":
+                history.append(f"You said not to: {step['what']}")
+                continue
+            if decision != "approve":
+                break
+            step["kind"] = "act"
+        if step["kind"] == "act":
+            try:
+                b.act(step)
+                history.append(step["what"])
+                continue
+            except Gone:
+                raise
+            except Exception:
+                step = {"kind": "show", "why": f"“{step['what']}” didn't work", "what": step["what"]}
+        decision = show(n, step["why"], step.get("what") or "Show me what comes next")
+        if decision == "approve":
+            history.append("You showed me a step")
+            continue
+        return "done" if decision == "skip" else "stopped"  # Skip: nothing more to show, it's finished
+    return "stopped"
+
+
+class Gone(Exception):
+    """The browser can't go on (Chrome closed, a site not allowed there…)."""
+
+
+class InWalaa:
+    """The try in Walaa's own browser (Playwright): the watcher records everything in it."""
+
+    def __init__(self, context, watcher, trying: str):
+        from walaa.core.i18n import tr
+
+        self.context, self.watcher, self.trying = context, watcher, trying
+        self.watching = tr("Walaa is watching: show me, then press “I did it” in Walaa")
+        self._closed = []
+        context.on("close", lambda _: self._closed.append(True))
+        self.page = context.pages[0] if context.pages else context.new_page()
+
+    @property
+    def closed(self) -> bool:
+        return bool(self._closed)
+
+    def read(self) -> dict:
+        from walaa.skills.runner import settle
+
+        self.page = self.context.pages[-1] if self.context.pages else self.page
+        settle(self.page, 800)
+        options, _ = options_on(self.page)
+        return {"url": self.page.url, "title": self.page.title(), "text": page_text(self.page), "options": options}
+
+    def picture(self, options: list) -> str:
+        return screen_picture(self.page, options)
+
+    def act(self, step: dict):
+        act(self.page, step)
+        self.page.wait_for_timeout(400)
+
+    def wait(self, approval_id: str) -> str:
+        from walaa.skills.runner import wait_in_window
+
+        decision = wait_in_window(approval_id, self.context, stopped=stopped)
+        if not self.context.pages:
+            self._closed.append(True)
+        return decision
+
+    def showing(self, on: bool):
+        self.watcher.banner = self.watching if on else self.trying
+        if self.context.pages:
+            self.page = self.context.pages[-1]
+        for pg in self.context.pages:
+            self.watcher._show_banner(pg)
+
+
 def try_task(
     description: str,
     task: str,
@@ -285,200 +472,186 @@ def try_task(
     look: also show the AI a picture of the screen (None: when a local model can see pictures)."""
     from playwright.sync_api import sync_playwright
 
-    from walaa.core import approvals, settings
     from walaa.core.i18n import tr
     from walaa.skills import showme
-    from walaa.skills.runner import NEVER_HERE, headless_only, host_allowed, never_here, open_window, settle, wait_in_window
+    from walaa.skills.runner import headless_only, open_window, settle
+
+    if headless_only():
+        raise SystemExit("Trying a task needs a window, and this Walaa runs without a screen (Docker).")
+    hosts, name, ask = _ready(url, task, hosts, ask)
+    if look is None:
+        look = can_look()[0]
+    showme.SHOW_DONE.unlink(missing_ok=True)
+    started = int(time.time() * 1000)
+
+    with sync_playwright() as p:
+        context = open_window(p, use_chromium)
+        watcher = showme.Watcher(context, hosts)
+        trying = tr("Walaa is trying the task · it asks you in Walaa before anything risky")
+        b = InWalaa(context, watcher, trying)
+        b.page.goto(url, wait_until="domcontentloaded")
+        watcher.start(trying)
+        settle(b.page)
+        if look:
+            say("👁 When I'm unsure, I look at the page (its picture stays on this computer).")
+        done_by = try_loop(b, description, name, hosts, ask, look, wait_s, max_steps, say)
+        if stopped():
+            say("⏹ Stopped.")
+        raw, elsewhere = watcher.stop(), watcher.elsewhere
+        if not b.closed:
+            try:
+                context.close()
+            except Exception:
+                pass
+    return _keep(name, url, hosts, raw, elsewhere, started, done_by, "walaa")
+
+
+def say(line: str):
+    print(f"• {line}", flush=True)
+
+
+def _ready(url: str, task: str, hosts: list, ask):
+    """Check the start and the AI; the task's sites (never Google search) and its name."""
+    from walaa.core import settings
+    from walaa.skills.runner import NEVER_HERE, never_here
 
     parsed = urlparse(url)
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         raise SystemExit("Give an http(s) address, like https://www.youtube.com")
-    if headless_only():
-        raise SystemExit("Trying a task needs a window, and this Walaa runs without a screen (Docker).")
     if ask is None:
         if not settings.ai_ready():
             raise SystemExit("Trying a task needs an AI: connect one in Settings, or show me the task instead.")
         from walaa.ai.core import ask_json as ask
     if never_here(parsed.netloc):
         raise SystemExit(NEVER_HERE)
-    if look is None:
-        look = can_look()[0]
     hosts = [
         h for h in dict.fromkeys([*(h.strip().lower() for h in hosts if h.strip()), parsed.netloc.lower()]) if not never_here(h)
     ]
-    name = (task or "").strip()[:80] or parsed.netloc
+    return hosts, (task or "").strip()[:80] or parsed.netloc, ask
+
+
+def _keep(name, url, hosts, raw, elsewhere, started, done_by, by) -> str | None:
+    """What happened (Walaa's steps and yours) becomes a recording, for "Make skill"."""
+    from walaa.skills import showme
+
     showme.SHOW_DONE.unlink(missing_ok=True)
-    started = int(time.time() * 1000)
-    done_by = "stopped"
-    history = []
-
-    def say(line: str):
-        print(f"• {line}", flush=True)
-
-    with sync_playwright() as p:
-        context = open_window(p, use_chromium)
-        closed = []
-        context.on("close", lambda _: closed.append(True))
-        page = context.pages[0] if context.pages else context.new_page()
-        watcher = showme.Watcher(context, hosts)
-        page.goto(url, wait_until="domcontentloaded")
-        trying = tr("Walaa is trying the task · it asks you in Walaa before anything risky")
-        watcher.start(trying)
-        settle(page)
-        if look:
-            say("👁 When I'm unsure, I look at the page (its picture stays on this computer).")
-
-        def stopped() -> bool:
-            return showme.SHOW_DONE.exists()
-
-        def wait_for(approval_id: str) -> str:
-            decision = wait_in_window(approval_id, context, stopped=stopped)
-            if not context.pages:
-                closed.append(True)
-            return decision
-
-        def show(n: int, why: str, what: str) -> str:
-            """Ask you to do this step yourself in the window; the watcher keeps it."""
-            nonlocal page
-            watcher.banner = tr("Walaa is watching: show me, then press “I did it” in Walaa")
-            for pg in context.pages:
-                watcher._show_banner(pg)
-            a = approvals.create(name, n, max_steps, what, why, {}, "dashboard", wait_s, show_me={"kind": "add", "why": why})
-            say(f"🖐 {why}: show me in the browser, then press “I did it” in Walaa.")
-            decision = wait_for(a["id"])
-            watcher.banner = trying
-            if context.pages:
-                page = context.pages[-1]
-                for pg in context.pages:
-                    watcher._show_banner(pg)
-            return decision
-
-        n = 0
-        retries = 0
-        while n < max_steps and not closed and not stopped():
-            n += 1
-            try:
-                page = context.pages[-1] if context.pages else page
-                settle(page, 800)
-                host = urlparse(page.url).netloc
-                if never_here(host):
-                    say(f"✋ {NEVER_HERE}")
-                    break
-                if not host_allowed(hosts, host):
-                    decision = show(n, f"{host} isn't one of this task's sites", "Show me what comes next")
-                    if decision != "approve":
-                        done_by = "stopped" if decision != "skip" else "done"
-                        break
-                    history.append("You showed me a step")
-                    continue
-                options, _ = options_on(page)
-                content = (
-                    f"The task: {description.strip()[:1500]}\n\n"
-                    f"Done so far:\n{chr(10).join(f'- {h}' for h in history[-12:]) or '- nothing yet'}\n\n"
-                    f"Page: {page.title()[:120]} · {page.url[:200]}\n"
-                    f"Part of its text: {page_text(page)}\n\n"
-                    f"On the page:\n{menu(options)}"
-                )
-                answer = ask(SYSTEM, SCHEMA, content, max_tokens=200)
-                if stopped():  # you pressed Stop while the AI was thinking
-                    break
-                step = decide(answer, options)
-                if look and step["kind"] in ("show", "retry") and step.get("field") is None:
-                    # the words weren't enough: look at the page (slower, so only when unsure)
-                    picture = screen_picture(page, options)
-                    if picture:
-                        say("👁 Looking at the page…")
-                        try:
-                            seen = [{"type": "text", "text": content}, {"type": "image_url", "image_url": {"url": picture}}]
-                            answer = ask(SYSTEM + LOOK_NOTE, SCHEMA, seen, max_tokens=200)
-                            if stopped():
-                                break
-                            step = decide(answer, options)
-                        except Exception as err:
-                            if closed or stopped():
-                                raise
-                            look = False  # the model couldn't take the picture: words only from now on
-                            say(f"I'll go on without the page's picture ({str(err)[:80]}).")
-            except Exception as err:
-                if closed:
-                    break
-                step = {"kind": "show", "why": "I couldn't read this page", "say": str(err)[:120]}
-            if step.get("say"):
-                say(step["say"])
-            if step["kind"] == "done":
-                done_by = "done"
-                say("✓ I think the task is done.")
-                break
-            if step["kind"] == "retry" and step.get("field") is not None:
-                o = options[step["field"]]
-                try:  # small models "click" a field: ask them only what goes in it
-                    words = ask(
-                        FILL_SYSTEM,
-                        FILL_SCHEMA,
-                        f"The task: {description.strip()[:1500]}\nThe field: {o['role']} “{o['name']}”{' (a search box)' if o['search'] else ''}",
-                        max_tokens=100,
-                    )
-                    text = "" if stopped() else str(words.get("text") or "").strip()
-                except Exception:
-                    text = ""
-                if text:
-                    step = decide({"do": "type", "number": step["field"], "text": text, "say": f"Typing “{text}”"}, options)
-                    say(step.get("say") or "")
-            if step["kind"] == "retry":
-                retries += 1
-                history.append(f"(Not done: {step['note']})")
-                if retries < 3:
-                    continue
-                step = {"kind": "show", "why": "I'm not sure what comes next"}
-            elif step["kind"] in ("act", "ask") and history[-1:] == [step["what"]]:
-                step = {
-                    "kind": "show",
-                    "why": "I was about to do the same step again",
-                    "what": "Show me what comes next, or Skip if it's done",
-                }
-            if step["kind"] != "retry":
-                retries = 0
-            if step["kind"] == "ask":
-                a = approvals.create(name, n, max_steps, step["what"], f"I ask first: {step['why']}", {}, "dashboard", wait_s)
-                say(f"⏸ {step['what']}: waiting for your OK in Walaa.")
-                decision = wait_for(a["id"])
-                if decision == "skip":
-                    history.append(f"You said not to: {step['what']}")
-                    continue
-                if decision != "approve":
-                    break
-                step["kind"] = "act"
-            if step["kind"] == "act":
-                try:
-                    act(page, step)
-                    history.append(step["what"])
-                    page.wait_for_timeout(400)
-                    continue
-                except Exception:
-                    step = {"kind": "show", "why": f"“{step['what']}” didn't work", "what": step["what"]}
-            decision = show(n, step["why"], step.get("what") or "Show me what comes next")
-            if decision == "approve":
-                history.append("You showed me a step")
-                continue
-            if decision == "skip":
-                done_by = "done"  # nothing more to show: the task is finished
-            break
-        if stopped():
-            say("⏹ Stopped.")
-        raw, elsewhere = watcher.stop(), watcher.elsewhere
-        if not closed:
-            try:
-                context.close()
-            except Exception:
-                pass
-    showme.SHOW_DONE.unlink(missing_ok=True)
-    if not any(s.get("action") != "navigated" for s in raw):
+    if not any(s.get("action") not in ("navigated", "goto") for s in raw):
         say("Nothing was done: no recording saved.")
         return None
     recording = showme.as_recording(name, url, hosts, raw, elsewhere, started)
-    recording["triedBy"] = "walaa"
+    recording["triedBy"] = by
     recording["finished"] = done_by == "done"
     showme.save_recording(recording)
     print(f'✓ Saved "{recording["task"]}" · {len(recording["steps"])} steps', flush=True)
     print(f"RECORDING {recording['id']}", flush=True)
     return recording["id"]
+
+
+# ------------------------------------------------------------------ in your Chrome
+
+
+class InChrome:
+    """The try in your own Chrome, through the extension (0.12.0+): it lists the page's
+    elements ("look") and does one step by its number ("act"); its recorder keeps what
+    happens in the tab, Walaa's steps and yours."""
+
+    def __init__(self, hosts: list, call=None):
+        from walaa.skills import chrome
+
+        self.hosts, self.call, self.first, self.closed = hosts, call or chrome.send, True, False
+
+    def do(self, op: str, **kw) -> dict:
+        from walaa.skills import chrome
+
+        r = self.call({"op": op, "hosts": self.hosts, **kw}, chrome.PICKUP_S if self.first else chrome.STEP_S)
+        self.first = False
+        if r is None:
+            raise Gone("Chrome didn't answer: is it open, with the Walaa extension 0.12.0 or newer?")
+        if r.get("needs"):
+            raise Gone(f"Allow Walaa on {', '.join(r['needs'])} in Chrome first, then try again.")
+        if r.get("closed"):
+            self.closed = True
+            raise Gone("You closed Walaa's tab in Chrome.")
+        if r.get("error") and not r.get("ok") and op not in ("act",):
+            raise Gone(r["error"])
+        return r
+
+    def read(self) -> dict:
+        r = self.do("look")
+        if r.get("elsewhere"):
+            return {"url": r.get("url") or "", "title": "", "text": "", "options": []}
+        found = r.get("elements") or []
+        seen = [o for o in found if o.get("visible") and o.get("name")]
+        options = sorted(seen, key=lambda o: not o.get("onscreen", True))[:MAX_OPTIONS]
+        text = " ".join(str(r.get("text") or "").split())[:700]
+        return {"url": r.get("url") or "", "title": str(r.get("title") or ""), "text": text, "options": options}
+
+    def picture(self, options: list) -> str:
+        return ""  # words only in Chrome
+
+    def act(self, step: dict):
+        r = self.do("act", i=int(step["option"]["i"]), do=step["do"], text=step.get("text") or "")
+        if r.get("secret"):
+            raise ValueError("a field only you type")
+        if not r.get("ok"):
+            raise ValueError(r.get("error") or "not found")
+
+    def wait(self, approval_id: str) -> str:
+        from walaa.core import approvals
+
+        class Stop(Exception):
+            pass
+
+        def nap(sec):
+            if stopped():
+                raise Stop
+            time.sleep(sec)
+
+        try:
+            return approvals.wait(approval_id, sleep=nap)
+        except Stop:
+            try:
+                approvals.decide(approval_id, "stop", by="walaa (you pressed Stop)")
+            except Exception:
+                pass
+            return "stop"
+
+    def showing(self, on: bool):
+        pass  # the tab is yours already: the extension records what you do there
+
+
+def try_in_chrome(
+    description: str,
+    task: str,
+    url: str,
+    hosts: list,
+    wait_s: float = 30 * 60,
+    max_steps: int = MAX_STEPS,
+    ask=None,
+    call=None,
+) -> str | None:
+    """Do the task in your own Chrome (your sign-ins), asking you when it must. Returns the
+    recording's id. Walaa decides every step; the extension only does it, by code."""
+    from walaa.skills import showme
+
+    hosts, name, ask = _ready(url, task, hosts, ask)
+    showme.SHOW_DONE.unlink(missing_ok=True)
+    started = int(time.time() * 1000)
+    b = InChrome(hosts, call)
+    raw, done_by = [], "stopped"
+    try:
+        say("Opening the task in your Chrome…")
+        b.do("open", url=url)
+        b.do("record-start", task=name)
+        done_by = try_loop(b, description, name, hosts, ask, False, wait_s, max_steps, say)
+    except Gone as err:
+        say(f"✗ {err}")
+    finally:
+        if stopped():
+            say("⏹ Stopped.")
+        if not b.closed:
+            try:
+                raw = b.do("show-end").get("steps") or []
+            except Gone:
+                pass
+    return _keep(name, url, hosts, raw, 0, started, done_by, "walaa-chrome")
