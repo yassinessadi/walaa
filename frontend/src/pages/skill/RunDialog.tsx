@@ -151,6 +151,19 @@ export default function RunDialog({
               ? t("It will stop and ask you (in Needs you) before {plural}.", { plural: plural(asks, "step") })
               : t("No step in this skill needs your OK.")}
           </Typography>
+          {host && inChrome && (
+            <Typography variant="body2" color="text.secondary">
+              {t("It uses your Chrome's sign-ins: sign in to {host} in Chrome as usual, before you start.", { host })}
+            </Typography>
+          )}
+          {host && !inChrome && extId && (
+            <Alert severity="info">
+              {t(
+                "Does {host} need you signed in, or refuse Walaa's browser (Google's sign-in says “This browser may not be secure”)? Tick Run it in my Chrome: it uses the sign-in you already have in Chrome.",
+                { host },
+              )}
+            </Alert>
+          )}
           {host && !inChrome && (
             <Typography variant="body2" color="text.secondary">
               {t("Does the site need you signed in?")}{" "}

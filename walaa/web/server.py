@@ -1337,6 +1337,7 @@ class ShowTask(BaseModel):
 
 class TryTask(ShowTask):
     description: str = Field(min_length=3, max_length=2000)
+    look: bool = True  # show the AI a picture of the page, when a local model can see
 
 
 SHOWING = {"on": False, "last": None, "task": "", "mode": "show", "lines": [], "proc": None}
@@ -1410,7 +1411,17 @@ def try_task(body: TryTask):
 
     if not settings.ai_ready():
         raise HTTPException(400, "Trying a task needs an AI: connect one in Settings, or show me the task instead.")
-    return browser_job("try", body, ["--describe", body.description])
+    return browser_job("try", body, ["--describe", body.description, *([] if body.look else ["--no-look"])])
+
+
+@app.get("/teach/look")
+def try_can_look():
+    """Can Walaa show the AI a picture of the page while it tries? (a local model that sees)"""
+    from walaa.core.i18n import translate
+    from walaa.skills.attempt import can_look
+
+    ok, why = can_look()
+    return {"can": ok, "why": translate(why)}
 
 
 @app.get("/teach/show")

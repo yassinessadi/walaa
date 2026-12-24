@@ -367,6 +367,13 @@ const ar: Dict = {
   Stopped: "توقف",
   "No answer in time": "لم يأتِ رد في الوقت",
   Failed: "فشل",
+  "When it tries, the AI also looks at the page (its picture stays on this computer)":
+    "عند المحاولة ينظر الذكاء الاصطناعي إلى الصفحة أيضًا (صورتها تبقى على هذا الحاسوب)",
+  "The AI could also look at the page: {why}": "يمكن للذكاء الاصطناعي أن ينظر إلى الصفحة أيضًا: {why}",
+  "It uses your Chrome's sign-ins: sign in to {host} in Chrome as usual, before you start.":
+    "يستعمل تسجيلات دخولك في Chrome: سجّل الدخول إلى {host} في Chrome كالمعتاد قبل أن تبدأ.",
+  "Does {host} need you signed in, or refuse Walaa's browser (Google's sign-in says “This browser may not be secure”)? Tick Run it in my Chrome: it uses the sign-in you already have in Chrome.":
+    "هل يحتاج {host} أن تكون مسجّل الدخول، أو يرفض متصفح ولاء (تسجيل دخول Google يقول «This browser may not be secure»)؟ اختر «شغّلها في Chrome الخاص بي»: تستعمل تسجيل الدخول الذي لديك في Chrome.",
   "Add a title…": "أضف عنواناً…",
   Add: "أضف",
   "Nothing is “{status}”.": "لا شيء بحالة «{status}».",

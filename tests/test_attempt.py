@@ -214,3 +214,34 @@ def test_stop_ends_a_stuck_try_process_after_a_grace_time():
     proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
     server.end_if_stuck(proc, grace_s=0.5)
     assert proc.wait(timeout=10) is not None
+
+
+def test_only_a_local_model_that_sees_gets_the_page_picture(monkeypatch):
+    from walaa.tools import pictures
+
+    monkeypatch.setattr(settings, "provider", lambda: "anthropic")
+    assert attempt.can_look()[0] is False  # never a cloud AI
+    monkeypatch.setattr(settings, "provider", lambda: "local")
+    monkeypatch.setattr(settings, "model", lambda p=None: "qwen3.5:4b")
+    monkeypatch.setattr(pictures, "vision_models", lambda http=None: ["qwen3.5:4b"])
+    assert attempt.can_look() == (True, "")
+    monkeypatch.setattr(pictures, "vision_models", lambda http=None: [])
+    ok, why = attempt.can_look()
+    assert not ok and "can't see pictures" in why
+
+
+def test_the_screen_picture_has_the_numbers_then_takes_them_away():
+    calls = []
+
+    class Page:
+        def evaluate(self, js, *args):
+            calls.append((js, args))
+
+        def screenshot(self, **kw):
+            return b"\xff\xd8 not really a jpeg"
+
+    shot = attempt.screen_picture(
+        Page(), [opt("Search") | {"i": 7, "onscreen": True}, opt("Footer") | {"i": 9, "onscreen": False}]
+    )
+    assert shot.startswith("data:image/jpeg;base64,")
+    assert calls[0] == (attempt.MARKS_JS, ([[0, 7]],)) and calls[-1][0] == attempt.UNMARK_JS

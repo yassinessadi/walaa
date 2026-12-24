@@ -315,5 +315,9 @@
   "No such batch": "لا يوجد جدول بهذا الرقم",
   "I couldn't read that table: {why}": "لم أستطع قراءة هذا الجدول: {why}",
   "⏹ You pressed Stop: stopping.": "⏹ ضغطت «أوقف»: أتوقف.",
-  "⏹ Stopped.": "⏹ توقف."
+  "⏹ Stopped.": "⏹ توقف.",
+  "only with a local model (Ollama): a picture of your page isn't sent to a cloud AI": "مع نموذج محلي فقط (Ollama): صورة صفحتك لا تُرسل إلى ذكاء اصطناعي سحابي",
+  "the local model “{model}” can't see pictures (qwen3.5:4b can)": "النموذج المحلي «{model}» لا يرى الصور (qwen3.5:4b يراها)",
+  "👁 When I'm unsure, I look at the page (its picture stays on this computer).": "👁 حين لا أكون متأكدة أنظر إلى الصفحة (صورتها تبقى على هذا الحاسوب).",
+  "👁 Looking at the page…": "👁 أنظر إلى الصفحة…"
 }

@@ -74,6 +74,92 @@ SCHEMA = {
 }
 
 
+LOOK_NOTE = """
+You also get a picture of the screen: each yellow number on it is the number of that element in the list. Use the picture to see what the page shows (which result is first, which button belongs to what); still answer only with numbers from the list."""
+
+# Numbers over what is on the screen, for the picture only; taken away right after.
+MARKS_JS = """(marks) => {
+  const box = document.createElement("div");
+  box.id = "walaa-marks";
+  box.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:2147483647";
+  const banner = document.getElementById("walaa-show-me");  // Walaa's own banner would hide the page
+  if (banner) { banner.dataset.walaaHidden = banner.style.visibility || "-"; banner.style.visibility = "hidden"; }
+  for (const [k, i] of marks) {
+    const e = document.querySelector(`[data-walaa-n="${i}"]`);
+    if (!e) continue;
+    const r = e.getBoundingClientRect();
+    if (r.bottom < 0 || r.top > innerHeight || r.width < 1) continue;
+    const m = document.createElement("div");
+    m.textContent = String(k);
+    // just above the element (inside it only when there's no room), so its own words stay readable
+    const top = r.top >= 15 ? r.top - 15 : Math.max(0, r.top);
+    m.style.cssText = `position:fixed;left:${Math.max(0, r.left)}px;top:${top}px;background:#ffd400;color:#000;`
+      + "font:bold 12px/14px sans-serif;padding:0 3px;border:1px solid #000;border-radius:3px";
+    box.append(m);
+    e.style.outline = "2px solid #ffd400";
+    e.dataset.walaaOutlined = "1";
+  }
+  document.documentElement.append(box);
+}"""
+UNMARK_JS = """() => {
+  document.getElementById("walaa-marks")?.remove();
+  const banner = document.getElementById("walaa-show-me");
+  if (banner && banner.dataset.walaaHidden) {
+    banner.style.visibility = banner.dataset.walaaHidden === "-" ? "" : banner.dataset.walaaHidden;
+    delete banner.dataset.walaaHidden;
+  }
+  document.querySelectorAll("[data-walaa-outlined]").forEach((e) => { e.style.outline = ""; delete e.dataset.walaaOutlined; });
+}"""
+LOOK_WIDTH = 900  # wide enough to read a page, small enough for a laptop's model
+
+
+def can_look() -> tuple[bool, str]:
+    """Only a local model that sees pictures gets the page's picture: it never leaves this computer."""
+    from walaa.core import settings
+
+    if settings.provider() != "local":
+        return False, "only with a local model (Ollama): a picture of your page isn't sent to a cloud AI"
+    from walaa.tools import pictures
+
+    model = settings.model("local")
+    seeing = pictures.vision_models()
+    if model and any(model == m or model == m.removesuffix(":latest") for m in seeing):
+        return True, ""
+    return False, f"the local model “{model}” can't see pictures (qwen3.5:4b can)"
+
+
+def screen_picture(page, options: list) -> str:
+    """A small JPEG of the screen with the list's numbers on it, as a data: address ("" if it fails)."""
+    import base64
+
+    marks = [[k, o["i"]] for k, o in enumerate(options) if o.get("onscreen", True)]
+    try:
+        page.evaluate(MARKS_JS, marks)
+        shot = page.screenshot(type="jpeg", quality=70, timeout=5000)
+    except Exception:
+        return ""
+    finally:
+        try:
+            page.evaluate(UNMARK_JS)
+        except Exception:
+            pass
+    try:
+        from io import BytesIO
+
+        from PIL import Image
+
+        with Image.open(BytesIO(shot)) as im:
+            if im.width > LOOK_WIDTH:
+                im = im.convert("RGB")
+                im.thumbnail((LOOK_WIDTH, LOOK_WIDTH * 2))
+                buf = BytesIO()
+                im.save(buf, "JPEG", quality=75)
+                shot = buf.getvalue()
+    except Exception:
+        pass  # no Pillow: the screenshot as it is
+    return "data:image/jpeg;base64," + base64.b64encode(shot).decode("ascii")
+
+
 FILL_SYSTEM = """You help fill one field of a web form for a task a person described.
 Answer with the exact words to put in the field, taken from the task (a name, an amount, a search…), or "" if the task doesn't say.
 For a search box, only the words to search for, never the whole task: task "find in youtube the best kdrama in 2026 and open the first video" → "best kdrama 2026".
@@ -193,8 +279,10 @@ def try_task(
     wait_s: float = 30 * 60,
     max_steps: int = MAX_STEPS,
     ask=None,
+    look: bool | None = None,
 ) -> str | None:
-    """Do the task in Walaa's browser, asking you when it must. Returns the recording's id."""
+    """Do the task in Walaa's browser, asking you when it must. Returns the recording's id.
+    look: also show the AI a picture of the screen (None: when a local model can see pictures)."""
     from playwright.sync_api import sync_playwright
 
     from walaa.core import approvals, settings
@@ -213,6 +301,8 @@ def try_task(
         from walaa.ai.core import ask_json as ask
     if never_here(parsed.netloc):
         raise SystemExit(NEVER_HERE)
+    if look is None:
+        look = can_look()[0]
     hosts = [
         h for h in dict.fromkeys([*(h.strip().lower() for h in hosts if h.strip()), parsed.netloc.lower()]) if not never_here(h)
     ]
@@ -235,6 +325,8 @@ def try_task(
         trying = tr("Walaa is trying the task · it asks you in Walaa before anything risky")
         watcher.start(trying)
         settle(page)
+        if look:
+            say("👁 When I'm unsure, I look at the page (its picture stays on this computer).")
 
         def stopped() -> bool:
             return showme.SHOW_DONE.exists()
@@ -291,6 +383,22 @@ def try_task(
                 if stopped():  # you pressed Stop while the AI was thinking
                     break
                 step = decide(answer, options)
+                if look and step["kind"] in ("show", "retry") and step.get("field") is None:
+                    # the words weren't enough: look at the page (slower, so only when unsure)
+                    picture = screen_picture(page, options)
+                    if picture:
+                        say("👁 Looking at the page…")
+                        try:
+                            seen = [{"type": "text", "text": content}, {"type": "image_url", "image_url": {"url": picture}}]
+                            answer = ask(SYSTEM + LOOK_NOTE, SCHEMA, seen, max_tokens=200)
+                            if stopped():
+                                break
+                            step = decide(answer, options)
+                        except Exception as err:
+                            if closed or stopped():
+                                raise
+                            look = False  # the model couldn't take the picture: words only from now on
+                            say(f"I'll go on without the page's picture ({str(err)[:80]}).")
             except Exception as err:
                 if closed:
                     break

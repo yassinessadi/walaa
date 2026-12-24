@@ -366,6 +366,9 @@ def main(argv=None):
     p.add_argument("--task", default="", help="the task's name")
     p.add_argument("--host", action="append", default=[], help="a site the task uses (repeat for more)")
     p.add_argument("--chromium", action="store_true", help="use Playwright's Chromium instead of your Chrome")
+    p.add_argument(
+        "--no-look", action="store_true", help="don't show the AI a picture of the page (it only does with a local model)"
+    )
 
     p = sub.add_parser("schedule", help="run skills at set times (while the server is running)")
     ssub = p.add_subparsers(dest="schedule_command", required=True)
@@ -485,7 +488,11 @@ def main(argv=None):
     elif args.command == "try":
         from walaa.skills.attempt import try_task
 
-        sys.exit(0 if try_task(args.describe, args.task, args.url, args.host, args.chromium) else 1)
+        sys.exit(
+            0
+            if try_task(args.describe, args.task, args.url, args.host, args.chromium, look=False if args.no_look else None)
+            else 1
+        )
     elif args.command == "schedule":
         cmd_schedule(parser, args)
     elif args.command == "approvals":

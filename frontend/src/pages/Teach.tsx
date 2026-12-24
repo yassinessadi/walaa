@@ -61,6 +61,16 @@ function Understood({
   const [watching, setWatching] = useState(false);
   const [mode, setMode] = useState<"show" | "try">("show");
   const [lines, setLines] = useState<string[]>([]);
+  // Let the AI look at the page too (a local model that sees pictures: the picture stays here).
+  const [look, setLook] = useState<{ can: boolean; why: string } | null>(null);
+  const [useLook, setUseLook] = useState(true);
+  useEffect(() => {
+    if (aiReady)
+      api
+        .canLook()
+        .then(setLook)
+        .catch(() => setLook(null));
+  }, [aiReady]);
   // While Walaa's browser is open: ask the server whether you've finished.
   useEffect(() => {
     let was = false;
@@ -147,7 +157,7 @@ function Understood({
       const url = /^https?:\/\//.test(site[0]) ? site[0] : `https://${site[0]}`;
       const hosts = site.map((h) => h.replace(/^https?:\/\//, "").split("/")[0]);
       if (how === "try") {
-        await api.tryTask(url, task.trim(), hosts, description || task.trim());
+        await api.tryTask(url, task.trim(), hosts, description || task.trim(), !!look?.can && useLook);
         say(tr("Walaa's browser is opening. I'll try the task; answer me in Needs you when I ask."));
       } else {
         await api.showTask(url, task.trim(), hosts);
@@ -269,6 +279,25 @@ function Understood({
                   </Button>
                 )}
               </Stack>
+              {aiReady && look && (
+                <FormControlLabel
+                  control={
+                    <Checkbox
+                      size="small"
+                      checked={look.can && useLook}
+                      disabled={!look.can}
+                      onChange={(e) => setUseLook(e.target.checked)}
+                    />
+                  }
+                  label={
+                    <Typography variant="body2">
+                      {look.can
+                        ? tr("When it tries, the AI also looks at the page (its picture stays on this computer)")
+                        : tr("The AI could also look at the page: {why}", { why: tr(look.why) })}
+                    </Typography>
+                  }
+                />
+              )}
               <Typography variant="body2" color="text.secondary">
                 {tr("It opens {site}. Nothing to install; your sign-ins in Walaa's browser stay.", {
                   site: first || tr("the site"),
