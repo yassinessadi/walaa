@@ -5,6 +5,9 @@
 // Chrome's own (optional host permissions: Chrome asks you for each site, nothing by default).
 // The recorder runs only on sites that pass both, and only while you record.
 
+// "Run in my Chrome": Walaa runs a skill's steps in a tab of this Chrome (drive.js).
+importScripts("drive.js");
+
 // Where Walaa is, and the access token to use when it has accounts (Settings → Your access
 // tokens). Both are kept in this browser only; without them: http://localhost:4317, no token.
 const DEFAULT_SERVER = "http://localhost:4317";
@@ -86,7 +89,11 @@ async function hello() {
         id: chrome.runtime.id,
       }),
     });
-    if (res.ok) await chrome.storage.local.set({ policy: await res.json() });
+    if (res.ok) {
+      const p = await res.json();
+      await chrome.storage.local.set({ policy: p });
+      if (p.drive) drive(); // a run waits for this Chrome (e.g. a scheduled one)
+    }
   } catch {
     // Walaa isn't running: it will hear from us next time
   }
@@ -375,6 +382,16 @@ chrome.runtime.onMessageExternal.addListener((msg, sender, reply) => {
   }
   if (msg?.kind === "walaa-visit") {
     visit(msg.urls).then(reply, (e) => reply({ ok: false, error: String(e?.message || e) }));
+    return true;
+  }
+  if (msg?.kind === "walaa-drive") {
+    // "Run in my Chrome" was pressed: the skill's sites must be allowed in Chrome first.
+    const hosts = (msg.hosts || []).filter((h) => /^[a-z0-9.-]+(:\d+)?$/i.test(h)).slice(0, 20);
+    chrome.permissions.contains({ origins: hosts.flatMap(originsOf) }).then((ok) => {
+      if (!ok) return reply({ ok: false, needs: hosts });
+      drive();
+      reply({ ok: true });
+    });
     return true;
   }
   if (msg?.kind === "walaa-show") {

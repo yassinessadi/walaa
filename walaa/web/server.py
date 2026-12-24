@@ -795,9 +795,39 @@ class ExtensionHello(BaseModel):
 def extension_hello(body: ExtensionHello):
     """The extension says it is there (each time Chrome starts it, and from its popup)."""
     from walaa.core import extension
+    from walaa.skills import chrome
 
     extension.hello(body.version, body.granted, body.id)
-    return extension.policy()
+    return {**extension.policy(), "drive": chrome.waiting()}  # drive: a run waits for this Chrome
+
+
+@app.get("/chrome/next")
+def chrome_next(request: Request, wait: int = 25000):
+    """The extension asks for the next step of a run in your Chrome (it waits up to 25 s)."""
+    from walaa.skills import chrome
+
+    if not from_extension(request):
+        raise HTTPException(403, "Only the Walaa extension does runs in Chrome")
+    return {"command": chrome.take(max(0, min(wait, 30000)) / 1000)}
+
+
+@app.post("/chrome/done/{command_id}")
+async def chrome_done(command_id: str, request: Request):
+    """What the extension did with a step."""
+    from walaa.skills import chrome
+
+    if not from_extension(request):
+        raise HTTPException(403, "Only the Walaa extension does runs in Chrome")
+    body = await request.body()
+    if len(body) > 300_000:
+        raise HTTPException(413, "Too large")
+    try:
+        result = json.loads(body)
+    except json.JSONDecodeError:
+        raise HTTPException(400, "Not valid JSON")
+    if not isinstance(result, dict) or not chrome.answer(command_id, result):
+        raise HTTPException(404, "Nobody is waiting for that")
+    return {"ok": True}
 
 
 @app.get("/extension/download")
@@ -980,6 +1010,7 @@ class NewRun(BaseModel):
     wait_minutes: int = Field(30, ge=1, le=24 * 60)
     source: str = Field("dashboard", pattern="^(dashboard|claude-desktop)$")
     ask_each: bool = False  # ask for your OK before every step
+    in_chrome: bool = False  # in your own Chrome, with the extension (chrome.py)
 
 
 def begin_run(
@@ -992,6 +1023,7 @@ def begin_run(
     start_at: int = 1,
     start_url: str | None = None,
     teach_after: int | None = None,
+    in_chrome: bool = False,
 ) -> dict:
     """Start a skill in the background. Used by the dashboard, Telegram and Claude Desktop.
     Steps that need your OK wait for you in the dashboard (and Telegram, if connected)."""
@@ -1017,13 +1049,15 @@ def begin_run(
     }
     if teach_after is not None:
         entry["teachAfter"] = teach_after
+    if in_chrome:
+        entry["inChrome"] = True
     threading.Thread(target=schedules.run_entry, args=(entry, lambda line: print(line, flush=True)), daemon=True).start()
     return {"started": True, "id": entry["id"], "skill": skill["name"], "task": skill.get("task")}
 
 
 @app.post("/runs")
 def start_run(body: NewRun):
-    return begin_run(body.skill, body.values, body.show, body.wait_minutes, body.source, body.ask_each)
+    return begin_run(body.skill, body.values, body.show, body.wait_minutes, body.source, body.ask_each, in_chrome=body.in_chrome)
 
 
 class Resume(BaseModel):

@@ -14,6 +14,7 @@ import {
 } from "@mui/material";
 import { useEffect, useState } from "react";
 import { api, type Skill } from "../../api";
+import { toExtension } from "../../extension";
 import { messageOf, useNotify } from "../../notify";
 import { plural } from "../../words";
 import { t } from "../../i18n";
@@ -53,6 +54,16 @@ export default function RunDialog({
   const [each, setEach] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // Run in your own Chrome (your sessions), when the extension is connected.
+  const [extId, setExtId] = useState<string | null>(null);
+  const [inChrome, setInChrome] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    api
+      .extension()
+      .then((e) => setExtId(e.connected && e.id ? e.id : null))
+      .catch(() => {});
+  }, [open]);
   const asks = skill.steps.filter((s) => s.needsApproval && !s.skip).length;
   const host = skill.allowedHosts?.[0];
 
@@ -60,7 +71,16 @@ export default function RunDialog({
     setBusy(true);
     setError("");
     try {
-      await api.runSkill(skill.name, values, show, each);
+      if (inChrome && extId) {
+        const hosts = skill.allowedHosts ?? [];
+        const r = await toExtension<{ ok: boolean; needs?: string[] }>(extId, { kind: "walaa-drive", hosts });
+        if (r?.needs?.length) {
+          await toExtension(extId, { kind: "walaa-allow", hosts: r.needs }).catch(() => {});
+          setError(t("Allow these sites for Walaa in the Chrome tab that opened, then start again."));
+          return;
+        }
+      }
+      await api.runSkill(skill.name, values, show, each && !inChrome, inChrome);
       say(`Running “${skill.task}”.`);
       onStarted();
       onClose();
@@ -86,20 +106,36 @@ export default function RunDialog({
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 1 }}>
           {fields}
-          <FormControlLabel
-            control={<Checkbox checked={show} onChange={(e) => setShow(e.target.checked)} />}
-            label={t("Show the browser while it works")}
-          />
-          <FormControlLabel
-            control={<Checkbox checked={each} onChange={(e) => setEach(e.target.checked)} />}
-            label={t("Ask me before each step (go through it with Walaa, step by step)")}
-          />
+          {extId && (
+            <FormControlLabel
+              control={<Checkbox checked={inChrome} onChange={(e) => setInChrome(e.target.checked)} />}
+              label={t("Run it in my Chrome (my own sessions, with the Walaa extension)")}
+            />
+          )}
+          {inChrome ? (
+            <Typography variant="body2" color="text.secondary">
+              {t(
+                "It opens a tab in your Chrome and does the steps there. Keep Chrome open; questions still come to Needs you, and only the skill's sites are touched.",
+              )}
+            </Typography>
+          ) : (
+            <>
+              <FormControlLabel
+                control={<Checkbox checked={show} onChange={(e) => setShow(e.target.checked)} />}
+                label={t("Show the browser while it works")}
+              />
+              <FormControlLabel
+                control={<Checkbox checked={each} onChange={(e) => setEach(e.target.checked)} />}
+                label={t("Ask me before each step (go through it with Walaa, step by step)")}
+              />
+            </>
+          )}
           <Typography variant="body2" color="text.secondary">
             {asks
               ? t("It will stop and ask you (in Needs you) before {plural}.", { plural: plural(asks, "step") })
               : t("No step in this skill needs your OK.")}
           </Typography>
-          {host && (
+          {host && !inChrome && (
             <Typography variant="body2" color="text.secondary">
               {t("Does the site need you signed in?")}{" "}
               <Link component="button" type="button" onClick={signIn}>

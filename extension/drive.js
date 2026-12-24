@@ -1,0 +1,272 @@
+// Walaa in your Chrome: runs a skill's steps in one tab, one step at a time, for a run that
+// you started with "Run in my Chrome". Walaa (the program on this computer) decides every step,
+// asks you before anything risky and keeps the log; this only does the step it is given, on the
+// skill's sites, by code (never by mouse position). Loaded by background.js.
+
+/* global chrome */
+
+// Done in the page: find the element of a step by its saved selectors (the recorder's), or by
+// its words, and do the step. Self-contained: Chrome copies it into the page.
+function walaaDoStep(step, value) {
+  const clean = (s) => (s || "").replace(/\s+/g, " ").trim().slice(0, 80);
+  const shown = (e) => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length);
+  const roleOf = (el) => {
+    const explicit = el.getAttribute("role");
+    if (explicit) return explicit;
+    const tag = el.tagName.toLowerCase();
+    if (tag === "button") return "button";
+    if (tag === "a" && el.hasAttribute("href")) return "link";
+    if (tag === "select") return "combobox";
+    if (tag === "textarea") return "textbox";
+    if (tag === "input") {
+      const t = (el.type || "text").toLowerCase();
+      if (["button", "submit", "reset", "image"].includes(t)) return "button";
+      if (t === "checkbox") return "checkbox";
+      if (t === "radio") return "radio";
+      return "textbox";
+    }
+    return null;
+  };
+  const labelOf = (el) => {
+    const aria = el.getAttribute("aria-label");
+    if (aria) return clean(aria);
+    const by = el.getAttribute("aria-labelledby");
+    if (by) {
+      const txt = by
+        .split(/\s+/)
+        .map((id) => document.getElementById(id)?.innerText || "")
+        .join(" ");
+      if (clean(txt)) return clean(txt);
+    }
+    if (el.labels && el.labels[0]) return clean(el.labels[0].innerText);
+    const wrap = el.closest("label");
+    if (wrap) {
+      const own = [...wrap.childNodes]
+        .filter((n) => n.nodeType === 3)
+        .map((n) => n.textContent)
+        .join(" ");
+      if (clean(own)) return clean(own);
+    }
+    if (el.placeholder) return clean(el.placeholder);
+    if (el.title) return clean(el.title);
+    if (["button", "link"].includes(roleOf(el))) return clean(el.innerText || el.value);
+    return "";
+  };
+  const resolve = (sel) => {
+    try {
+      if (sel.startsWith("css=")) return [...document.querySelectorAll(sel.slice(4))];
+      let m = sel.match(/^role=([\w-]+)\[name=(".*")\]$/);
+      if (m) {
+        const name = JSON.parse(m[2]);
+        return [...document.querySelectorAll("a,button,input,textarea,select,[role],[contenteditable=true]")].filter(
+          (e) => roleOf(e) === m[1] && labelOf(e) === name,
+        );
+      }
+      m = sel.match(/^text=(".*")$/);
+      if (m) {
+        const t = JSON.parse(m[1]);
+        return [...document.querySelectorAll("a,button,[role=button],[role=link],input[type=submit]")].filter(
+          (e) => clean(e.innerText || e.value) === t,
+        );
+      }
+      return [...document.querySelectorAll(sel)];
+    } catch (_) {
+      return [];
+    }
+  };
+  const first = (list) => list.find(shown) || null;
+
+  let el = null;
+  let how = "";
+  if (step.pick) {
+    const items = resolve(step.pick.items).filter(shown);
+    const item = items[step.pick.index - 1];
+    if (item) {
+      el = step.pick.inner ? first(resolve(step.pick.inner).filter((x) => item.contains(x))) || item : item;
+      how = `result #${step.pick.index}`;
+    }
+  }
+  for (const sel of step.selectors || []) {
+    if (el) break;
+    el = first(resolve(sel));
+    how = sel;
+  }
+  if (!el && step.label) {
+    el = first(
+      [...document.querySelectorAll("a,button,input,textarea,select,[role],[contenteditable=true]")].filter(
+        (e) => labelOf(e) === step.label,
+      ),
+    );
+    how = `by its words “${step.label}”`;
+  }
+  if (!el) return { ok: false, found: false, url: location.href };
+
+  const type = (el.getAttribute("type") || "").toLowerCase();
+  const secret = type === "password" || /cc-|one-time-code|current-password|new-password/.test(el.getAttribute("autocomplete") || "");
+  if (secret && step.action !== "click") return { ok: false, found: true, secret: true, url: location.href };
+  el.scrollIntoView({ block: "center" });
+  const setValue = (v) => {
+    el.focus();
+    if (el.isContentEditable) {
+      el.textContent = v;
+    } else {
+      const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+      setter ? setter.call(el, v) : (el.value = v);
+    }
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  let text = "";
+  if (step.action === "click") {
+    el.click();
+  } else if (step.action === "fill") {
+    setValue(value);
+  } else if (step.action === "select") {
+    const opt = [...el.options].find((o) => o.value === value || clean(o.text) === clean(value));
+    if (!opt) return { ok: false, found: true, url: location.href, error: `no option “${value}”` };
+    el.value = opt.value;
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  } else if (step.action === "press") {
+    el.focus();
+    const key = step.key || "Enter";
+    const ev = (t) => new KeyboardEvent(t, { key, code: key, bubbles: true, cancelable: true });
+    const go = el.dispatchEvent(ev("keydown"));
+    el.dispatchEvent(ev("keyup"));
+    if (go && key === "Enter" && el.form) el.form.requestSubmit();
+  } else if (step.action === "read") {
+    text = (["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName) ? el.value : el.innerText || "").replace(/\s+/g, " ").trim().slice(0, 2000);
+  }
+  return { ok: true, found: true, how, text, url: location.href };
+}
+
+const DRIVE_MS = 25000; // one wait for the next step; Walaa answers sooner when it has one
+let driving = false;
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function driveTab() {
+  const { driveTab: id } = await chrome.storage.session.get("driveTab");
+  if (id) {
+    try {
+      return await chrome.tabs.get(id);
+    } catch (_) {
+      // you closed it
+    }
+  }
+  return null;
+}
+
+// Wait until the tab has loaded (a click or Enter may open another page).
+async function settled(tabId, ms = 15000) {
+  const end = Date.now() + ms;
+  await sleep(600);
+  while (Date.now() < end) {
+    const tab = await chrome.tabs.get(tabId).catch(() => null);
+    if (!tab) return null;
+    if (tab.status === "complete") return tab;
+    await sleep(300);
+  }
+  return chrome.tabs.get(tabId).catch(() => null);
+}
+
+const hostIn = (hosts, u) => {
+  try {
+    const h = new URL(u).host;
+    return hosts.some((x) => h === x || h.endsWith("." + x));
+  } catch (_) {
+    return false;
+  }
+};
+
+// One thing Walaa asked for.
+async function doCommand(cmd) {
+  const hosts = cmd.hosts || [];
+  const p = await policy();
+  const allowedBy = (h) => !p.sites.length || p.sites.some((s) => h.split(":")[0] === s || h.split(":")[0].endsWith("." + s));
+  if (!p.teach) return { ok: false, error: "Walaa in Chrome is turned off in Walaa (Tools → Sites & extension)." };
+  const refused = hosts.filter((h) => !allowedBy(h));
+  if (refused.length) return { ok: false, error: `Walaa doesn't allow ${refused.join(", ")}.` };
+  if (!(await chrome.permissions.contains({ origins: hosts.flatMap(originsOf) }))) return { ok: false, needs: hosts };
+
+  if (cmd.op === "open") {
+    if (!hostIn(hosts, cmd.url)) return { ok: false, error: "not one of the skill's sites" };
+    let tab = await driveTab();
+    if (tab) await chrome.tabs.update(tab.id, { url: cmd.url, active: true });
+    else {
+      tab = await chrome.tabs.create({ url: cmd.url, active: true });
+      await chrome.storage.session.set({ driveTab: tab.id });
+    }
+    tab = await settled(tab.id);
+    return tab ? { ok: true, url: tab.url } : { ok: false, error: "the tab closed" };
+  }
+  const tab = await driveTab();
+  if (!tab) return { ok: false, closed: true, error: "You closed Walaa's tab." };
+  if (cmd.op === "where") return { ok: true, url: tab.url, title: tab.title };
+  if (!hostIn(hosts, tab.url || "")) return { ok: false, elsewhere: true, url: tab.url };
+  if (cmd.op === "step") {
+    let result;
+    const end = Date.now() + (cmd.waitMs || 8000);
+    do {
+      const [res] = await chrome.scripting
+        .executeScript({ target: { tabId: tab.id }, func: walaaDoStep, args: [cmd.step, cmd.value ?? ""] })
+        .catch((e) => [{ result: { ok: false, found: false, error: String(e?.message || e) } }]);
+      result = res?.result || { ok: false, found: false };
+      if (result.found) break;
+      await sleep(400);
+    } while (Date.now() < end);
+    if (result.ok && ["click", "press"].includes(cmd.step.action)) {
+      const after = await settled(tab.id);
+      result.url = after?.url || result.url;
+    }
+    return result;
+  }
+  if (cmd.op === "show-start") {
+    await chrome.tabs.update(tab.id, { active: true });
+    return startSession({ task: cmd.task, allowedHosts: hosts, lessonFor: "drive" });
+  }
+  if (cmd.op === "show-end") {
+    await queue;
+    const session = await getSession();
+    await setSession(null);
+    await stopRecorder();
+    return { ok: true, steps: session?.lessonFor === "drive" ? session.steps : [] };
+  }
+  return { ok: false, error: `unknown ${cmd.op}` };
+}
+
+// While a run in Chrome is going: ask Walaa for the next step, do it, answer, again.
+async function drive() {
+  if (driving) return;
+  driving = true;
+  let idle = 0;
+  try {
+    while (idle < 3) {
+      let cmd = null;
+      try {
+        const res = await walaa(`/chrome/next?wait=${DRIVE_MS}`);
+        if (res.ok) cmd = (await res.json()).command;
+      } catch (_) {
+        await sleep(3000); // Walaa isn't answering
+      }
+      if (!cmd) {
+        idle += 1;
+        continue;
+      }
+      idle = 0;
+      let result;
+      try {
+        result = await doCommand(cmd);
+      } catch (e) {
+        result = { ok: false, error: String(e?.message || e) };
+      }
+      await walaa(`/chrome/done/${cmd.id}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(result),
+      }).catch(() => {});
+    }
+  } finally {
+    driving = false;
+  }
+}

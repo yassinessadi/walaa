@@ -1531,8 +1531,8 @@ export const api = {
   editSkill: (name: string, instruction: string) =>
     call<Skill>("POST", `/skills/${encodeURIComponent(name)}/edit`, { instruction }),
   deleteSkill: (name: string) => call<unknown>("DELETE", `/skills/${encodeURIComponent(name)}`),
-  runSkill: (skill: string, values: Record<string, string>, show: boolean, askEach: boolean) =>
-    call<{ started: boolean; id: string }>("POST", "/runs", { skill, values, show, ask_each: askEach }),
+  runSkill: (skill: string, values: Record<string, string>, show: boolean, askEach: boolean, inChrome = false) =>
+    call<{ started: boolean; id: string }>("POST", "/runs", { skill, values, show, ask_each: askEach, in_chrome: inChrome }),
   inspectRuns: (agents = false) => call<InspectSummary[]>("GET", `/inspect/runs?limit=80&agents=${agents}`),
   inspectRun: (key: string) => call<InspectRun>("GET", `/inspect/runs/${encodeURIComponent(key)}`),
   activeBlocs: () => call<(BlocRun & { title?: string; trace?: TraceEvent[] })[]>("GET", "/blocs/active"),

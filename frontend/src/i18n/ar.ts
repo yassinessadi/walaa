@@ -320,6 +320,11 @@ const ar: Dict = {
   "Nothing is being shown in Chrome.": "لا شيء يُعرض في Chrome الآن.",
   "Chrome didn't allow these sites.": "لم يسمح Chrome بهذه المواقع.",
   "No page to show it on.": "لا توجد صفحة لعرضها عليها.",
+  "Allow these sites for Walaa in the Chrome tab that opened, then start again.":
+    "اسمح لولاء بهذه المواقع في تبويب Chrome الذي فُتح، ثم ابدأ من جديد.",
+  "Run it in my Chrome (my own sessions, with the Walaa extension)": "شغّلها في Chrome الخاص بي (بجلساتي، عبر إضافة ولاء)",
+  "It opens a tab in your Chrome and does the steps there. Keep Chrome open; questions still come to Needs you, and only the skill's sites are touched.":
+    "تفتح تبويباً في Chrome وتنفّذ الخطوات فيه. أبقِ Chrome مفتوحاً؛ الأسئلة تصل إلى «بانتظارك» كالعادة، ولا تُلمس إلا مواقع المهارة.",
   "Add a title…": "أضف عنواناً…",
   Add: "أضف",
   "Nothing is “{status}”.": "لا شيء بحالة «{status}».",
