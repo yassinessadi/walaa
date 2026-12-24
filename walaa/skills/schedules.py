@@ -199,7 +199,13 @@ def results_of(log_id: str, status: str) -> RunResult:
         return RunResult(status)
     reads = {k: str(v) for k, v in (log.get("read") or {}).items()}
     page = log.get("page") or {}
-    data = {**reads, "title": page.get("title") or "", "url": page.get("url") or "", "read": reads}
+    data = {
+        **reads,
+        "title": page.get("title") or "",
+        "url": page.get("url") or "",
+        "read": reads,
+        "found": [f for f in page.get("found") or [] if isinstance(f, dict)],
+    }
     data["status"] = status
     return RunResult(status, data)
 

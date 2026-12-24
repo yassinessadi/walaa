@@ -22,6 +22,7 @@ from walaa import DATA
 
 BATCHES = DATA / "batches"
 MAX_ROWS = 500
+MAX_FOUND = 3  # results kept per row (the report has a column for each)
 MAX_FILE = 5 * 1024 * 1024
 
 
@@ -265,6 +266,11 @@ def run(batch_id: str, run_entry=None, log=print) -> dict:
         data = getattr(status, "data", None) or {}
         if data.get("read"):
             row["read"] = {k: str(v)[:500] for k, v in data["read"].items()}
+        if data.get("url"):  # where the run ended, and the first things it found there
+            row["page"] = {"title": str(data.get("title") or "")[:200], "url": str(data["url"])[:500]}
+            row["found"] = [
+                {"text": str(f.get("text") or "")[:200], "url": str(f.get("url") or "")[:500]} for f in data.get("found") or []
+            ][:MAX_FOUND]
         if str(status) == "stopped" or get(batch_id).get("stopAsked"):
             b["stopAsked"] = True  # Stop pressed (here, or on one of its questions): the batch ends here
         save(b)
@@ -309,7 +315,20 @@ def report_csv(batch_id: str) -> str:
     out = io.StringIO()
     w = csv.writer(out)
     columns = b.get("columns") or (list(b["rows"][0]["cells"]) if b["rows"] else [])
-    w.writerow([*columns, "result", *reads])
+    found = max((len(r.get("found") or []) for r in b["rows"]), default=0)
+    pages = any(r.get("page") for r in b["rows"])
+    head = [*columns, "result", *reads]
+    if pages:
+        head += ["ended on", "address"]
+    for k in range(1, found + 1):
+        head += [f"found {k}", f"found {k} link"]
+    w.writerow(head)
     for r in b["rows"]:
-        w.writerow([*(r["cells"].get(c, "") for c in columns), r["status"], *((r.get("read") or {}).get(k, "") for k in reads)])
+        line = [*(r["cells"].get(c, "") for c in columns), r["status"], *((r.get("read") or {}).get(k, "") for k in reads)]
+        if pages:
+            line += [(r.get("page") or {}).get("title", ""), (r.get("page") or {}).get("url", "")]
+        got = r.get("found") or []
+        for k in range(found):
+            line += [got[k]["text"], got[k]["url"]] if k < len(got) else ["", ""]
+        w.writerow(line)
     return "\ufeff" + out.getvalue()

@@ -146,3 +146,33 @@ def test_over_the_api(skill, monkeypatch):
     assert report.status_code == 200 and "Karim" in report.text
     assert client.get("/batches/nothere1").status_code == 404
     assert client.post("/skills/order/batches", json={"rows": [{"a": "1"}], "mapping": {"customer": "b"}}).status_code == 400
+
+
+def test_the_report_has_what_each_run_found(skill):
+    rows = [{"Name": "cats"}, {"Name": "dogs"}]
+    b = batch.create(skill, rows, {"customer": "Name"})
+
+    def fake_run(entry):
+        word = entry["values"]["customer"]
+        found = [{"text": f"Best {word} video {k}", "url": f"https://shop.example/{word}/{k}"} for k in range(1, 6)]
+        title = f"{word} - results"
+        return schedules.RunResult("done", {"title": title, "url": f"https://shop.example/?q={word}", "found": found})
+
+    batch.run(b["id"], run_entry=fake_run, log=lambda line: None)
+    got = batch.get(b["id"])["rows"][0]
+    assert got["page"]["title"] == "cats - results" and len(got["found"]) == batch.MAX_FOUND
+    lines = batch.report_csv(b["id"]).lstrip("\ufeff").splitlines()
+    assert lines[0] == "Name,result,ended on,address,found 1,found 1 link,found 2,found 2 link,found 3,found 3 link"
+    assert lines[2].startswith(
+        "dogs,done,dogs - results,https://shop.example/?q=dogs,Best dogs video 1,https://shop.example/dogs/1"
+    )
+
+
+def test_a_run_log_says_what_it_found_at_its_end(tmp_path, monkeypatch):
+    import json
+
+    monkeypatch.setattr(schedules, "RUNS", tmp_path)
+    page = {"title": "cats", "url": "https://shop.example/?q=cats", "found": [{"text": "Cats 1", "url": "https://x/1"}, "bad"]}
+    (tmp_path / "order-1.json").write_text(json.dumps({"read": {}, "page": page}), encoding="utf-8")
+    r = schedules.results_of("order-1", "done")
+    assert r.data["found"] == [{"text": "Cats 1", "url": "https://x/1"}] and r.data["url"].endswith("cats")

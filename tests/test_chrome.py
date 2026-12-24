@@ -81,6 +81,8 @@ class FakeChrome:
             return {"ok": True}
         if op == "show-end":
             return {"ok": True, "steps": self.answers.get("shown", [])}
+        if op == "ended":
+            return {"ok": False, "error": "unknown ended"}  # an older extension
         label = command["step"].get("label")
         return self.answers.get(label, {"ok": True, "found": True, "how": "css", "url": self.url})
 
@@ -135,7 +137,7 @@ def test_a_step_it_cant_find_you_show_in_chrome_and_it_becomes_a_lesson(bridge):
         assert chrome.run_in_chrome("order", {}, wait_approvals_s=30, call=fake) == "done"
     finally:
         stop.set()
-    assert [c["op"] for c in fake.got][-2:] == ["show-start", "show-end"]
+    assert [c["op"] for c in fake.got][-3:] == ["show-start", "show-end", "ended"]
     lessons = showme.list_lessons("order")
     assert lessons[0]["kind"] == "fix" and lessons[0]["steps"][0]["description"] == "Click “New”"
 
@@ -197,3 +199,41 @@ def test_a_schedule_can_run_in_chrome(bridge, tmp_path, monkeypatch):
     r = client.post("/schedules", json={"skill": "order", "cron": "0 8 * * *", "in_chrome": True})
     assert r.status_code == 200 and r.json()["inChrome"] is True
     assert any(s.get("inChrome") for s in client.get("/schedules").json()["schedules"])
+
+
+def test_a_run_in_chrome_keeps_where_it_ended_and_what_it_found(tmp_path, monkeypatch):
+    import json
+
+    from walaa.skills import build as sk
+    from walaa.skills import chrome, runner
+
+    monkeypatch.setattr(chrome, "RUNS", tmp_path / "runs")
+    for mod in (sk, runner):
+        monkeypatch.setattr(mod, "SKILLS", tmp_path / "skills")
+    sk.save_skill(
+        {
+            "version": sk.SKILL_VERSION,
+            "name": "find",
+            "task": "Find",
+            "learnedFrom": 1,
+            "createdAt": "2026-12-24T00:00:00+00:00",
+            "allowedHosts": ["www.youtube.com"],
+            "variables": {},
+            "warnings": [],
+            "steps": [{"action": "goto", "url": "https://www.youtube.com/", "description": "Open"}],
+        }
+    )
+
+    def call(cmd, timeout):
+        if cmd["op"] == "ended":
+            return {
+                "ok": True,
+                "url": "https://www.youtube.com/results?q=x",
+                "title": "x",
+                "found": [{"text": "Video one", "url": "https://y/1"}],
+            }
+        return {"ok": True, "url": "https://www.youtube.com/"}
+
+    assert chrome.run_in_chrome("find", {}, call=call, log_id="find-1234567890") == "done"
+    log = json.loads((tmp_path / "runs" / "find-1234567890.json").read_text(encoding="utf-8"))
+    assert log["page"]["found"] == [{"text": "Video one", "url": "https://y/1"}]

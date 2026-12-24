@@ -1463,6 +1463,9 @@ export interface BatchRow {
   run?: string;
   error?: string;
   read?: Record<string, string>;
+  /** where the run ended, and the first things it found there (a search's results…) */
+  page?: { title: string; url: string };
+  found?: { text: string; url: string }[];
 }
 
 export interface Batch extends Omit<BatchSummary, "rows" | "counts"> {

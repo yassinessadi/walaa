@@ -367,6 +367,34 @@ def sign_in(url: str, use_chromium: bool = False, wait_s: float = 15 * 60) -> st
     return "done"
 
 
+# What a run found on its last page: the first long links of the page's own content (a search's
+# results, a list's items), not its menus. Kept in the run log, shown in a table's report.
+FOUND_JS = """(max) => {
+  const out = [], seen = new Set();
+  for (const a of document.querySelectorAll("a[href]")) {
+    if (a.closest("header, nav, footer, [role=navigation], [role=banner], aside")) continue;
+    const r = a.getBoundingClientRect();
+    if (!(r.width || r.height)) continue;
+    const text = (a.getAttribute("title") || a.innerText || a.getAttribute("aria-label") || "").replace(/\\s+/g, " ").trim();
+    if (text.length < 15 || text.length > 200 || !/^https?:/.test(a.href)) continue;
+    const url = a.href.split("#")[0];
+    if (seen.has(url) || url === location.href.split("#")[0]) continue;
+    seen.add(url);
+    out.push({ text, url });
+    if (out.length >= max) break;
+  }
+  return out;
+}"""
+MAX_FOUND = 5
+
+
+def found_on(page) -> list:
+    try:
+        return page.evaluate(FOUND_JS, MAX_FOUND)
+    except Exception:
+        return []
+
+
 def wait_in_window(approval_id: str, context, timer=time.sleep, stopped=None) -> str:
     """Wait for your answer while the browser window stays alive (its events need the wait to
     happen in it). Closing the window is a Stop: the question goes away from Needs you too.
@@ -769,7 +797,7 @@ def run_skill(
             log["endedAt"] = datetime.now(UTC).isoformat()
             log["read"] = reads
             try:  # where the run ended, to see it in History
-                log["page"] = {"title": page.title()[:200], "url": page.url}
+                log["page"] = {"title": page.title()[:200], "url": page.url, "found": found_on(page)}
                 log["endShot"] = screenshot(page, log_id, "end")
             except Exception:
                 pass

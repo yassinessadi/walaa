@@ -290,6 +290,20 @@ def run_in_chrome(
         status = "failed"
         log["error"] = str(err)
         print(f"✗ {err}")
+    else:
+        try:  # where the run ended and what was on that page (a search's first results…)
+            end = do("ended")
+            log["page"] = {
+                "title": str(end.get("title") or "")[:200],
+                "url": str(end.get("url") or ""),
+                "found": [
+                    {"text": str(f.get("text") or "")[:200], "url": str(f.get("url") or "")[:500]}
+                    for f in (end.get("found") or [])[:5]
+                    if isinstance(f, dict)
+                ],
+            }
+        except Exception:  # noqa: BLE001 - an older extension doesn't know "ended": the run still counts
+            pass
     finally:
         log["status"] = status
         log["endedAt"] = datetime.now(UTC).isoformat()

@@ -236,6 +236,25 @@ function walaaAct(i, what, text) {
   return { ok: true, found: true, url: location.href };
 }
 
+// Where a run ended and the first results on that page (the same as runner.py FOUND_JS).
+function walaaFound(max) {
+  const out = [];
+  const seen = new Set();
+  for (const a of document.querySelectorAll("a[href]")) {
+    if (a.closest("header, nav, footer, [role=navigation], [role=banner], aside")) continue;
+    const r = a.getBoundingClientRect();
+    if (!(r.width || r.height)) continue;
+    const text = (a.getAttribute("title") || a.innerText || a.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim();
+    if (text.length < 15 || text.length > 200 || !/^https?:/.test(a.href)) continue;
+    const url = a.href.split("#")[0];
+    if (seen.has(url) || url === location.href.split("#")[0]) continue;
+    seen.add(url);
+    out.push({ text, url });
+    if (out.length >= max) break;
+  }
+  return { ok: true, url: location.href, title: document.title, found: out };
+}
+
 const DRIVE_MS = 25000; // one wait for the next step; Walaa answers sooner when it has one
 let driving = false;
 
@@ -316,6 +335,12 @@ async function doCommand(cmd) {
       result.url = after?.url || result.url;
     }
     return result;
+  }
+  if (cmd.op === "ended") {
+    const [res] = await chrome.scripting
+      .executeScript({ target: { tabId: tab.id }, func: walaaFound, args: [5] })
+      .catch(() => [{ result: { ok: true, url: tab.url, title: tab.title, found: [] } }]);
+    return res?.result || { ok: true, url: tab.url, title: tab.title, found: [] };
   }
   if (cmd.op === "look") {
     const [res] = await chrome.scripting

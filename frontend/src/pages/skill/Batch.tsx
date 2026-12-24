@@ -7,6 +7,7 @@ import {
   Chip,
   FormControlLabel,
   LinearProgress,
+  Link,
   MenuItem,
   Paper,
   Stack,
@@ -379,6 +380,7 @@ function BatchProgress({
   const live = batch.status === "running" || batch.status === "waiting";
   const keys = Object.keys(batch.mapping);
   const reads = [...new Set(batch.rows.flatMap((r) => Object.keys(r.read ?? {})))].slice(0, 2);
+  const found = batch.rows.some((r) => r.found?.length || r.page);
   return (
     <Box sx={{ borderTop: 1, borderColor: "divider", pt: 1.5 }}>
       <Stack direction="row" spacing={1} sx={{ alignItems: "center", mb: 1, flexWrap: "wrap", gap: 1 }}>
@@ -412,6 +414,7 @@ function BatchProgress({
               {reads.map((k) => (
                 <TableCell key={k}>{k}</TableCell>
               ))}
+              {found && <TableCell>{t("Found")}</TableCell>}
               <TableCell>{t("Result")}</TableCell>
             </TableRow>
           </TableHead>
@@ -429,6 +432,19 @@ function BatchProgress({
                     {r.read?.[k] ?? ""}
                   </TableCell>
                 ))}
+                {found && (
+                  <TableCell dir="auto" sx={{ maxWidth: 280 }}>
+                    {(r.found?.length ? r.found : r.page ? [{ text: r.page.title || r.page.url, url: r.page.url }] : []).map(
+                      (f, i) => (
+                        <Box key={i} sx={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          <Link href={f.url} target="_blank" rel="noreferrer" variant="body2" title={f.text}>
+                            {f.text}
+                          </Link>
+                        </Box>
+                      ),
+                    )}
+                  </TableCell>
+                )}
                 <TableCell title={r.error}>
                   <StatusChip status={r.status} />
                 </TableCell>
