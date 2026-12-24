@@ -381,15 +381,6 @@ def test_local_search_is_off_until_turned_on_and_errors_are_plain():
         providers.web_find("s", SCHEMA, "c", query="x", searcher=offline)
 
 
-def test_invented_links_are_dropped_and_best_pick_follows():
-    from walaa.find.websearch import keep_found, same_page
-
-    assert same_page("https://www.avito.ma/ps5-1/", "https://avito.ma/ps5-1")
-    assert (
-        keep_found({"results": [{"url": "https://a.ma/1"}], "best_pick": True}, [{"url": "https://a.ma/1"}])["best_pick"] is None
-    )
-
-
 def test_searxng_results_are_read_and_cleaned():
     from walaa.find import websearch
 

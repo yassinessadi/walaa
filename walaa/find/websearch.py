@@ -206,37 +206,3 @@ def read_page(url: str, opener=None) -> str:
             finally:
                 browser.close()
     return f"{(title or '').strip()}\n{clean}\n\n{tidy(text or '', READ_CHARS)}"
-
-
-def as_text(results: list[dict]) -> str:
-    """The results as one block for the model's prompt."""
-    blocks = []
-    for i, r in enumerate(results, 1):
-        lines = [f"[{i}] {r['title']}", f"URL: {r['url']}"]
-        if r.get("snippet"):
-            lines.append(f"Snippet: {r['snippet']}")
-        if r.get("text"):
-            lines.append(f"Page text: {r['text']}")
-        blocks.append("\n".join(lines))
-    return "\n\n".join(blocks)
-
-
-def same_page(a: str, b: str) -> bool:
-    norm = lambda u: u.split("#")[0].rstrip("/").replace("://www.", "://")
-    return norm(a) == norm(b)
-
-
-def keep_found(data: dict, results: list[dict]) -> dict:
-    """Drop any result whose link wasn't in the search (a small model may invent one), keeping best_pick right."""
-    urls = [r["url"] for r in results]
-    kept, mapping = [], {}
-    for i, item in enumerate(data.get("results") or []):
-        if isinstance(item, dict) and any(same_page(str(item.get("url") or ""), u) for u in urls):
-            mapping[i] = len(kept)
-            kept.append(item)
-    best = data.get("best_pick")
-    return {
-        **data,
-        "results": kept,
-        "best_pick": mapping.get(best) if isinstance(best, int) and not isinstance(best, bool) else None,
-    }

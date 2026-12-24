@@ -117,6 +117,10 @@ def test_the_allow_list():
     assert not ssh.allowed(server, "systemctl status $(reboot)")
     assert not ssh.allowed(server, "systemctl restart nginx")
     assert not ssh.allowed(server, "df -h\nreboot")
+    # a "*" rule with a second line: it was joined into one line, passed, and the shell ran both
+    for sep in ("\n", "\r\n", "\r", "\t", "\x0b", "\x0c", "\u2028", "\x00"):
+        assert not ssh.allowed(server, f"systemctl status nginx{sep}reboot"), repr(sep)
+    assert ssh.allowed(server, "  systemctl status nginx  ")  # spaces around are fine
     with pytest.raises(toolkit.ToolError, match="shell signs"):
         ssh.set_allow("web-1", ["ls | sh"])
 

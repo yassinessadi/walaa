@@ -2608,10 +2608,11 @@ def looks(text: str) -> dict:
 def list_blocs() -> list:
     BLOCS.mkdir(parents=True, exist_ok=True)
     out = []
+    recent = runs(50)  # read once for every bloc (it was read again for each one: ~1,200 files a page)
     for f in sorted(BLOCS.glob("*.bloc")):
         text = f.read_text(encoding="utf-8")
         info = check(text)
-        last = last_run(f.stem)
+        last = last_run(f.stem, recent)
         out.append(
             {
                 "name": f.stem,
@@ -2683,8 +2684,9 @@ def inspect_one(key: str) -> dict | None:
     return next((r for r in runs(200, full=True) if r.get("id") == key), None)
 
 
-def last_run(name):
-    return next(({k: r[k] for k in ("status", "startedAt", "endedAt")} for r in runs(50) if r.get("bloc") == name), None)
+def last_run(name, recent: list | None = None):
+    recent = runs(50) if recent is None else recent
+    return next(({k: r.get(k) for k in ("status", "startedAt", "endedAt")} for r in recent if r.get("bloc") == name), None)
 
 
 def execute(

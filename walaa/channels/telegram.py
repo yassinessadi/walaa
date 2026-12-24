@@ -67,7 +67,7 @@ HELP = """Here's what I can do:
 /schedule <skill> <weekdays|daily|monday…> <09:00> – run it on a schedule
 /schedules – your schedules · /unschedule <id>
 /history – the last runs
-/find <what you want> – search the web and list offers
+/find <what you want> – search the web and list offers (add --images to get their pictures too)
 /teach <describe a task> – plan a new task to show me on your computer
 /blocs – your lang-bloc scripts · /bloc <name> [name=value …] – run one
 /make <describe a job> – I write a new bloc for it; you Save it with one tap
@@ -368,6 +368,38 @@ def find_text(f: dict) -> str:
     return "\n".join(lines)
 
 
+# /find … --images: the results' pictures too (Telegram fetches each picture from its address itself)
+IMAGES_FLAG = re.compile(r"(?:^|\s)(?:--images?|--pics?|--photos?|-i)(?=\s|$)", re.IGNORECASE)
+FIND_ID = re.compile(r"^\d{14}-[0-9a-f]{4}$")
+MAX_PICTURES = 8
+
+
+def images_flag(rest: str) -> tuple[str, bool]:
+    """The words without the flag, and whether it was there: "/find lamp --images" → ("lamp", True)."""
+    words = IMAGES_FLAG.sub(" ", rest)
+    return " ".join(words.split()), words != rest
+
+
+def find_pictures(f: dict) -> list[dict]:
+    """The pictures of the listed results, in the same order and with the same numbers as find_text."""
+    best = f.get("bestPick")
+    items = sorted(f.get("results") or [], key=lambda r: r.get("url") != best)[:8]
+    out = []
+    for i, r in enumerate(items, 1):
+        image = str(r.get("image") or "")
+        if not image.startswith(("https://", "http://")) or len(out) >= MAX_PICTURES:
+            continue
+        price = (
+            f"{r['price']:,} {r.get('currency') or ''}".strip()
+            if isinstance(r.get("price"), (int, float))
+            else r.get("price_text")
+        )
+        label = "⭐" if r.get("url") == best else f"{i}."
+        caption = f"{label} {r.get('title') or ''}" + (f" — {price}" if price else "") + (f"\n{r['url']}" if r.get("url") else "")
+        out.append({"type": "photo", "media": image, "caption": caption[:1000]})
+    return out
+
+
 def parse_values(parts):
     values, rest = {}, []
     for p in parts:
@@ -540,6 +572,14 @@ class Bot:
             self.proposals.pop(arg, None)
             self.drafts.pop(arg, None)
             note = "OK, nothing done."
+        elif kind == "pics":
+            from walaa.find import finder
+
+            f = read_json(finder.FINDS / f"{arg}.json", None) if FIND_ID.match(arg) else None
+            if f is None:
+                note = "That search is gone. Search again."
+            else:
+                self.background(self.send_pictures, f)
         elif kind in ("find", "teach"):
             try:
                 text = self.texts.pop(arg) if arg in self.texts else self.texts.pop(int(arg))
@@ -743,10 +783,36 @@ class Bot:
                 "To search, connect Claude, ChatGPT or Gemini first: on your computer, Walaa → Settings → AI. "
                 "(With a local model, turn on “Let the local model search the web” there.)"
             )
-        self.send(f"🔎 Searching for “{rest[:300]}”… this can take a minute.")
-        self.background(self._find, rest[:300])
+        query, pictures = images_flag(rest)
+        if len(query) < 2:
+            return self.send("Tell me what you want, like:\n/find desk lamp --images")
+        self.send(f"🔎 Searching for “{query[:300]}”… this can take a minute.")
+        self.background(self._find, query[:300], pictures)
 
-    def _find(self, query):
+    def send_pictures(self, f: dict) -> str | None:
+        """The results' pictures as one album; if Telegram can't open one of them, one by one."""
+        media = find_pictures(f)
+        if not media:
+            self.send("These results have no pictures.")
+            return None
+        if len(media) > 1:
+            try:
+                self.api("sendMediaGroup", chat_id=self.chat_id(), media=media)
+                return None
+            except TelegramError:
+                pass  # one address Telegram can't open spoils the album: send the others alone
+        sent = 0
+        for m in media:
+            try:
+                self.api("sendPhoto", chat_id=self.chat_id(), photo=m["media"], caption=m["caption"])
+                sent += 1
+            except TelegramError:
+                continue
+        if sent < len(media):
+            self.send(f"Telegram couldn't open {len(media) - sent} of the {len(media)} pictures (the site may block it).")
+        return None
+
+    def _find(self, query, pictures=False):
         from walaa.ai.core import AIUnavailable
         from walaa.find import finder
 
@@ -755,7 +821,12 @@ class Bot:
             found = finder.search(req)
         except AIUnavailable as err:
             return self.send(f"I couldn't search: {err}")
-        self.send(find_text(finder.save(req, found)))
+        saved = finder.save(req, found)
+        if pictures:
+            self.send(find_text(saved))
+            return self.send_pictures(saved)
+        has = bool(find_pictures(saved))
+        self.send(find_text(saved), buttons=[[{"text": "📷 Pictures", "callback_data": f"pics:{saved['id']}"}]] if has else None)
 
     def cmd_teach(self, rest):
         if len(rest) < 3:

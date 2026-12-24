@@ -71,7 +71,6 @@
   "/schedule <skill> <weekdays|daily|monday…> <09:00> – run it on a schedule": "/schedule <skill> <weekdays|daily|monday…> <09:00> – شغّلها في موعد",
   "/schedules – your schedules · /unschedule <id>": "/schedules – مواعيدك · /unschedule <id>",
   "/history – the last runs": "/history – آخر التشغيلات",
-  "/find <what you want> – search the web and list offers": "/find <ما تريده> – ابحث في الويب واعرض العروض",
   "/teach <describe a task> – plan a new task to show me on your computer": "/teach <صف مهمة> – خطّط مهمة جديدة لتريني إياها على حاسوبك",
   "/blocs – your lang-bloc scripts · /bloc <name> [name=value …] – run one": "/blocs – سكربتات lang-bloc الخاصة بك · /bloc <name> [name=value …] – شغّل واحداً",
   "/make <describe a job> – I write a new bloc for it; you Save it with one tap": "/make <صف عملاً> – أكتب له Bloc جديداً؛ وتحفظه بلمسة واحدة",
@@ -328,5 +327,11 @@
   "Reading a page needs an AI: connect one in Settings.": "قراءة صفحة تحتاج ذكاءً اصطناعيًا: اربط واحدًا في الإعدادات.",
   "The AI didn't say anything about this page. Try again, or ask a clearer question.": "لم يقل الذكاء الاصطناعي شيئًا عن هذه الصفحة. حاول مرة أخرى أو اسأل سؤالًا أوضح.",
   "The AI couldn't read the page: {why}": "لم يستطع الذكاء الاصطناعي قراءة الصفحة: {why}",
-  "No such report": "لا يوجد هذا التقرير"
+  "No such report": "لا يوجد هذا التقرير",
+  "/find <what you want> – search the web and list offers (add --images to get their pictures too)": "/find <ما تريده> – ابحث في الويب واعرض العروض (أضف ‎--images لتصلك صورها أيضًا)",
+  "📷 Pictures": "📷 الصور",
+  "These results have no pictures.": "هذه النتائج بلا صور.",
+  "That search is gone. Search again.": "هذا البحث لم يعد موجودًا. ابحث مرة أخرى.",
+  "Telegram couldn't open {n} of the {m} pictures (the site may block it).": "لم يستطع تيليجرام فتح {n} من {m} صور (قد يمنعه الموقع).",
+  "/find desk lamp --images": "/find مصباح مكتب ‎--images"
 }

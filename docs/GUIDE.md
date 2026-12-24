@@ -225,6 +225,7 @@ Settings → **Telegram**: make a bot with [@BotFather](https://t.me/BotFather),
 - `/status`, `/skills` (with Run buttons), `/run <skill> name=value`, `/history`
 - `/schedule <skill> weekdays 09:00`, `/schedules`, `/unschedule <id>`
 - `/find used iPhone 13 under 4000 MAD Casablanca` (needs a connected AI)
+- `/find desk lamp --images`: the same list, then the results' pictures as one album (`--pics`, `--photos` or `-i` work too). Without the flag, a **📷 Pictures** button under the list sends them later. Telegram fetches each picture from its public address itself; Walaa downloads nothing.
 - `/teach every Monday I email unpaid invoices`: plans the task; you then show it in Chrome on the computer
 - When a step needs your OK you get **Approve / Skip / Stop** buttons, with the step and the values it will use. Each approval is one tap by you; the message is updated if you answer in the dashboard instead.
 - Runs started from Telegram or a schedule message you when they end.

@@ -304,9 +304,11 @@ def set_allow(name: str, commands: list[str]) -> dict:
 
 def allowed(server: dict, command: str) -> bool:
     """Does this command run without asking on this server?"""
-    command = " ".join(command.split())
-    if not command or "\n" in command:
+    # Check the text that is sent: a line break, tab or other control sign makes a second command
+    # (the remote shell runs each line), so it always asks. Joining the lines first hid "reboot".
+    if not command or re.search(r"[^\S ]|[\x00-\x1f\x7f\u2028\u2029\x85]", command.strip()):
         return False
+    command = " ".join(command.split())
     for rule in server.get("allow") or []:
         if rule == command:
             return True

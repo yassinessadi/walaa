@@ -222,6 +222,17 @@ def write_question(values: dict) -> str:
     return f"Replace the file {values.get('path')} with new text?\n\n{str(values.get('text') or '')[:600]}"
 
 
+WRITE_MODES = ("new", "add", "replace")
+
+
+def write_mode(values: dict) -> str:
+    """new, add or replace; anything else is refused, so it can't write over a file without asking."""
+    mode = str(values.get("mode") or "new").strip().lower()
+    if mode not in WRITE_MODES:
+        raise ToolError(f"mode is new, add or replace (not “{str(values.get('mode'))[:30]}”)", code="invalid_value")
+    return mode
+
+
 def write_file(values: dict) -> dict:
     p = resolve(values.get("path"), must_exist=False)
     if p.suffix.lower() not in TEXT_FILES:
@@ -230,15 +241,17 @@ def write_file(values: dict) -> dict:
     text = text if isinstance(text, str) else _as_text(text)
     if len(text) > MAX_WRITE:
         raise ToolError("that's too much text for one file")
-    mode = str(values.get("mode") or "new").lower()
+    mode = write_mode(values)
     if p.exists() and mode == "new":
         p = free(p)
     p.parent.mkdir(parents=True, exist_ok=True)
     if mode == "add" and p.exists():
         with p.open("a", encoding="utf-8") as f:
             f.write(("\n" if p.stat().st_size else "") + text)
-    else:
+    elif mode == "replace" or not p.exists():  # replace was asked about first (needs_ok)
         p.write_text(text, encoding="utf-8")
+    else:
+        raise ToolError(f"{p.name} is already there", code="invalid_value")  # never happens: new picks a free name
     return info(p)
 
 
@@ -413,7 +426,8 @@ register(
             {"path": PATH, "text": "what to write", "mode": "new, add or replace"},
             write_file,
             required=("path", "text"),
-            needs_ok=lambda v: str(v.get("mode") or "").lower() == "replace",
+            needs_ok=lambda v: str(v.get("mode") or "new").strip().lower() not in ("new", "add"),  # replace, or a mistake
+            options={"mode": list(WRITE_MODES)},
             question=write_question,
         )
     )

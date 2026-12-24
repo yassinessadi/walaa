@@ -65,6 +65,15 @@ def test_write_copy_and_move(pics):
         toolkit.call("files", "write", {"path": "pictures/out/list.md", "text": "x", "mode": "replace"})
     toolkit.call("files", "write", {"path": "pictures/out/list.md", "text": "new", "mode": "replace"}, yes)
     assert (pics / "out" / "list.md").read_text(encoding="utf-8") == "new"
+    # any other mode wrote over the file without asking: now it asks, and is refused
+    for mode in ("overwrite", " replace", "REPLACE ", "x"):
+        with pytest.raises(toolkit.ToolError, match="needs your OK"):
+            toolkit.call("files", "write", {"path": "pictures/out/list.md", "text": "gone", "mode": mode})
+    with pytest.raises(toolkit.ToolError, match="mode is new, add or replace"):
+        toolkit.call("files", "write", {"path": "pictures/out/list.md", "text": "gone", "mode": "overwrite"}, yes)
+    assert (pics / "out" / "list.md").read_text(encoding="utf-8") == "new"
+    toolkit.call("files", "write", {"path": "pictures/out/list.md", "text": "+", "mode": " Add "})
+    assert (pics / "out" / "list.md").read_text(encoding="utf-8") == "new\n+"
     c1 = toolkit.call("files", "copy", {"path": "pictures/2026/cat.png", "to": "pictures/kept"})
     c2 = toolkit.call("files", "copy", {"path": "pictures/2026/cat.png", "to": "pictures/kept"})
     assert (c1["path"], c2["path"]) == ("pictures/kept/cat.png", "pictures/kept/cat (2).png")

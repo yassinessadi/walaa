@@ -50,12 +50,22 @@ def _text(v) -> str:
     return to_text(v)
 
 
+def shown(v) -> str:
+    """The addresses as they will be sent (the same parsing as message()), or the raw text if they don't parse."""
+    try:
+        return ", ".join(addresses(v))
+    except ToolError:
+        return ", ".join(str(x) for x in (v if isinstance(v, list) else [v]))
+
+
 def question(values: dict) -> str:
-    to = ", ".join(str(x) for x in (values.get("to") if isinstance(values.get("to"), list) else [values.get("to")]))
+    to = shown(values.get("to"))
+    # every address the email goes to is in the question: Cc was left out, so it could go to someone unseen
+    cc = f"\nCc: {shown(values.get('cc'))}" if values.get("cc") else ""
     attach = f"\nAttached: {values.get('attach')}" if values.get("attach") else ""
     body = _text(values.get("text") or "")
     body = body if len(body) <= 800 else body[:800] + "…"
-    return f"Send this email from your Gmail?\nTo: {to}\nSubject: {values.get('subject') or '(none)'}{attach}\n\n{body}"
+    return f"Send this email from your Gmail?\nTo: {to}{cc}\nSubject: {values.get('subject') or '(none)'}{attach}\n\n{body}"
 
 
 def message(values: dict) -> EmailMessage:
