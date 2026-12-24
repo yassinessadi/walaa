@@ -40,7 +40,7 @@ def test_load_skill_migrates_v1(tmp_path):
         json.dumps({"version": 1, "name": "x", "task": "x", "allowedHosts": [], "variables": {}, "steps": []}), encoding="utf-8"
     )
     skill = runner.load_skill(str(f))
-    assert skill["version"] == 6 and skill["ai"] is None
+    assert skill["version"] == 7 and skill["ai"] is None
 
 
 def test_dry_run_on_v1_skill(tmp_path, capsys):

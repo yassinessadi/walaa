@@ -1,6 +1,5 @@
 {
   "_about": "Arabic for Walaa's server messages and its Telegram bot. The English text is the key; {name} keeps a value. A text missing here stays in English. The app's own texts are in frontend/src/i18n/ar.ts.",
-
   "Only the owner can do this": "المالك وحده يستطيع فعل هذا",
   "You can look but not change anything (viewer): ask the owner for the member role": "يمكنك المشاهدة دون تغيير أي شيء (مشاهد): اطلب من المالك دور العضو",
   "Sign in first": "سجّل الدخول أولاً",
@@ -65,7 +64,6 @@
   "no picture": "لا صورة",
   "couldn't reach Telegram (no internet?)": "تعذّر الوصول إلى تيليغرام (لا إنترنت؟)",
   "That doesn't look like a bot token. It looks like 123456789:AAH…, from @BotFather.": "هذا لا يبدو رمز بوت. يبدو هكذا 123456789:AAH…، من ‎@BotFather.",
-
   "Here's what I can do:": "هذا ما أستطيع فعله:",
   "/status – what's running and what needs you": "/status – ما يعمل الآن وما ينتظرك",
   "/skills – your skills, with Run buttons": "/skills – مهاراتك، مع أزرار التشغيل",
@@ -87,7 +85,6 @@
   "Or just write what you want, in any language: “run my price watch”, “open google weather Rabat”,": "أو اكتب ببساطة ما تريده، بأي لغة: «شغّل مراقبة الأسعار»، «افتح طقس الرباط في google»،",
   "“every Monday remind me to pay the rent”. I'll propose one thing and wait for your tap.": "«كل اثنين ذكّرني بدفع الإيجار». سأقترح شيئاً واحداً وأنتظر لمستك.",
   "When a step needs your OK, I'll message you with buttons.": "عندما تحتاج خطوة موافقتك، سأراسلك بأزرار.",
-
   "What's running and what needs you": "ما يعمل الآن وما ينتظرك",
   "Your skills": "مهاراتك",
   "Run a skill now": "شغّل مهارة الآن",
@@ -108,7 +105,6 @@
   "Best anime, K-dramas or movies of a year": "أفضل أنمي أو دراما كورية أو أفلام لسنة",
   "Tools Walaa can use": "الأدوات التي تستطيع ولاء استخدامها",
   "What I can do": "ما أستطيع فعله",
-
   "just now": "الآن",
   "{n} min ago": "منذ {n} د",
   "{n} h ago": "منذ {n} س",
@@ -264,5 +260,23 @@
   "I couldn't save it: {err}": "لم أستطع حفظه: {err}",
   "weekdays": "أيام العمل",
   "daily": "يومياً",
-  "every day": "كل يوم"
+  "every day": "كل يوم",
+  "✓ I did it": "✓ فعلتها",
+  "🖐 {skill} · step {step} of {total}": "🖐 {skill} · الخطوة {step} من {total}",
+  "Show me: {what}": "أرني: {what}",
+  "Why: {why}": "السبب: {why}",
+  "Do it yourself in Walaa's browser on your computer, then press “I did it”. I'll learn it.": "نفّذها بنفسك في متصفح ولاء على حاسوبك، ثم اضغط «فعلتها». سأتعلمها.",
+  "I couldn't find it on the page": "لم أجدها في الصفحة",
+  "The page didn't move on, as it did when you showed me": "الصفحة لم تنتقل كما حدث عندما أريتني",
+  "Show me what comes next": "أرني ما يأتي بعد ذلك",
+  "After “{what}”": "بعد «{what}»",
+  "This skill is running: keep it when the run has ended.": "هذه المهارة تعمل الآن: احتفظ بالدرس عندما ينتهي التشغيل.",
+  "No such lesson": "لا يوجد درس بهذا الاسم",
+  "That step isn't in this skill": "هذه الخطوة ليست في هذه المهارة",
+  "Showing me needs a screen: this Walaa runs without one (Docker).": "الإرشاد يحتاج شاشة: ولاء هذه تعمل بدون شاشة (Docker).",
+  "the skill changed since you showed me: show me again": "تغيّرت المهارة منذ أن أريتني: أرني مرة أخرى",
+  "Walaa is watching: show me, then press “I did it” in Walaa": "ولاء تراقب: أرني، ثم اضغط «فعلتها» في ولاء",
+  "Walaa is watching · do the task, then press “Done, I finished” in Walaa": "ولاء تراقب · نفّذ المهمة، ثم اضغط «انتهيت» في ولاء",
+  "Showing me needs a screen: this Walaa runs without one (Docker). Use the Chrome extension.": "العرض يحتاج إلى شاشة: ولاء هذه تعمل بدونها (Docker). استخدم إضافة Chrome.",
+  "Walaa's browser is busy with a skill. Show me when it has finished.": "متصفح ولاء مشغول بمهارة. أرني عندما تنتهي."
 }

@@ -604,6 +604,22 @@ export interface Approval {
   stepUp?: boolean;
   /** A review: the value laid out for you to change before approving. */
   review?: Review;
+  /** “Show me this step”: you do it in Walaa's browser; approving means “I did it”. */
+  showMe?: { kind: "fix" | "add"; why: string };
+}
+
+/** What you showed while a skill ran, waiting for you to keep it (walaa/skills/showme.py). */
+export interface Lesson {
+  id: string;
+  skill: string;
+  /** fix: replaces step `step` · add: comes after step `step` */
+  kind: "fix" | "add";
+  step: number;
+  about: string;
+  steps: SkillStep[];
+  run: string;
+  elsewhere: number;
+  createdAt: string;
 }
 
 export type Cell = string | number | boolean | null;
@@ -815,6 +831,8 @@ export interface SkillStep {
   approvalReason?: string;
   skip?: boolean;
   skipReason?: string;
+  /** You showed this step while the skill ran. */
+  shown?: boolean;
 }
 
 export interface AiChange {
@@ -1571,6 +1589,10 @@ export const api = {
   setTeachPlan: (plan: { task: string; sites: string[]; minutes: number | null; when: string; cron: string | null }) =>
     call<TeachPlan>("POST", "/teach", plan),
   clearTeachPlan: () => call<unknown>("DELETE", "/teach"),
+  /** Teach in Walaa's own browser, without the extension. */
+  showTask: (url: string, task: string, sites: string[]) => call<{ opened: string }>("POST", "/teach/show", { url, task, sites }),
+  showing: () => call<{ showing: boolean; last: string | null; task: string }>("GET", "/teach/show"),
+  showDone: () => call<{ showing: boolean }>("POST", "/teach/show/done"),
   watch: () => call<WatchSession | null>("GET", "/watch"),
   find: (request: FindRequest) => call<Find>("POST", "/finds", request),
   startFind: (request: FindRequest) => call<FindJob>("POST", "/finds/start", request),
@@ -1594,6 +1616,11 @@ export const api = {
   search: (q: string, tab: SearchTab, page = 1, time = "", lang = "") =>
     call<SearchPage>("GET", `/search/web?${new URLSearchParams({ q, tab, page: String(page), time, lang })}`),
   searchSuggest: (q: string) => call<string[]>("GET", `/search/suggest?${new URLSearchParams({ q })}`),
+  teachAfter: (name: string, after: number, values: Record<string, string> = {}) =>
+    call<{ started: boolean; id: string }>("POST", `/skills/${encodeURIComponent(name)}/teach`, { after, values }),
+  lessons: (name: string) => call<{ lessons: Lesson[] }>("GET", `/skills/${encodeURIComponent(name)}/lessons`),
+  lessonChoice: (name: string, id: string, keep: boolean) =>
+    call<{ kept: boolean }>("POST", `/skills/${encodeURIComponent(name)}/lessons/${encodeURIComponent(id)}`, { keep }),
   setLanguage: (language: "en" | "ar") => call<{ language: "en" | "ar" }>("PUT", "/settings/language", { language }),
   searchTools: (q: string) => call<SearchTools>("GET", `/search/tools?${new URLSearchParams({ q })}`),
   /** Use a tool action with any values (lists and tables too): never a risky one, those need your yes. */

@@ -44,13 +44,37 @@ function Understood({
   showing,
   onShow,
   onReset,
+  onShown,
 }: {
   plan: TeachPlan | null;
   showing: boolean;
   onShow: (p: TeachPlan) => void;
   onReset: () => void;
+  onShown: (recording: string) => void;
 }) {
   const say = useNotify();
+  const [watching, setWatching] = useState(false);
+  // While Walaa's browser is open: ask the server whether you've finished.
+  useEffect(() => {
+    let was = false;
+    const check = () =>
+      api
+        .showing()
+        .then((s) => {
+          setWatching(s.showing);
+          if (was && !s.showing) {
+            if (s.last) {
+              say(tr("Got it. Your recording is picked below: press Make skill."));
+              onShown(s.last);
+            } else say(tr("I didn't see anything on the task's sites, so nothing was saved."), true);
+          }
+          was = s.showing;
+        })
+        .catch(() => {});
+    void check();
+    const timer = window.setInterval(check, 2000);
+    return () => window.clearInterval(timer);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [task, setTask] = useState(plan?.task ?? "");
   const [sites, setSites] = useState((plan?.sites ?? []).join(", "));
   const [minutes, setMinutes] = useState(plan?.minutes ? String(plan.minutes) : "");
@@ -99,6 +123,26 @@ function Understood({
       </Box>
     ) : null;
   const first = plan.sites[0];
+
+  async function showInWalaa() {
+    const site = sites
+      .split(",")
+      .map((x) => x.trim())
+      .filter(Boolean);
+    if (!site.length) return say(tr("Tell me which site the task starts on first."), true);
+    try {
+      const url = /^https?:\/\//.test(site[0]) ? site[0] : `https://${site[0]}`;
+      await api.showTask(
+        url,
+        task.trim(),
+        site.map((h) => h.replace(/^https?:\/\//, "").split("/")[0]),
+      );
+      setWatching(true);
+      say(tr("Walaa's browser is opening. Do the task there, then press Done, I finished."));
+    } catch (err) {
+      say(messageOf(err), true);
+    }
+  }
 
   return (
     <Paper variant="outlined" sx={{ p: 2.5 }}>
@@ -157,6 +201,35 @@ function Understood({
           <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
             {tr("Now show me")}
           </Typography>
+          {watching ? (
+            <Alert
+              severity="info"
+              sx={{ my: 1 }}
+              action={
+                <Button color="inherit" size="small" variant="outlined" onClick={() => void api.showDone().catch(() => {})}>
+                  {tr("Done, I finished")}
+                </Button>
+              }
+            >
+              {tr("I'm watching in Walaa's browser window. Do the task there the way you always do it, then press Done.")}
+            </Alert>
+          ) : (
+            <Stack spacing={0.5} sx={{ my: 1 }}>
+              <Box>
+                <Button variant="contained" onClick={showInWalaa}>
+                  {tr("Show me in Walaa's browser")}
+                </Button>
+              </Box>
+              <Typography variant="body2" color="text.secondary">
+                {tr("It opens {site}. Nothing to install; your sign-ins in Walaa's browser stay.", {
+                  site: first || tr("the site"),
+                })}
+              </Typography>
+            </Stack>
+          )}
+          <Typography variant="body2" sx={{ fontWeight: 600, mt: 1.5 }}>
+            {tr("Or with the Chrome extension:")}
+          </Typography>
           <Box component="ol" sx={{ pl: 2.5, my: 1, "& li": { mb: 0.5 } }}>
             <li>{tr("In Chrome, open {site} where the task starts.", { site: first || tr("the site") })}</li>
             <li>
@@ -180,7 +253,17 @@ function Understood({
 }
 
 /** Pick one or two recordings of the same task, and make a skill from them. */
-function Recordings({ health, plan, picked: initial }: { health: Health | null; plan: TeachPlan | null; picked: string[] }) {
+function Recordings({
+  health,
+  plan,
+  picked: initial,
+  justShown,
+}: {
+  health: Health | null;
+  plan: TeachPlan | null;
+  picked: string[];
+  justShown: string | null;
+}) {
   const say = useNotify();
   const navigate = useNavigate();
   const [recs, setRecs] = useState<Recording[]>([]);
@@ -205,6 +288,10 @@ function Recordings({ health, plan, picked: initial }: { health: Health | null; 
     return () => window.clearInterval(timer);
   }, [load]);
   useEffect(() => setPicked((p) => p.filter((id) => recs.some((r) => r.id === id))), [recs]);
+  useEffect(() => {
+    if (!justShown) return;
+    void load().then(() => setPicked((p) => (p.includes(justShown) ? p : [...p.slice(-1), justShown])));
+  }, [justShown, load]);
 
   const toggle = (id: string) =>
     setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...(p.length >= 2 ? p.slice(1) : p), id]));
@@ -354,6 +441,7 @@ export default function Teach() {
   const [busy, setBusy] = useState(false);
   const [plan, setPlan] = useState<TeachPlan | null>(state.task && state.hosts ? { task: state.task, sites: state.hosts } : null);
   const [showing, setShowing] = useState(false);
+  const [justShown, setJustShown] = useState<string | null>(null);
 
   useEffect(() => {
     api
@@ -535,8 +623,9 @@ export default function Teach() {
               setShowing(true);
             }}
             onReset={reset}
+            onShown={setJustShown}
           />
-          <Recordings health={health} plan={plan} picked={state.recordings ?? []} />
+          <Recordings health={health} plan={plan} picked={state.recordings ?? []} justShown={justShown} />
         </Stack>
       </Box>
     </Stack>

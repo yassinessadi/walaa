@@ -14,7 +14,9 @@
 
 ### Learn a task by watching once
 
-Press **Teach a task**, then do the job once in Chrome with the Walaa extension: fill a form, search a site, copy an order. Walaa turns it into a **skill**: readable steps you can edit, with the values that change (a name, an amount) as inputs. It runs the skill again with Playwright, by code and never by mouse position. It refuses other sites and stops for your OK before any send, pay or delete button. Password and card fields are never recorded.
+Press **Teach a task**, say what you want in your own words, then do the job once, either in **Walaa's own browser** (nothing to install: **Show me in Walaa's browser**) or in Chrome with the Walaa extension: fill a form, search a site, copy an order. Walaa turns it into a **skill**: readable steps you can edit, with the values that change (a name, an amount) as inputs. It runs the skill again with Playwright, by code and never by mouse position. It refuses other sites and stops for your OK before any send, pay or delete button. Password and card fields are never recorded.
+
+**Show me this step.** When a step doesn't work while a skill runs (a button moved, a page changed), Walaa doesn't just fail: it asks in **Needs you** (and Telegram) for you to do that step yourself in its browser window, which says "Walaa is watching". Press **I did it** and the run goes on. What you showed waits on the skill's page as a lesson: **Keep it in the skill** or **Throw it away**. **Teach it more** on the skill page runs the skill up to a step you choose, then learns what you show it next, so a skill can grow one step at a time. It works for any task, not only forms. Only the skill's own sites are recorded, and secret fields stay yours to type.
 
 ### Blocs: small programs in plain words
 

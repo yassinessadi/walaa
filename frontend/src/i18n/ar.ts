@@ -677,7 +677,7 @@ const ar: Dict = {
   "Click the Walaa icon. I've filled in the task and sites; press": "اضغط أيقونة ولاء. ملأت المهمة والمواقع؛ اضغط",
   "Start watching": "ابدأ المراقبة",
   "Do the task, then press": "نفّذ المهمة، ثم اضغط",
-  "Done, I finished": "تم، انتهيت",
+  "Done, I finished": "انتهيت",
   "Do it once more with different values (another search, another order).": "نفّذها مرة أخرى بقيم مختلفة (بحث آخر، طلب آخر).",
   "This page turns dark while I watch, so you always know I'm recording.":
     "تصبح هذه الصفحة داكنة أثناء مراقبتي، لتعرف دائماً أنني أسجّل.",
@@ -1250,6 +1250,43 @@ const ar: Dict = {
     other: "{n} إجراء",
     zero: "لا إجراءات",
   },
+  "step {n} of {total}": "الخطوة {n} من {total}",
+  "line {n}": "السطر {n}",
+  "Show me this step": "أرني هذه الخطوة",
+  "Show me what comes next": "أرني ما يأتي بعد ذلك",
+  "Do it yourself in Walaa's browser window (it says “Walaa is watching”), then press “I did it”. I learn what you did; you keep it in the skill after the run.":
+    "نفّذها بنفسك في نافذة متصفح ولاء (يظهر فيها «ولاء تراقب»)، ثم اضغط «فعلتها». أتعلم ما فعلته؛ وتحتفظ به في المهارة بعد التشغيل.",
+  "I did it": "فعلتها",
+  "Why: {why}": "السبب: {why}",
+  "I couldn't find it on the page": "لم أجدها في الصفحة",
+  "The page didn't move on, as it did when you showed me": "الصفحة لم تنتقل كما حدث عندما أريتني",
+  "you showed me how": "أنت أريتني كيف",
+  "Kept: the skill does it your way now.": "احتُفظ به: المهارة تفعلها بطريقتك الآن.",
+  "Thrown away. The skill didn't change.": "تم التجاهل. المهارة لم تتغير.",
+  "What you showed me": "ما أريتني إياه",
+  "Instead of step {n}: “{what}”": "بدلاً من الخطوة {n}: «{what}»",
+  "After step {n}: “{what}”": "بعد الخطوة {n}: «{what}»",
+  "{n} step(s) on sites this skill doesn't use weren't kept.": "{n} خطوة على مواقع لا تستخدمها هذه المهارة لم تُحفظ.",
+  "Keep it in the skill": "احتفظ به في المهارة",
+  "Throw it away": "تجاهله",
+  "Walaa's browser is opening. When it asks in Needs you, show me what comes next.":
+    "متصفح ولاء يُفتح. عندما يسألك في «بانتظارك»، أرني ما يأتي بعد ذلك.",
+  "Teach it more": "علّمها المزيد",
+  "It runs up to the step you choose, then waits for you to show what comes next in its browser. If a step doesn't work while it runs, it asks you to show it too.":
+    "تعمل حتى الخطوة التي تختارها، ثم تنتظرك لتريها ما يأتي بعد ذلك في متصفحها. وإذا لم تنجح خطوة أثناء التشغيل، تطلب منك أن تريها إياها أيضاً.",
+  "After step": "بعد الخطوة",
+  "Show me": "أرني",
+  "Got it. Your recording is picked below: press Make skill.": "فهمت. تسجيلك محدّد في الأسفل: اضغط «اصنع مهارة».",
+  "I didn't see anything on the task's sites, so nothing was saved.": "لم أرَ شيئاً على مواقع المهمة، لذلك لم يُحفظ شيء.",
+  "Tell me which site the task starts on first.": "أخبرني أولاً بالموقع الذي تبدأ منه المهمة.",
+  "Walaa's browser is opening. Do the task there, then press Done, I finished.":
+    "متصفح ولاء يُفتح. نفّذ المهمة فيه، ثم اضغط «انتهيت».",
+  "I'm watching in Walaa's browser window. Do the task there the way you always do it, then press Done.":
+    "أنا أراقب في نافذة متصفح ولاء. نفّذ المهمة هناك كما تفعلها دائماً، ثم اضغط «انتهيت».",
+  "Show me in Walaa's browser": "أرني في متصفح ولاء",
+  "It opens {site}. Nothing to install; your sign-ins in Walaa's browser stay.":
+    "يفتح {site}. لا شيء لتثبيته، وتبقى تسجيلات دخولك في متصفح ولاء.",
+  "Or with the Chrome extension:": "أو بإضافة Chrome:",
 };
 
 export default ar;

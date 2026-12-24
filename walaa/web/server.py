@@ -991,6 +991,7 @@ def begin_run(
     ask_each: bool = False,
     start_at: int = 1,
     start_url: str | None = None,
+    teach_after: int | None = None,
 ) -> dict:
     """Start a skill in the background. Used by the dashboard, Telegram and Claude Desktop.
     Steps that need your OK wait for you in the dashboard (and Telegram, if connected)."""
@@ -1014,6 +1015,8 @@ def begin_run(
         "startAt": start_at,
         "startUrl": start_url,
     }
+    if teach_after is not None:
+        entry["teachAfter"] = teach_after
     threading.Thread(target=schedules.run_entry, args=(entry, lambda line: print(line, flush=True)), daemon=True).start()
     return {"started": True, "id": entry["id"], "skill": skill["name"], "task": skill.get("task")}
 
@@ -1071,6 +1074,56 @@ def resume(run_id: str, body: Resume):
     return resume_run(run_id, body.show, body.ask_each, body.source)
 
 
+class Teach(BaseModel):
+    after: int = Field(ge=1, le=500)  # show what comes after this step
+    values: dict[str, str] = {}
+
+
+@app.post("/skills/{name}/teach")
+def teach_more(name: str, body: Teach):
+    """Run the skill up to a step, then wait for you to show what comes next (showme.py)."""
+    from walaa.skills.runner import headless_only
+
+    if headless_only():
+        raise HTTPException(400, "Showing me needs a screen: this Walaa runs without one (Docker).")
+    skill = load_skill(name)
+    if body.after > len(skill["steps"]):
+        raise HTTPException(400, "That step isn't in this skill")
+    return begin_run(skill["name"], body.values, True, 30, "dashboard", teach_after=body.after)
+
+
+@app.get("/skills/{name}/lessons")
+def lessons(name: str):
+    """What you showed while it ran, waiting for you to keep it or throw it away."""
+    from walaa.skills import showme
+
+    load_skill(name)
+    return {"lessons": showme.list_lessons(name)}
+
+
+class LessonChoice(BaseModel):
+    keep: bool
+
+
+@app.post("/skills/{name}/lessons/{lesson_id}")
+def lesson_choice(name: str, lesson_id: str, body: LessonChoice):
+    """Keep a lesson in the skill, or throw it away."""
+    from walaa.skills import schedules, showme
+
+    load_skill(name)
+    try:
+        if not body.keep:
+            showme.discard(name, lesson_id)
+            return {"kept": False}
+        if schedules.RUN_LOCK.locked() and (schedules.ACTIVE.get("run") or {}).get("skill") == name:
+            raise HTTPException(409, "This skill is running: keep it when the run has ended.")
+        return {"kept": True, "skill": showme.keep(name, lesson_id)}
+    except KeyError:
+        raise HTTPException(404, "No such lesson")
+    except (showme.Outdated, ValueError) as err:
+        raise HTTPException(409, str(err))
+
+
 class SignIn(BaseModel):
     url: str = Field(min_length=8, max_length=500, pattern=r"^https?://")
 
@@ -1099,6 +1152,74 @@ def sign_in(body: SignIn):
 
     threading.Thread(target=run, daemon=True).start()
     return {"opened": body.url}
+
+
+class ShowTask(BaseModel):
+    url: str = Field(min_length=8, max_length=500, pattern=r"^https?://")
+    task: str = Field("", max_length=200)
+    sites: list[str] = Field([], max_length=6)
+
+
+SHOWING = {"on": False, "last": None, "task": ""}
+
+
+@app.post("/teach/show")
+def show_task(body: ShowTask):
+    """Teach without the extension: open Walaa's browser where the task starts and watch you
+    do it there (only on these sites). It becomes a recording, like the extension's."""
+    from walaa.skills import schedules, showme
+    from walaa.skills.runner import headless_only
+
+    if headless_only():
+        raise HTTPException(400, "Showing me needs a screen: this Walaa runs without one (Docker). Use the Chrome extension.")
+    sites = [s.strip().lower() for s in body.sites if re.fullmatch(r"[a-z0-9.-]+(:\d+)?", s.strip().lower())]
+    if not schedules.RUN_LOCK.acquire(blocking=False):
+        raise HTTPException(409, "Walaa's browser is busy with a skill. Show me when it has finished.")
+    showme.SHOW_DONE.unlink(missing_ok=True)
+    SHOWING.update(on=True, last=None, task=body.task)
+    cmd = [sys.executable, "-m", "walaa", "show", body.url, "--task", body.task]
+    for s in sites:
+        cmd += ["--host", s]
+
+    def run():
+        try:
+            out = subprocess.run(
+                cmd,
+                cwd=ROOT,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+            )
+            for line in (out.stdout or "").splitlines():
+                print(line, flush=True)
+                if line.startswith("RECORDING "):
+                    SHOWING["last"] = line.split()[1]
+            if out.returncode not in (0, 1):
+                print((out.stderr or "").strip()[-800:], flush=True)
+        finally:
+            SHOWING["on"] = False
+            schedules.RUN_LOCK.release()
+
+    threading.Thread(target=run, daemon=True).start()
+    return {"opened": body.url}
+
+
+@app.get("/teach/show")
+def showing_now():
+    return {"showing": SHOWING["on"], "last": SHOWING["last"], "task": SHOWING["task"]}
+
+
+@app.post("/teach/show/done")
+def show_done():
+    """The "Done, I finished" button: Walaa saves what you showed and closes its window."""
+    from walaa.skills import showme
+
+    if SHOWING["on"]:
+        showme.SHOW_DONE.parent.mkdir(parents=True, exist_ok=True)
+        showme.SHOW_DONE.write_text("done", encoding="utf-8")
+    return {"showing": SHOWING["on"]}
 
 
 @app.get("/tools")

@@ -74,14 +74,14 @@ def test_harmless_clicks_do_not(label):
 
 def test_new_skills_are_current_version(rec):
     skill = sk.build_skill([rec()], "x")
-    assert skill["version"] == sk.SKILL_VERSION == 6
+    assert skill["version"] == sk.SKILL_VERSION == 7
     assert skill["ai"] is None
 
 
 def test_migrate_v1():
     old = {"version": 1, "name": "x", "steps": [], "variables": {}}
     new = sk.migrate(old)
-    assert new["version"] == 6 and new["ai"] is None and new["warnings"] == []
+    assert new["version"] == 7 and new["ai"] is None and new["warnings"] == []
     assert sk.migrate(new) == new  # idempotent
 
 
@@ -150,7 +150,7 @@ def test_runs_must_agree_to_expect_a_page_change():
 
 
 def test_migrate_v2_to_v3():
-    assert sk.migrate({"version": 2, "ai": None, "warnings": []})["version"] == 6
+    assert sk.migrate({"version": 2, "ai": None, "warnings": []})["version"] == 7
 
 
 def test_risky_steps_are_marked_and_locked(rec):
@@ -189,7 +189,7 @@ def test_migrate_marks_rule_based_checkpoints_risky():
     }
     new = sk.migrate(old)
     assert [bool(s.get("risky")) for s in new["steps"]] == [True, False, True, False]
-    assert new["minutesSaved"] is None and new["version"] == 6
+    assert new["minutesSaved"] is None and new["version"] == 7
 
 
 # ------------------------------------------------------------------ clear-the-box clicks

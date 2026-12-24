@@ -310,6 +310,17 @@ RESULT_WORDS = {"done": "✓ Done", "failed": "✗ Failed", "waiting": "⏸ Wait
 
 
 def approval_text(a: dict) -> str:
+    if a.get("showMe"):
+        lines = [
+            f"🖐 {a['skill']} · step {a['step']} of {a['total']}",
+            "",
+            f"Show me: {a['description'].rstrip('.')}",
+            f"Why: {a['showMe'].get('why') or a.get('reason') or ''}",
+            "Do it yourself in Walaa's browser on your computer, then press “I did it”. I'll learn it.",
+        ]
+        if a.get("expiresAt"):
+            lines += ["", f"I'll wait until {local_time(a['expiresAt'])}."]
+        return "\n".join(lines)
     lines = [f"⏸ {a['skill']} · step {a['step']} of {a['total']}", "", f"Go ahead: {a['description'].rstrip('.')}?"]
     if a.get("reason"):
         lines.append(f"Why I'm asking: {a['reason']}")
@@ -1045,7 +1056,12 @@ class Bot:
                 self.sent[approval_id] = self.send(
                     approval_text(a),
                     buttons=[
-                        [{"text": "✓ Approve", "callback_data": f"ap:{approval_id}:approve"}],
+                        [
+                            {
+                                "text": "✓ I did it" if a.get("showMe") else "✓ Approve",
+                                "callback_data": f"ap:{approval_id}:approve",
+                            }
+                        ],
                         [
                             {"text": "Skip this step", "callback_data": f"ap:{approval_id}:skip"},
                             {"text": "■ Stop the run", "callback_data": f"ap:{approval_id}:stop"},

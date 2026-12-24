@@ -1,4 +1,5 @@
 import DoneOutlined from "@mui/icons-material/DoneOutlined";
+import PanToolOutlined from "@mui/icons-material/PanToolOutlined";
 import SkipNextOutlined from "@mui/icons-material/SkipNextOutlined";
 import StopCircleOutlined from "@mui/icons-material/StopCircleOutlined";
 import { Alert, Box, Button, Card, CardActions, CardContent, Chip, Stack, TextField, Typography } from "@mui/material";
@@ -49,10 +50,22 @@ export function Question({ a, onDone }: { a: Approval; onDone: () => void }) {
           <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
             {a.skill}
           </Typography>
-          <Chip size="small" label={a.total ? `step ${a.step} of ${a.total}` : `line ${a.step}`} />
+          <Chip
+            size="small"
+            label={a.total ? t("step {n} of {total}", { n: a.step, total: a.total }) : t("line {n}", { n: a.step })}
+          />
           {a.source && <Chip size="small" variant="outlined" label={a.source} />}
           {a.ownerOnly && <Chip size="small" color="warning" label={t("owner only")} />}
         </Stack>
+        {a.showMe && (
+          <Alert severity="info" icon={<PanToolOutlined />} sx={{ mb: 1.5 }}>
+            <b>{a.showMe.kind === "add" ? t("Show me what comes next") : t("Show me this step")}</b>
+            <br />
+            {t(
+              "Do it yourself in Walaa's browser window (it says “Walaa is watching”), then press “I did it”. I learn what you did; you keep it in the skill after the run.",
+            )}
+          </Alert>
+        )}
         <Typography sx={{ mb: 1, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }} dir="auto">
           {a.description}
         </Typography>
@@ -63,7 +76,7 @@ export function Question({ a, onDone }: { a: Approval; onDone: () => void }) {
         )}
         {a.reason && (
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-            {t("Why it asks: {reason}", { reason: a.reason })}
+            {a.showMe ? t("Why: {why}", { why: t(a.reason) }) : t("Why it asks: {reason}", { reason: a.reason })}
           </Typography>
         )}
         {a.review && draft && <ReviewEditor review={a.review} draft={draft} onChange={setDraft} disabled={busy} />}
@@ -124,7 +137,7 @@ export function Question({ a, onDone }: { a: Approval; onDone: () => void }) {
           disabled={busy || locked || (!!a.stepUp && (!password || (local && !username)))}
           onClick={() => decide("approve")}
         >
-          {a.review ? t("Looks good, go on") : t("Yes, do it")}
+          {a.showMe ? t("I did it") : a.review ? t("Looks good, go on") : t("Yes, do it")}
         </Button>
         <Button startIcon={<SkipNextOutlined />} disabled={busy || locked} onClick={() => decide("skip")}>
           {a.review ? t("Use none of it") : t("Skip this step")}

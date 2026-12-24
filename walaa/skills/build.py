@@ -31,7 +31,7 @@ from walaa import SKILLS
 # day, instead of the exact item clicked while recording. A "read" step ("name",
 # "label") brings back the text of an element each run (a price, a status…).
 # Older files are upgraded by migrate().
-SKILL_VERSION = 6
+SKILL_VERSION = 7
 
 # Clicks on buttons with these words always wait for your OK.
 RISKY = re.compile(
@@ -157,6 +157,8 @@ def migrate(skill: dict) -> dict:
         skill["version"] = 5
     if skill["version"] < 6:
         skill["version"] = 6  # "pick" and "read" are optional: old steps simply have none
+    if skill["version"] < 7:
+        skill["version"] = 7  # "shown" (a step you showed while it ran) is optional too
     return skill
 
 

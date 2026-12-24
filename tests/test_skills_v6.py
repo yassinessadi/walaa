@@ -47,7 +47,7 @@ def test_a_long_title_in_a_list_becomes_result_n():
     step = s["steps"][1]
     assert step["pick"] == {"items": "css=#results > li", "inner": "css=a", "index": 2}
     assert step["description"].startswith("Open result #2 in the list (last time: “Top 10")
-    assert s["version"] == sk.SKILL_VERSION == 6
+    assert s["version"] == sk.SKILL_VERSION == 7
 
 
 @pytest.mark.parametrize(
@@ -119,7 +119,7 @@ def test_task_names_are_cut_between_words():
 
 
 def test_v5_skills_are_upgraded():
-    assert sk.migrate({"version": 5, "steps": [], "warnings": []})["version"] == 6
+    assert sk.migrate({"version": 5, "steps": [], "warnings": []})["version"] == 7
 
 
 # ------------------------------------------------------------------ in a real browser

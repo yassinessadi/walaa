@@ -51,7 +51,7 @@ def test_slips_are_skipped_with_a_reason_and_need_no_variable():
     assert "changed right after" in skipped[2] and "twice" in skipped[8] and "Clears" in skipped[9]
     assert list(s["variables"]) == ["search"] and s["variables"]["search"]["default"] == "best anime 2026 isekai"
     assert s["steps"][1]["value"] == "best anime 2026"  # kept as it was, ready if you bring it back
-    assert s["steps"][5]["label"] == "Top 10 Isekai" and s["version"] == 6
+    assert s["steps"][5]["label"] == "Top 10 Isekai" and s["version"] == 7
     assert any("skipped 4 step" in w for w in s["warnings"])
     assert "~~" in sk.to_markdown(s)
 
@@ -110,7 +110,7 @@ def test_old_skills_lose_ai_checkpoints_on_typing_only():
     }
     new = sk.migrate(json.loads(json.dumps(old)))
     assert [bool(st.get("needsApproval")) for st in new["steps"]] == [False, False, True, True, True, True]
-    assert new["version"] == 6 and "2 typing or search step" in new["warnings"][0]
+    assert new["version"] == 7 and "2 typing or search step" in new["warnings"][0]
 
 
 def test_runner_knows_a_search_that_was_already_showing():

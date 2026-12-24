@@ -47,6 +47,7 @@ def create(
     run: str | None = None,
     review: tuple[str, object] | None = None,
     owner_only: bool = False,
+    show_me: dict | None = None,
 ) -> dict:
     """A question waiting for a person. With review=(title, value), the person also sees the
     value laid out (review.py) and may change it before approving."""
@@ -76,6 +77,9 @@ def create(
         approval["ownerOnly"] = True  # e.g. an SSH command: members can't answer it
         if accounts.has_accounts():
             approval["stepUp"] = True  # and approving it needs the owner's password again
+    if show_me:
+        # "show me this step": you do it in Walaa's browser, approve = "I did it" (showme.py)
+        approval["showMe"] = {"kind": show_me["kind"], "why": str(show_me.get("why") or "")[:300]}
     if run:
         approval["run"] = run  # the bloc run asking (so the editor shows its own questions)
     if review is not None:

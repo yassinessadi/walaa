@@ -9,6 +9,7 @@ import { plural } from "../words";
 import { AiChanges, EditInWords, ExtendCard, ScheduleCard, TimeCard, TrackRecord } from "./skill/Cards";
 import DeleteSkillsDialog from "./skill/DeleteSkillsDialog";
 import RunDialog from "./skill/RunDialog";
+import { LessonsCard, TeachMoreCard } from "./skill/Lessons";
 import StepsCard from "./skill/StepsCard";
 import { t } from "../i18n";
 
@@ -128,10 +129,12 @@ export default function Skill() {
         }}
       >
         <Stack spacing={2}>
+          <LessonsCard skill={skill} onKept={setSkill} />
           <StepsCard skill={skill} onChanged={setSkill} />
           <AiChanges skill={skill} />
         </Stack>
         <Stack spacing={2}>
+          <TeachMoreCard skill={skill} />
           <ScheduleCard skill={skill} schedules={schedules} onChanged={load} />
           <EditInWords skill={skill} health={health} onChanged={setSkill} />
           <ExtendCard skill={skill} />

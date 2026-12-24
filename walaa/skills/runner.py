@@ -269,6 +269,65 @@ def headless_only() -> bool:
     return os.environ.get("WALAA_HEADLESS_ONLY", "").strip() in ("1", "true", "yes")
 
 
+def open_window(p, use_chromium: bool = False):
+    """Walaa's own browser (its profile, so sign-ins stay), with a window."""
+    launch = dict(headless=False, no_viewport=True)
+    try:
+        return p.chromium.launch_persistent_context(str(PROFILE), **launch, **({} if use_chromium else {"channel": "chrome"}))
+    except Exception:
+        return p.chromium.launch_persistent_context(str(PROFILE), **launch)
+
+
+def show_task(url: str, task: str, hosts: list, use_chromium: bool = False, wait_s: float = 30 * 60) -> str | None:
+    """Teach without the extension: open Walaa's browser on the site, watch what you do there
+    (only on the task's sites, never a secret field's value), and save it as a recording when you
+    press "Done, I finished" in the app or close the window. Returns the recording's id."""
+    from playwright.sync_api import sync_playwright
+
+    from walaa.skills import showme
+
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise SystemExit("Give an http(s) address, like https://www.youtube.com")
+    if headless_only():
+        raise SystemExit("Showing me needs a window, and this Walaa runs without a screen (Docker).")
+    hosts = [h for h in dict.fromkeys([*(h.strip().lower() for h in hosts if h.strip()), parsed.netloc.lower()])]
+    showme.SHOW_DONE.unlink(missing_ok=True)
+    started = int(time.time() * 1000)
+    with sync_playwright() as p:
+        context = open_window(p, use_chromium)
+        closed = []
+        context.on("close", lambda _: closed.append(True))
+        page = context.pages[0] if context.pages else context.new_page()
+        watcher = showme.Watcher(context, hosts)
+        page.goto(url, wait_until="domcontentloaded")
+        from walaa.core.i18n import tr
+
+        watcher.start(tr("Walaa is watching · do the task, then press “Done, I finished” in Walaa"))
+        print(f"👀 Do the task in the window that opened ({', '.join(hosts)}), then press Done in Walaa.", flush=True)
+        end = time.monotonic() + wait_s
+        while not closed and not showme.SHOW_DONE.exists() and time.monotonic() < end:
+            try:
+                (context.pages[-1] if context.pages else page).wait_for_timeout(400)  # lets the page's events in
+            except Exception:
+                break
+        raw, elsewhere = watcher.stop(), watcher.elsewhere
+        if not closed:
+            try:
+                context.close()
+            except Exception:
+                pass
+    showme.SHOW_DONE.unlink(missing_ok=True)
+    if not any(s.get("action") != "navigated" for s in raw):
+        print("Nothing was shown: no recording saved.", flush=True)
+        return None
+    recording = showme.as_recording(task, url, hosts, raw, elsewhere, started)
+    showme.save_recording(recording)
+    print(f'✓ Saved "{recording["task"]}" · {len(recording["steps"])} steps', flush=True)
+    print(f"RECORDING {recording['id']}", flush=True)
+    return recording["id"]
+
+
 def sign_in(url: str, use_chromium: bool = False, wait_s: float = 15 * 60) -> str:
     """Open Walaa's own browser on a site so you sign in yourself, once. Skills then run
     signed in, without Walaa ever seeing or keeping your password. Closes when you close it."""
@@ -281,13 +340,7 @@ def sign_in(url: str, use_chromium: bool = False, wait_s: float = 15 * 60) -> st
             "Signing in needs a window, and this Walaa runs without a screen (Docker). Sign in with the Windows install."
         )
     with sync_playwright() as p:
-        launch = dict(headless=False, no_viewport=True)
-        try:
-            context = p.chromium.launch_persistent_context(
-                str(PROFILE), **launch, **({} if use_chromium else {"channel": "chrome"})
-            )
-        except Exception:
-            context = p.chromium.launch_persistent_context(str(PROFILE), **launch)
+        context = open_window(p, use_chromium)
         page = context.pages[0] if context.pages else context.new_page()
         page.goto(url, wait_until="domcontentloaded")
         print(f"🔑 Sign in to {urlparse(url).netloc} in the window that opened, then close the window.", flush=True)
@@ -350,9 +403,12 @@ def run_skill(
     start_at: int = 1,
     start_url: str | None = None,
     ask_each: bool = False,
+    teach_after: int | None = None,
 ) -> str:
     """Run a skill. start_at/start_url resume it at a step (on the page that step was on);
-    ask_each asks for your OK before every step, not only the risky ones."""
+    ask_each asks for your OK before every step, not only the risky ones; teach_after asks you
+    to show what comes after that step (showme.py), as does any step that can't be done when
+    the browser is on screen and someone may answer."""
     if headless_only():
         headless = True
     skill = load_skill(name)
@@ -397,7 +453,58 @@ def run_skill(
         except Exception:
             context = p.chromium.launch_persistent_context(str(PROFILE), **launch)
         page = context.pages[0] if context.pages else context.new_page()
+        watcher = None
+        if not headless and not interactive and wait_approvals_s > 0:
+            try:
+                from walaa.skills.showme import Watcher
+
+                watcher = Watcher(context, skill["allowedHosts"])
+            except Exception as err:  # the run still works, only without "show me"
+                print(f"! I can't watch this window ({err}): a step that fails will stop the run.", flush=True)
+
+        def show_me(kind: str, i: int, s: dict, why: str, entry: dict, asked: str | None = None) -> str:
+            """Ask you to do it yourself in this window, watch, and keep what you showed as a
+            lesson. Returns approve (you did it) / skip / stop / expired."""
+            nonlocal page
+            from walaa.core import approvals
+            from walaa.core.i18n import tr
+            from walaa.skills import showme
+
+            banner = tr("Walaa is watching: show me, then press “I did it” in Walaa")
+            watcher.start(banner)
+            a = approvals.create(
+                skill["name"],
+                i,
+                total,
+                asked or s["description"],
+                why,
+                values,
+                source,
+                wait_approvals_s,
+                show_me={"kind": kind, "why": why},
+            )
+            entry["approval"] = a["id"]
+            print(f"🖐 {i}/{total} {why}: show me in the browser, then press “I did it” in Walaa.", flush=True)
+            decision = approvals.wait(
+                a["id"], sleep=lambda sec: (context.pages[-1] if context.pages else page).wait_for_timeout(sec * 1000)
+            )
+            raw = watcher.stop()
+            if context.pages:
+                page = context.pages[-1]  # you may have opened a tab: go on where you finished
+            if decision == "approve":
+                steps = showme.to_steps(raw, skill["allowedHosts"], values)
+                if steps:
+                    lesson = showme.save(skill["name"], kind, i, steps, log_id, s["description"], watcher.elsewhere)
+                    entry["lesson"] = lesson["id"]
+                    log.setdefault("lessons", []).append(lesson["id"])
+                    print(f"📝 I learned {len(steps)} step(s) from you. Keep them in the skill's page.", flush=True)
+                if watcher.elsewhere:
+                    print(f"   ({watcher.elsewhere} step(s) on other sites weren't kept.)", flush=True)
+            return decision
+
         start_at = max(1, min(int(start_at or 1), total or 1))
+        if teach_after is not None and not watcher:
+            print("! Showing me new steps needs the browser on screen and the Walaa app to answer in.", flush=True)
         if start_at > 1:
             log["resumedAt"] = start_at
             print(f"↻ Going on from step {start_at}: {skill['steps'][start_at - 1]['description']}")
@@ -486,6 +593,15 @@ def run_skill(
                         print(f"✗ {n} {s['description']}: I couldn't find it on the page.")
                         entry["result"], status = "not-found", "failed"
                         entry["screenshot"] = screenshot(page, log_id, i)
+                        if watcher and not s.get("secret"):
+                            decision = show_me("fix", i, s, "I couldn't find it on the page", entry)
+                            if decision in ("approve", "skip"):
+                                entry["result"], status = ("shown" if decision == "approve" else "skipped"), "done"
+                                settle(page, quiet_ms=1500)
+                                continue
+                            if decision == "stop":
+                                entry["result"], status = "stopped-by-you", "stopped"
+                            break
                         if (
                             not interactive
                             or ask("  Do it yourself in the browser, then press Enter to continue (or type q to stop): ") == "q"
@@ -523,6 +639,15 @@ def run_skill(
                             print(f"✗ {n} {s['description']}: the page didn't move on, as it did when you showed me.")
                             entry["result"], status = "no-effect", "failed"
                             entry["screenshot"] = screenshot(page, log_id, i)
+                            if watcher:
+                                decision = show_me("fix", i, s, "The page didn't move on, as it did when you showed me", entry)
+                                if decision in ("approve", "skip"):
+                                    entry["result"], status = ("shown" if decision == "approve" else "skipped"), "done"
+                                    settle(page, quiet_ms=1500)
+                                    continue
+                                if decision == "stop":
+                                    entry["result"], status = "stopped-by-you", "stopped"
+                                break
                             if (
                                 not interactive
                                 or ask("  Finish it yourself in the browser, then press Enter to continue (or type q to stop): ")
@@ -536,6 +661,11 @@ def run_skill(
                         settle(page, quiet_ms=1500)
                 entry.setdefault("result", "done")
                 print(f"✓ {n} {s['description']}")
+                if watcher and teach_after == i:
+                    decision = show_me("add", i, s, "Show me what comes next", entry, f"After “{s['description']}”")
+                    if decision not in ("approve", "skip"):
+                        status = "stopped" if decision == "stop" else status
+                        break
         except Exception as err:
             status = "failed"
             log["error"] = str(err)

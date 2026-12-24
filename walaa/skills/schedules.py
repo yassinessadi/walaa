@@ -162,6 +162,8 @@ def command_for(entry: dict) -> list:
         cmd += ["--from", str(entry["startAt"])] + (["--from-url", entry["startUrl"]] if entry.get("startUrl") else [])
     if entry.get("askEach"):
         cmd.append("--ask-each")
+    if entry.get("teachAfter"):
+        cmd += ["--teach-after", str(int(entry["teachAfter"]))]
     if entry.get("headless", True):
         cmd.append("--headless")
     for k, v in entry.get("values", {}).items():

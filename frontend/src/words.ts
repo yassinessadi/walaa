@@ -82,6 +82,7 @@ export function friendlyResult(result: string | null | undefined): string {
     "waiting-approval": "it waited for your OK",
     "approval-expired": "nobody answered in time",
     "skipped-slip": "skipped, as you chose",
+    shown: "you showed me how",
   };
   const known = words[result ?? ""];
   return known ? t(known) : (result ?? "").replace(/-/g, " ");

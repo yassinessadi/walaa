@@ -332,9 +332,18 @@ def main(argv=None):
     p.add_argument("--from", dest="start_at", type=int, default=1, metavar="STEP", help="go on from this step")
     p.add_argument("--from-url", dest="start_url", default=None, help="the page to open first when going on")
     p.add_argument("--ask-each", action="store_true", help="ask for your OK before every step")
+    p.add_argument(
+        "--teach-after", type=int, default=None, metavar="STEP", help="after this step, wait for you to show what comes next"
+    )
 
     p = sub.add_parser("signin", help="open Walaa's browser on a site so you sign in yourself, once")
     p.add_argument("url", help="the site, like https://mail.google.com")
+    p.add_argument("--chromium", action="store_true", help="use Playwright's Chromium instead of your Chrome")
+
+    p = sub.add_parser("show", help="teach a task in Walaa's browser, without the extension")
+    p.add_argument("url", help="where the task starts, like https://www.youtube.com")
+    p.add_argument("--task", default="", help="the task's name")
+    p.add_argument("--host", action="append", default=[], help="a site the task uses (repeat for more)")
     p.add_argument("--chromium", action="store_true", help="use Playwright's Chromium instead of your Chrome")
 
     p = sub.add_parser("schedule", help="run skills at set times (while the server is running)")
@@ -406,12 +415,17 @@ def main(argv=None):
             start_at=args.start_at,
             start_url=args.start_url,
             ask_each=args.ask_each,
+            teach_after=args.teach_after,
         )
         sys.exit(EXIT_CODES.get(status, 2))
     elif args.command == "signin":
         from walaa.skills.runner import sign_in
 
         sign_in(args.url, args.chromium)
+    elif args.command == "show":
+        from walaa.skills.runner import show_task
+
+        sys.exit(0 if show_task(args.url, args.task, args.host, args.chromium) else 1)
     elif args.command == "schedule":
         cmd_schedule(parser, args)
     elif args.command == "approvals":
