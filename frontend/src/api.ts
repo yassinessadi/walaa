@@ -1604,6 +1604,7 @@ export const api = {
   inspectRuns: (agents = false) => call<InspectSummary[]>("GET", `/inspect/runs?limit=80&agents=${agents}`),
   inspectRun: (key: string) => call<InspectRun>("GET", `/inspect/runs/${encodeURIComponent(key)}`),
   activeBlocs: () => call<(BlocRun & { title?: string; trace?: TraceEvent[] })[]>("GET", "/blocs/active"),
+  stopRun: () => call<{ stopping: string }>("POST", "/runs/active/stop"),
   activeRun: () => call<{ skill: string; source: string; lines: string[]; startedAt: string } | null>("GET", "/runs/active"),
   clearRuns: (skill: string | null, filter: { status?: "failed"; olderThanDays?: number }) =>
     call<{ removed: number }>("POST", "/runs/clear", { skill, ...filter }),

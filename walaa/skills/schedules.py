@@ -215,13 +215,34 @@ MAX_LINES = 200
 RUNNING = {"proc": None, "stopped": False}  # the skill process now (not in ACTIVE: that one is sent as JSON)
 
 
-def stop_current() -> str | None:
-    """Stop the skill that is running now (from Telegram's /stop). Returns its name, or None."""
+def stop_current(grace_s: float = 10) -> str | None:
+    """Stop the skill that is running now (Telegram's /stop, the app's Stop). Returns its name,
+    or None. Its open question in Needs you is answered "stop", so the run ends by itself, writes
+    its log and leaves nothing behind (a Chrome tab being watched…); if it's still running after
+    grace_s (busy in a step), its process is ended: Walaa started it."""
+    from walaa.core import approvals
+
     proc, active = RUNNING["proc"], ACTIVE["run"]
     if proc is None or proc.poll() is not None or not active:
         return None
     RUNNING["stopped"] = True
-    proc.terminate()
+    for a in approvals.list_all("pending"):
+        if a.get("skill") == active["skill"]:
+            try:
+                approvals.decide(a["id"], "stop", by="you (Stop)")
+            except Exception:  # noqa: BLE001 - answered at the same moment: fine
+                pass
+
+    def end_if_stuck():
+        try:
+            proc.wait(timeout=grace_s)
+        except subprocess.TimeoutExpired:
+            proc.terminate()
+
+    if grace_s > 0:
+        threading.Thread(target=end_if_stuck, daemon=True).start()
+    else:
+        proc.terminate()
     return active["skill"]
 
 

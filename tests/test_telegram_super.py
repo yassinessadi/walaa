@@ -199,5 +199,38 @@ def test_stop_current_stops_the_skill(monkeypatch):
     assert schedules.stop_current() is None
     monkeypatch.setitem(schedules.RUNNING, "proc", Proc())
     monkeypatch.setitem(schedules.ACTIVE, "run", {"skill": "new-order"})
-    assert schedules.stop_current() == "new-order" and Proc.stopped and schedules.RUNNING["stopped"]
+    assert schedules.stop_current(grace_s=0) == "new-order" and Proc.stopped and schedules.RUNNING["stopped"]
+    monkeypatch.setitem(schedules.RUNNING, "stopped", False)
+
+
+def test_stop_answers_the_runs_question_and_ends_it_only_if_stuck(monkeypatch):
+    import subprocess
+    import time
+
+    from walaa.core import approvals
+
+    class Proc:
+        stopped = False
+
+        def poll(self):
+            return None
+
+        def wait(self, timeout=None):
+            raise subprocess.TimeoutExpired("walaa", timeout)
+
+        def terminate(self):
+            Proc.stopped = True
+
+    mine = approvals.create("new-order", 2, 7, "Click “Send”", "x", timeout_s=60)
+    other = approvals.create("other-skill", 1, 3, "Click “Pay”", "x", timeout_s=60)
+    monkeypatch.setitem(schedules.RUNNING, "proc", Proc())
+    monkeypatch.setitem(schedules.ACTIVE, "run", {"skill": "new-order"})
+    assert schedules.stop_current(grace_s=0.1) == "new-order"
+    assert approvals.get(mine["id"])["status"] != "pending"  # the run sees Stop and ends by itself
+    assert approvals.get(other["id"])["status"] == "pending"  # another skill's question stays
+    for _ in range(50):
+        if Proc.stopped:
+            break
+        time.sleep(0.05)
+    assert Proc.stopped  # still busy after the grace time: ended
     monkeypatch.setitem(schedules.RUNNING, "stopped", False)

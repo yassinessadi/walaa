@@ -400,6 +400,19 @@ const ar: Dict = {
   "I couldn't reach the extension. In Chrome, click the Walaa icon → “Throw this away” (or Done).":
     "لم أستطع الوصول إلى الإضافة. في Chrome اضغط أيقونة ولاء ← «Throw this away» (أو Done).",
   "When you finish, press “Done, I finished” here or in the Walaa icon.": "حين تنتهي اضغط «انتهيت» هنا أو في أيقونة ولاء.",
+  "Stopping the run…": "أوقف التشغيل…",
+  "Stopping…": "يتوقف…",
+  "Waiting for you": "ينتظرك",
+  "Running now": "يعمل الآن",
+  "Step {n} of {total}": "الخطوة {n} من {total}",
+  "on schedule": "حسب الجدول",
+  "Answer in Needs you": "أجب في «يحتاجك»",
+  "Do it in the Walaa tab in Chrome, then press “I did it” in Needs you. Or Stop.":
+    "نفّذها في تبويب ولاء في Chrome، ثم اضغط «فعلتها» في «يحتاجك». أو أوقف.",
+  "Do it in Walaa's browser window, then press “I did it” in Needs you. Or Stop.":
+    "نفّذها في نافذة متصفح ولاء، ثم اضغط «فعلتها» في «يحتاجك». أو أوقف.",
+  "Hide details": "أخفِ التفاصيل",
+  Details: "التفاصيل",
   "Add a title…": "أضف عنواناً…",
   Add: "أضف",
   "Nothing is “{status}”.": "لا شيء بحالة «{status}».",

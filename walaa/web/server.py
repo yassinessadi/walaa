@@ -1708,6 +1708,17 @@ def active_run():
     return schedules.ACTIVE["run"]
 
 
+@app.post("/runs/active/stop")
+def stop_active_run():
+    """The Stop button of "Running now": the skill that runs stops (its question too)."""
+    from walaa.skills import schedules
+
+    skill = schedules.stop_current()
+    if not skill:
+        raise HTTPException(409, "Nothing is running now.")
+    return {"stopping": skill}
+
+
 @app.get("/runs")
 def list_runs(limit: int = 30, skill: str | None = None):
     return runs_summary(max(1, min(limit, 200)), skill)

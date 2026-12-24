@@ -10,38 +10,12 @@ import { AiChanges, EditInWords, ExtendCard, ScheduleCard, TimeCard, TrackRecord
 import DeleteSkillsDialog from "./skill/DeleteSkillsDialog";
 import RunDialog from "./skill/RunDialog";
 import { BatchCard } from "./skill/Batch";
+import LiveRun from "./skill/LiveRun";
 import { LessonsCard, TeachMoreCard } from "./skill/Lessons";
 import StepsCard from "./skill/StepsCard";
 import { t } from "../i18n";
 
 /** The line a running skill shows while it works (polled while this page is open). */
-function LiveRun({ name, tick }: { name: string; tick: number }) {
-  const [line, setLine] = useState<string | null>(null);
-  useEffect(() => {
-    let stop = false;
-    const look = async () => {
-      try {
-        const run = await api.activeRun();
-        if (!stop) setLine(run && run.skill === name ? (run.lines.at(-1) ?? t("Starting…")) : null);
-      } catch {
-        if (!stop) setLine(null);
-      }
-    };
-    void look();
-    const timer = window.setInterval(look, 1500);
-    return () => {
-      stop = true;
-      window.clearInterval(timer);
-    };
-  }, [name, tick]);
-  if (!line) return null;
-  return (
-    <Alert severity="info" icon={<CircularProgress size={18} />} action={<Button href="/app/">{t("Watch")}</Button>}>
-      {t("Running now:")} {line}
-    </Alert>
-  );
-}
-
 /** One skill: test it, schedule it, change it. */
 export default function Skill() {
   const { name = "" } = useParams();
