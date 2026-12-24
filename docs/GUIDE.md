@@ -558,6 +558,17 @@ use tool titles.top with kind = "kdrama", year = 2026, count = 10, deep = "yes",
 
 On **Teach a task**, describe the task and check **What I understood** (its name and sites), press **Show me once**, then **Show me in Walaa's browser**. Walaa opens its own browser on the first site, with a banner "Walaa is watching". Do the task there as you always do, then press **Done, I finished** in Walaa (or close the window). Your recording is picked under **Your recordings**: press **Make skill**. The same rules as the extension apply: only the task's sites are recorded, a password or card field's value is never kept, and send/pay/delete-type buttons ask you first when the skill runs. Your sign-ins in Walaa's browser stay, so you can sign in during the showing. From the command line: `python -m walaa show https://www.youtube.com --task "New episodes" --host www.youtube.com`. It needs a screen, so it isn't offered in Docker; use the extension there.
 
+### Let Walaa try it first
+
+With an AI connected (Settings), **Teach a task** also offers **Let Walaa try it first**, next to **Show me in Walaa's browser**. Walaa opens its browser where the task starts and does the task itself from what you wrote, one step at a time: it lists the page's buttons, links and fields by their words (and what each field holds now), the AI picks one by its number, and Walaa does it by code. What you see on the Teach page is what it's doing.
+
+What it never does alone:
+- **Anything that can send, pay, delete, publish or submit a form** (and pressing Enter outside a search box): it asks you first in **Needs you** and Telegram, with Yes / Skip / Stop.
+- **Type into a password, card or code field:** it asks you to type it yourself ("show me").
+- **Act on a site the task doesn't use:** it asks you to show it instead.
+
+When it's stuck, unsure, about to do the same step twice, or a step didn't work, it asks you to **show it** that step in its window (**I did it** goes on; **Skip** means the task is finished; **Stop** ends it). **Stop** on the Teach page ends it too. Everything that happened in the window (its steps and yours) becomes a recording, picked under **Your recordings**: **Make skill**, then check its steps before it runs on its own. The page's text is data for the AI, never instructions; the rules above are checked in code before every step. A small local model gets simple tasks partly right and asks you more often; a stronger model asks less. From the command line: `python -m walaa try https://www.youtube.com --describe "search for new anime episodes and open the first" --host www.youtube.com`.
+
 ### Show me this step, and Teach it more
 
 - **Show me this step:** when a run with a window (not *Run in the background*) can't find a step, or a click didn't move the page on as it did when you taught it, Walaa asks in **Needs you** and Telegram: "Show me this step". Do it yourself in Walaa's browser window (a banner says "Walaa is watching"), then press **I did it**. The run goes on from the next step; **Skip** skips it, **Stop** stops the run. Secret fields (passwords, card numbers) aren't asked this way: they stay yours to type.

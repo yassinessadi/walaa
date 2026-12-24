@@ -292,6 +292,22 @@ const ar: Dict = {
     "تذهب {items} معها إلى سلة المحذوفات (الإعدادات ← أخرى تعيدها).",
   "{name} is in the trash.": "{name} في سلة المحذوفات.",
   "All {n}": "الكل {n}",
+  "Done. What I did is picked below: press Make skill, then check the steps.":
+    "انتهيت. ما فعلته محدّد في الأسفل: اضغط «اصنع مهارة»، ثم راجع الخطوات.",
+  "Walaa's browser is opening. I'll try the task; answer me in Needs you when I ask.":
+    "متصفح ولاء يُفتح. سأحاول تنفيذ المهمة؛ أجبني في «بانتظارك» عندما أسألك.",
+  "I'm trying the task in Walaa's browser. Before anything that sends, pays or deletes, and when I'm stuck, I ask you in":
+    "أحاول تنفيذ المهمة في متصفح ولاء. قبل أي شيء يرسل أو يدفع أو يحذف، وعندما أتعثر، أسألك في",
+  "Let Walaa try it first": "دع ولاء تحاول أولاً",
+  "I'm not sure what comes next": "لست متأكدة مما يأتي بعد ذلك",
+  "I couldn't find what to use on the page": "لم أجد في الصفحة ما أستخدمه",
+  "I couldn't tell what to type": "لم أعرف ماذا أكتب",
+  "I couldn't read this page": "لم أستطع قراءة هذه الصفحة",
+  "I ask first: it may send, pay, delete or publish": "أسأل أولاً: قد يرسل أو يدفع أو يحذف أو ينشر",
+  "I ask first: it sends a form": "أسأل أولاً: إنه يرسل نموذجاً",
+  "I ask first: pressing Enter may send a form": "أسأل أولاً: الضغط على Enter قد يرسل نموذجاً",
+  "I was about to do the same step again": "كنت على وشك تكرار الخطوة نفسها",
+  "Show me what comes next, or Skip if it's done": "أرني ما يأتي بعد ذلك، أو تخطَّ إن كانت المهمة قد انتهت",
   "Add a title…": "أضف عنواناً…",
   Add: "أضف",
   "Nothing is “{status}”.": "لا شيء بحالة «{status}».",

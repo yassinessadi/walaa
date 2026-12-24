@@ -346,6 +346,13 @@ def main(argv=None):
     p.add_argument("--host", action="append", default=[], help="a site the task uses (repeat for more)")
     p.add_argument("--chromium", action="store_true", help="use Playwright's Chromium instead of your Chrome")
 
+    p = sub.add_parser("try", help="let Walaa try a task itself in its browser, from your words")
+    p.add_argument("url", help="where the task starts, like https://www.youtube.com")
+    p.add_argument("--describe", required=True, help="the task, in your own words")
+    p.add_argument("--task", default="", help="the task's name")
+    p.add_argument("--host", action="append", default=[], help="a site the task uses (repeat for more)")
+    p.add_argument("--chromium", action="store_true", help="use Playwright's Chromium instead of your Chrome")
+
     p = sub.add_parser("schedule", help="run skills at set times (while the server is running)")
     ssub = p.add_subparsers(dest="schedule_command", required=True)
     sp = ssub.add_parser("add", help="add a schedule")
@@ -426,6 +433,10 @@ def main(argv=None):
         from walaa.skills.runner import show_task
 
         sys.exit(0 if show_task(args.url, args.task, args.host, args.chromium) else 1)
+    elif args.command == "try":
+        from walaa.skills.attempt import try_task
+
+        sys.exit(0 if try_task(args.describe, args.task, args.url, args.host, args.chromium) else 1)
     elif args.command == "schedule":
         cmd_schedule(parser, args)
     elif args.command == "approvals":

@@ -188,7 +188,7 @@ def save(skill: str, kind: str, step: int, steps: list, run: str, about: str, el
         "steps": steps,
         "run": run,
         "elsewhere": elsewhere,
-        "createdAt": datetime.now(UTC).isoformat(timespec="seconds"),
+        "createdAt": datetime.now(UTC).isoformat(timespec="microseconds"),
     }
     f = folder(skill)
     f.mkdir(parents=True, exist_ok=True)

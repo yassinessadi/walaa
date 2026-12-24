@@ -1591,7 +1591,11 @@ export const api = {
   clearTeachPlan: () => call<unknown>("DELETE", "/teach"),
   /** Teach in Walaa's own browser, without the extension. */
   showTask: (url: string, task: string, sites: string[]) => call<{ opened: string }>("POST", "/teach/show", { url, task, sites }),
-  showing: () => call<{ showing: boolean; last: string | null; task: string }>("GET", "/teach/show"),
+  /** Let Walaa try the task itself from your words; it asks you before anything risky. */
+  tryTask: (url: string, task: string, sites: string[], description: string) =>
+    call<{ opened: string }>("POST", "/teach/try", { url, task, sites, description }),
+  showing: () =>
+    call<{ showing: boolean; last: string | null; task: string; mode: "show" | "try"; lines: string[] }>("GET", "/teach/show"),
   showDone: () => call<{ showing: boolean }>("POST", "/teach/show/done"),
   watch: () => call<WatchSession | null>("GET", "/watch"),
   find: (request: FindRequest) => call<Find>("POST", "/finds", request),

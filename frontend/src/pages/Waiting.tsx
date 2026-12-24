@@ -76,7 +76,7 @@ export function Question({ a, onDone }: { a: Approval; onDone: () => void }) {
         )}
         {a.reason && (
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-            {a.showMe ? t("Why: {why}", { why: t(a.reason) }) : t("Why it asks: {reason}", { reason: a.reason })}
+            {a.showMe ? t("Why: {why}", { why: t(a.reason) }) : t("Why it asks: {reason}", { reason: t(a.reason) })}
           </Typography>
         )}
         {a.review && draft && <ReviewEditor review={a.review} draft={draft} onChange={setDraft} disabled={busy} />}

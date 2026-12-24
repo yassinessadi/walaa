@@ -8,6 +8,7 @@ import {
   Chip,
   FormControlLabel,
   IconButton,
+  Link,
   Paper,
   Stack,
   Step,
@@ -17,7 +18,7 @@ import {
   Typography,
 } from "@mui/material";
 import { useCallback, useEffect, useState } from "react";
-import { useLocation, useNavigate, useSearchParams } from "react-router";
+import { Link as RouterLink, useLocation, useNavigate, useSearchParams } from "react-router";
 import { api, type Health, type Recording, type TeachPlan } from "../api";
 import { messageOf, useNotify } from "../notify";
 import { when } from "../words";
@@ -45,15 +46,21 @@ function Understood({
   onShow,
   onReset,
   onShown,
+  aiReady,
+  description,
 }: {
   plan: TeachPlan | null;
   showing: boolean;
   onShow: (p: TeachPlan) => void;
   onReset: () => void;
   onShown: (recording: string) => void;
+  aiReady: boolean;
+  description: string;
 }) {
   const say = useNotify();
   const [watching, setWatching] = useState(false);
+  const [mode, setMode] = useState<"show" | "try">("show");
+  const [lines, setLines] = useState<string[]>([]);
   // While Walaa's browser is open: ask the server whether you've finished.
   useEffect(() => {
     let was = false;
@@ -62,9 +69,15 @@ function Understood({
         .showing()
         .then((s) => {
           setWatching(s.showing);
+          setMode(s.mode ?? "show");
+          setLines(s.lines ?? []);
           if (was && !s.showing) {
             if (s.last) {
-              say(tr("Got it. Your recording is picked below: press Make skill."));
+              say(
+                s.mode === "try"
+                  ? tr("Done. What I did is picked below: press Make skill, then check the steps.")
+                  : tr("Got it. Your recording is picked below: press Make skill."),
+              );
               onShown(s.last);
             } else say(tr("I didn't see anything on the task's sites, so nothing was saved."), true);
           }
@@ -124,7 +137,7 @@ function Understood({
     ) : null;
   const first = plan.sites[0];
 
-  async function showInWalaa() {
+  async function openWalaa(how: "show" | "try") {
     const site = sites
       .split(",")
       .map((x) => x.trim())
@@ -132,13 +145,17 @@ function Understood({
     if (!site.length) return say(tr("Tell me which site the task starts on first."), true);
     try {
       const url = /^https?:\/\//.test(site[0]) ? site[0] : `https://${site[0]}`;
-      await api.showTask(
-        url,
-        task.trim(),
-        site.map((h) => h.replace(/^https?:\/\//, "").split("/")[0]),
-      );
+      const hosts = site.map((h) => h.replace(/^https?:\/\//, "").split("/")[0]);
+      if (how === "try") {
+        await api.tryTask(url, task.trim(), hosts, description || task.trim());
+        say(tr("Walaa's browser is opening. I'll try the task; answer me in Needs you when I ask."));
+      } else {
+        await api.showTask(url, task.trim(), hosts);
+        say(tr("Walaa's browser is opening. Do the task there, then press Done, I finished."));
+      }
+      setMode(how);
+      setLines([]);
       setWatching(true);
-      say(tr("Walaa's browser is opening. Do the task there, then press Done, I finished."));
     } catch (err) {
       say(messageOf(err), true);
     }
@@ -201,7 +218,34 @@ function Understood({
           <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
             {tr("Now show me")}
           </Typography>
-          {watching ? (
+          {watching && mode === "try" ? (
+            <Alert
+              severity="info"
+              sx={{ my: 1 }}
+              action={
+                <Button color="inherit" size="small" variant="outlined" onClick={() => void api.showDone().catch(() => {})}>
+                  {tr("Stop")}
+                </Button>
+              }
+            >
+              {tr(
+                "I'm trying the task in Walaa's browser. Before anything that sends, pays or deletes, and when I'm stuck, I ask you in",
+              )}{" "}
+              <Link component={RouterLink} to="/waiting">
+                {tr("Needs you")}
+              </Link>
+              .
+              {lines.length > 0 && (
+                <Box component="ul" sx={{ pl: 2.5, my: 0.5, "& li": { fontSize: 14 } }}>
+                  {lines.slice(-5).map((l, k) => (
+                    <li key={k} dir="auto">
+                      {l}
+                    </li>
+                  ))}
+                </Box>
+              )}
+            </Alert>
+          ) : watching ? (
             <Alert
               severity="info"
               sx={{ my: 1 }}
@@ -215,11 +259,16 @@ function Understood({
             </Alert>
           ) : (
             <Stack spacing={0.5} sx={{ my: 1 }}>
-              <Box>
-                <Button variant="contained" onClick={showInWalaa}>
+              <Stack direction="row" sx={{ gap: 1, flexWrap: "wrap" }}>
+                <Button variant="contained" onClick={() => void openWalaa("show")}>
                   {tr("Show me in Walaa's browser")}
                 </Button>
-              </Box>
+                {aiReady && (
+                  <Button variant="outlined" onClick={() => void openWalaa("try")}>
+                    {tr("Let Walaa try it first")}
+                  </Button>
+                )}
+              </Stack>
               <Typography variant="body2" color="text.secondary">
                 {tr("It opens {site}. Nothing to install; your sign-ins in Walaa's browser stay.", {
                   site: first || tr("the site"),
@@ -624,6 +673,11 @@ export default function Teach() {
             }}
             onReset={reset}
             onShown={setJustShown}
+            aiReady={!!health?.aiReady}
+            description={messages
+              .filter((m) => m.who === "you")
+              .map((m) => m.text)
+              .join("\n")}
           />
           <Recordings health={health} plan={plan} picked={state.recordings ?? []} justShown={justShown} />
         </Stack>

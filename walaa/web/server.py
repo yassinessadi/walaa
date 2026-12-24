@@ -1160,13 +1160,16 @@ class ShowTask(BaseModel):
     sites: list[str] = Field([], max_length=6)
 
 
-SHOWING = {"on": False, "last": None, "task": ""}
+class TryTask(ShowTask):
+    description: str = Field(min_length=3, max_length=2000)
 
 
-@app.post("/teach/show")
-def show_task(body: ShowTask):
-    """Teach without the extension: open Walaa's browser where the task starts and watch you
-    do it there (only on these sites). It becomes a recording, like the extension's."""
+SHOWING = {"on": False, "last": None, "task": "", "mode": "show", "lines": []}
+
+
+def browser_job(mode: str, body: ShowTask, extra: list) -> dict:
+    """Run `walaa show` / `walaa try` in the background with Walaa's browser, one at a time.
+    What it says goes to the server log and, for the app, to SHOWING["lines"]."""
     from walaa.skills import schedules, showme
     from walaa.skills.runner import headless_only
 
@@ -1176,28 +1179,32 @@ def show_task(body: ShowTask):
     if not schedules.RUN_LOCK.acquire(blocking=False):
         raise HTTPException(409, "Walaa's browser is busy with a skill. Show me when it has finished.")
     showme.SHOW_DONE.unlink(missing_ok=True)
-    SHOWING.update(on=True, last=None, task=body.task)
-    cmd = [sys.executable, "-m", "walaa", "show", body.url, "--task", body.task]
+    SHOWING.update(on=True, last=None, task=body.task, mode=mode, lines=[])
+    cmd = [sys.executable, "-m", "walaa", mode, body.url, "--task", body.task, *extra]
     for s in sites:
         cmd += ["--host", s]
 
     def run():
         try:
-            out = subprocess.run(
+            proc = subprocess.Popen(
                 cmd,
                 cwd=ROOT,
                 stdin=subprocess.DEVNULL,
-                capture_output=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
                 text=True,
                 encoding="utf-8",
+                errors="replace",
                 env={**os.environ, "PYTHONIOENCODING": "utf-8"},
             )
-            for line in (out.stdout or "").splitlines():
+            for line in proc.stdout:
+                line = line.rstrip()
                 print(line, flush=True)
                 if line.startswith("RECORDING "):
                     SHOWING["last"] = line.split()[1]
-            if out.returncode not in (0, 1):
-                print((out.stderr or "").strip()[-800:], flush=True)
+                elif line.startswith("• "):
+                    SHOWING["lines"] = [*SHOWING["lines"], line[2:]][-8:]
+            proc.wait()
         finally:
             SHOWING["on"] = False
             schedules.RUN_LOCK.release()
@@ -1206,9 +1213,33 @@ def show_task(body: ShowTask):
     return {"opened": body.url}
 
 
+@app.post("/teach/show")
+def show_task(body: ShowTask):
+    """Teach without the extension: open Walaa's browser where the task starts and watch you
+    do it there (only on these sites). It becomes a recording, like the extension's."""
+    return browser_job("show", body, [])
+
+
+@app.post("/teach/try")
+def try_task(body: TryTask):
+    """Let Walaa try the task itself from what you said (attempt.py). It asks you before
+    anything risky and when it's stuck; what happened becomes a recording."""
+    from walaa.core import settings
+
+    if not settings.ai_ready():
+        raise HTTPException(400, "Trying a task needs an AI: connect one in Settings, or show me the task instead.")
+    return browser_job("try", body, ["--describe", body.description])
+
+
 @app.get("/teach/show")
 def showing_now():
-    return {"showing": SHOWING["on"], "last": SHOWING["last"], "task": SHOWING["task"]}
+    return {
+        "showing": SHOWING["on"],
+        "last": SHOWING["last"],
+        "task": SHOWING["task"],
+        "mode": SHOWING["mode"],
+        "lines": SHOWING["lines"],
+    }
 
 
 @app.post("/teach/show/done")

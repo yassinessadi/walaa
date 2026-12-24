@@ -219,17 +219,18 @@ def test_show_in_walaas_browser_over_the_api(client, monkeypatch, tmp_path):
     monkeypatch.setattr(server, "SHOWING", {"on": False, "last": None, "task": ""})
     ran = []
 
-    def fake_run(cmd, **kw):
+    def fake_popen(cmd, **kw):
         ran.append(cmd)
-        return SimpleNamespace(returncode=0, stdout="✓ Saved\nRECORDING wabc123\n", stderr="")
+        return SimpleNamespace(stdout=iter(["• Looking\n", "✓ Saved\n", "RECORDING wabc123\n"]), wait=lambda: 0)
 
-    monkeypatch.setattr(server.subprocess, "run", fake_run)
+    monkeypatch.setattr(server.subprocess, "Popen", fake_popen)
     monkeypatch.setattr(server.threading, "Thread", lambda target, daemon: SimpleNamespace(start=target))
     r = client.post("/teach/show", json={"url": f"http://{HOST}/demo", "task": "New order", "sites": [HOST, "bad site!"]})
     assert r.status_code == 200
     cmd = ran[0]
     assert cmd[cmd.index("show") + 1] == f"http://{HOST}/demo" and cmd.count("--host") == 1
-    assert client.get("/teach/show").json() == {"showing": False, "last": "wabc123", "task": "New order"}
+    state = client.get("/teach/show").json()
+    assert state["showing"] is False and state["last"] == "wabc123" and state["lines"] == ["Looking"]
     assert not schedules.RUN_LOCK.locked()
     assert client.post("/teach/show", json={"url": "javascript:alert(1)"}).status_code == 422
 
