@@ -164,6 +164,66 @@ def strip_comment(line: str) -> str:
     return line
 
 
+def _shape(text: str) -> str:
+    """What a bloc does, without its line numbers: the same before and after formatting."""
+
+    def drop(x):
+        if isinstance(x, dict):
+            return {k: drop(v) for k, v in x.items() if "line" not in k.lower()}
+        if isinstance(x, (list, tuple)):
+            return [drop(v) for v in x]
+        return x
+
+    return json.dumps(drop(parse(text)), sort_keys=True, default=str, ensure_ascii=False)
+
+
+def _collapse(line: str) -> str:
+    """One space between words and around ->, outside quotes and comments (they stay as written)."""
+    pieces = re.split(r'("(?:[^"\\]|\\.)*"|\'[^\']*\'|#.*$)', line)
+    for k in range(0, len(pieces), 2):  # the even pieces are outside strings and comments
+        piece = re.sub(r"[ ]{2,}", " ", pieces[k])
+        pieces[k] = re.sub(r"\s*->\s*", " -> ", piece)
+    return "".join(pieces).strip()
+
+
+def format_text(text: str) -> str:
+    """Tidy a bloc for the editor: 2 spaces per level, one space between words outside quotes, " -> ",
+    no spaces at line ends, at most one empty line in a row, a newline at the end. Comments stay with
+    the line under them. If the tidy bloc would do anything differently, only the line ends are tidied."""
+    raw = [r.rstrip() for r in text.replace("\r\n", "\n").replace("\t", "    ").split("\n")]
+    light = "\n".join(raw).strip("\n") + "\n"
+    try:
+        before = _shape(text)
+    except BlocError:
+        return light  # it doesn't parse: don't move its lines
+    out, waiting, stack = [], [], [0]
+    for line in raw:
+        body = line.strip()
+        if not body:
+            if (out or waiting) and (waiting[-1:] or out[-1:]) != [""]:
+                waiting.append("")
+            continue
+        if body.startswith("#"):
+            waiting.append(body)
+            continue
+        ind = len(line) - len(line.lstrip(" "))
+        while len(stack) > 1 and ind < stack[-1]:
+            stack.pop()
+        if ind > stack[-1]:
+            stack.append(ind)
+        pad = "  " * (len(stack) - 1)
+        out += [pad + w if w else "" for w in waiting]
+        waiting = []
+        out.append(pad + _collapse(body))
+    out += waiting  # comments at the very end (and the empty line before them)
+    tidy = "\n".join(out).strip("\n") + "\n"
+    try:
+        same = _shape(tidy) == before
+    except BlocError:
+        same = False
+    return tidy if same else light
+
+
 def split_outside(text: str, sep: str) -> list[str]:
     """Split on `sep` (a regex) only where it isn't inside quotes, {braces}, (brackets) or [lists]:
     `with text = join(names, ", "), sheet = "x"` is two values."""

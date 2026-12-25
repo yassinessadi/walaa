@@ -1,0 +1,483 @@
+{
+  "statements": [
+    {
+      "label": "tell me",
+      "about": "message you (app, and Telegram if connected)",
+      "template": "tell me \"${message}\""
+    },
+    {
+      "label": "ask me",
+      "about": "wait for your yes or no",
+      "template": "ask me \"${question}\" -> ${ok}"
+    },
+    {
+      "label": "review",
+      "about": "show a list to you: untick, change, approve",
+      "template": "review \"${title}\" with ${list} -> ${picked}"
+    },
+    {
+      "label": "ask ai",
+      "about": "ask the AI in Settings",
+      "template": "ask ai \"${question}\" -> ${answer}"
+    },
+    {
+      "label": "find",
+      "about": "search the web: count, first, cheapest…",
+      "template": "find \"${what}\" -> ${offers}"
+    },
+    {
+      "label": "read page",
+      "about": "a page's title, address and text",
+      "template": "read page \"${https://}\" -> ${page}"
+    },
+    {
+      "label": "use tool",
+      "about": "one of Walaa's tools (type to pick one)",
+      "template": "use tool ${tool.action} with ${name} = ${value} -> ${result}"
+    },
+    {
+      "label": "run skill",
+      "about": "a skill you taught (risky steps still ask)",
+      "template": "run skill ${name} -> ${status}"
+    },
+    {
+      "label": "use bloc",
+      "about": "run another bloc like a tool",
+      "template": "use bloc ${name} -> ${result}"
+    },
+    {
+      "label": "ask agent",
+      "about": "a saved agent works on a task",
+      "template": "ask agent ${name} \"${task}\" -> ${answer}"
+    },
+    {
+      "label": "agent",
+      "about": "a small AI agent with a goal",
+      "template": "agent \"${name}\" -> ${answer}:\n  goal \"${what to do}\"\n  can find, tell me\n  max steps 6"
+    },
+    {
+      "label": "set",
+      "about": "keep a value while the bloc runs",
+      "template": "set ${name} = ${value}"
+    },
+    {
+      "label": "input",
+      "about": "a value you can change each run",
+      "template": "input ${name} = \"${value}\""
+    },
+    {
+      "label": "if",
+      "about": "do something only when…",
+      "template": "if ${condition}:\n  ${}"
+    },
+    {
+      "label": "else if",
+      "about": "or else, when…",
+      "template": "else if ${condition}:\n  ${}"
+    },
+    {
+      "label": "else",
+      "about": "or else",
+      "template": "else:\n  ${}"
+    },
+    {
+      "label": "for each",
+      "about": "go through a list",
+      "template": "for each ${item} in ${list}:\n  ${}"
+    },
+    {
+      "label": "repeat",
+      "about": "do it a number of times",
+      "template": "repeat ${3} times:\n  ${}"
+    },
+    {
+      "label": "while",
+      "about": "do it while something is true",
+      "template": "while ${condition}:\n  ${}"
+    },
+    {
+      "label": "try",
+      "about": "try again when something fails",
+      "template": "try ${3} times:\n  ${}\nif it fails:\n  stop \"${reason}: {error}\""
+    },
+    {
+      "label": "add",
+      "about": "add to a list (it starts empty)",
+      "template": "add ${value} to ${list}"
+    },
+    {
+      "label": "remember",
+      "about": "keep a value for the next run",
+      "template": "remember ${name} = ${value}"
+    },
+    {
+      "label": "recall",
+      "about": "what the last run remembered",
+      "template": "recall ${name} -> ${before}"
+    },
+    {
+      "label": "wait",
+      "about": "seconds, minutes or hours (1 hour at most)",
+      "template": "wait ${10} minutes"
+    },
+    {
+      "label": "stop",
+      "about": "end here",
+      "template": "stop \"${reason}\""
+    },
+    {
+      "label": "expect",
+      "about": "check before going on (stops with the reason if not)",
+      "template": "expect ${len(it) > 0} else \"${Nothing found}\""
+    },
+    {
+      "label": "return",
+      "about": "end and give a value back",
+      "template": "return ${value}"
+    },
+    {
+      "label": "fail",
+      "about": "stop with your own error (a try catches it)",
+      "template": "fail \"${what went wrong}\""
+    },
+    {
+      "label": "import",
+      "about": "use the functions of another bloc: name.function()",
+      "template": "import ${bloc}"
+    },
+    {
+      "label": "define",
+      "about": "your own function (top level)",
+      "template": "define ${name}(${value}):\n  return ${value}"
+    },
+    {
+      "label": "open",
+      "about": "open a site or a search in your browser",
+      "template": "open \"${youtube lofi}\""
+    },
+    {
+      "label": "make bloc",
+      "about": "the AI writes a new bloc (saved only if you say yes)",
+      "template": "make bloc \"${what it should do}\" -> ${name}"
+    },
+    {
+      "label": "bloc",
+      "about": "the title",
+      "template": "bloc \"${title}\""
+    },
+    {
+      "label": "about",
+      "about": "what it does",
+      "template": "about \"${what it does}\""
+    },
+    {
+      "label": "when",
+      "about": "run on its own: weekdays at 09:00, daily, every 30 minutes…",
+      "template": "when ${weekdays at 09:00}"
+    },
+    {
+      "label": "leave loop",
+      "about": "end the loop",
+      "template": "leave loop"
+    },
+    {
+      "label": "next",
+      "about": "go to the next round",
+      "template": "next"
+    }
+  ],
+  "functions": [
+    {
+      "name": "len",
+      "about": "how many"
+    },
+    {
+      "name": "count",
+      "about": "how many"
+    },
+    {
+      "name": "upper",
+      "about": "CAPITALS"
+    },
+    {
+      "name": "lower",
+      "about": "small letters"
+    },
+    {
+      "name": "trim",
+      "about": "no spaces at the ends"
+    },
+    {
+      "name": "replace",
+      "about": "replace(t, a, b)"
+    },
+    {
+      "name": "split",
+      "about": "split(t, \",\")"
+    },
+    {
+      "name": "join",
+      "about": "join(list, \", \")"
+    },
+    {
+      "name": "lines",
+      "about": "the lines of a text"
+    },
+    {
+      "name": "words",
+      "about": "the words of a text"
+    },
+    {
+      "name": "starts",
+      "about": "starts(t, x)"
+    },
+    {
+      "name": "ends",
+      "about": "ends(t, x)"
+    },
+    {
+      "name": "short",
+      "about": "short(t, n)"
+    },
+    {
+      "name": "text",
+      "about": "as text"
+    },
+    {
+      "name": "number",
+      "about": "as a number"
+    },
+    {
+      "name": "price",
+      "about": "the price in a text"
+    },
+    {
+      "name": "round",
+      "about": "round(x, 2)"
+    },
+    {
+      "name": "floor",
+      "about": "round down"
+    },
+    {
+      "name": "ceil",
+      "about": "round up"
+    },
+    {
+      "name": "abs",
+      "about": "without its sign"
+    },
+    {
+      "name": "min",
+      "about": "the smallest"
+    },
+    {
+      "name": "max",
+      "about": "the biggest"
+    },
+    {
+      "name": "sum",
+      "about": "add them up"
+    },
+    {
+      "name": "average",
+      "about": "the average"
+    },
+    {
+      "name": "random",
+      "about": "random(a, b)"
+    },
+    {
+      "name": "list",
+      "about": "a list"
+    },
+    {
+      "name": "range",
+      "about": "range(a, b)"
+    },
+    {
+      "name": "first",
+      "about": "the first"
+    },
+    {
+      "name": "last",
+      "about": "the last"
+    },
+    {
+      "name": "take",
+      "about": "take(list, n)"
+    },
+    {
+      "name": "skip",
+      "about": "skip(list, n)"
+    },
+    {
+      "name": "sort",
+      "about": "sort(offers, \"price\")"
+    },
+    {
+      "name": "reverse",
+      "about": "the other way round"
+    },
+    {
+      "name": "unique",
+      "about": "without repeats"
+    },
+    {
+      "name": "pick",
+      "about": "pick(offers, \"price\")"
+    },
+    {
+      "name": "where",
+      "about": "where(offers, \"title\", \"slim\")"
+    },
+    {
+      "name": "any",
+      "about": "one at random"
+    },
+    {
+      "name": "today",
+      "about": "today's date (today(1) is tomorrow)"
+    },
+    {
+      "name": "now",
+      "about": "the time now"
+    },
+    {
+      "name": "weekday",
+      "about": "the day of the week"
+    },
+    {
+      "name": "hour",
+      "about": "the hour"
+    },
+    {
+      "name": "add_days",
+      "about": "add_days(date, n)"
+    },
+    {
+      "name": "days_between",
+      "about": "days_between(a, b)"
+    },
+    {
+      "name": "map",
+      "about": "map(list, x => …)"
+    },
+    {
+      "name": "filter",
+      "about": "filter(list, x => …)"
+    },
+    {
+      "name": "reduce",
+      "about": "reduce(list, (acc, x) => …, start)"
+    },
+    {
+      "name": "sort_by",
+      "about": "sort_by(list, x => x.price)"
+    },
+    {
+      "name": "group_by",
+      "about": "group_by(list, x => …): a record"
+    },
+    {
+      "name": "first_where",
+      "about": "first_where(list, x => …)"
+    },
+    {
+      "name": "every",
+      "about": "every(list, x => …)"
+    },
+    {
+      "name": "some",
+      "about": "some(list, x => …)"
+    },
+    {
+      "name": "count_where",
+      "about": "count_where(list, x => …)"
+    },
+    {
+      "name": "apply",
+      "about": "apply(f, x)"
+    },
+    {
+      "name": "keys",
+      "about": "the names of a record"
+    },
+    {
+      "name": "values",
+      "about": "the values of a record"
+    },
+    {
+      "name": "has",
+      "about": "has(record, \"name\")"
+    },
+    {
+      "name": "get",
+      "about": "get(record, \"name\", default)"
+    },
+    {
+      "name": "merge",
+      "about": "merge(a, b)"
+    },
+    {
+      "name": "without",
+      "about": "without(record, \"name\")"
+    },
+    {
+      "name": "pairs",
+      "about": "[{key, value}] of a record"
+    },
+    {
+      "name": "slice",
+      "about": "slice(list, from, to)"
+    },
+    {
+      "name": "index_of",
+      "about": "where it is (from 1, 0 if not)"
+    },
+    {
+      "name": "flatten",
+      "about": "a list of lists as one"
+    },
+    {
+      "name": "repeat_text",
+      "about": "repeat_text(t, n)"
+    },
+    {
+      "name": "title",
+      "about": "Each Word Capitalized"
+    },
+    {
+      "name": "matches",
+      "about": "matches(t, pattern)"
+    },
+    {
+      "name": "format",
+      "about": "format(3900.5, 2): 3,900.50"
+    },
+    {
+      "name": "sqrt",
+      "about": "square root"
+    },
+    {
+      "name": "power",
+      "about": "power(a, b)"
+    },
+    {
+      "name": "type_of",
+      "about": "number, text, list, record…"
+    },
+    {
+      "name": "to_json",
+      "about": "as JSON text"
+    },
+    {
+      "name": "from_json",
+      "about": "JSON text as a value"
+    },
+    {
+      "name": "default",
+      "about": "default(v, \"if empty\")"
+    }
+  ]
+}

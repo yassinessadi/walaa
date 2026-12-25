@@ -1,0 +1,121 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Bloc",
+  "scopeName": "source.bloc",
+  "patterns": [
+    { "include": "#comment" },
+    { "include": "#header" },
+    { "include": "#statement" },
+    { "include": "#agent-line" },
+    { "include": "#expression" }
+  ],
+  "repository": {
+    "comment": { "name": "comment.line.number-sign.bloc", "match": "#.*$" },
+    "header": {
+      "match": "^\\s*(bloc|about)\\b",
+      "captures": { "1": { "name": "keyword.other.header.bloc" } }
+    },
+    "statement": {
+      "patterns": [
+        {
+          "match": "^\\s*(use tool)\\s+([A-Za-z_]\\w*)(\\.)([A-Za-z_]\\w*)",
+          "captures": {
+            "1": { "name": "keyword.control.statement.bloc" },
+            "2": { "name": "entity.name.namespace.tool.bloc" },
+            "3": { "name": "punctuation.accessor.bloc" },
+            "4": { "name": "entity.name.function.action.bloc" }
+          }
+        },
+        {
+          "match": "^\\s*(run skill|use bloc|ask agent|import|schedule skill)\\s+([\\w-]+)",
+          "captures": {
+            "1": { "name": "keyword.control.statement.bloc" },
+            "2": { "name": "entity.name.type.part.bloc" }
+          }
+        },
+        {
+          "match": "^\\s*(define)\\s+([A-Za-z_]\\w*)",
+          "captures": {
+            "1": { "name": "keyword.control.statement.bloc" },
+            "2": { "name": "entity.name.function.bloc" }
+          }
+        },
+        {
+          "match": "^\\s*(input|set|remember|recall|forget)\\s+([A-Za-z_]\\w*)",
+          "captures": {
+            "1": { "name": "keyword.control.statement.bloc" },
+            "2": { "name": "variable.other.declaration.bloc" }
+          }
+        },
+        {
+          "match": "^\\s*(for each)\\s+([A-Za-z_]\\w*)\\s+(in)\\b",
+          "captures": {
+            "1": { "name": "keyword.control.loop.bloc" },
+            "2": { "name": "variable.other.declaration.bloc" },
+            "3": { "name": "keyword.control.loop.bloc" }
+          }
+        },
+        {
+          "match": "^\\s*(if it fails|else if|else|if|while|repeat|try|leave loop|next|stop|return|fail|expect|wait)\\b",
+          "name": "keyword.control.flow.bloc"
+        },
+        {
+          "match": "^\\s*(tell me|ask me|ask ai|review|find|read page|teach|open|add|remove|call|agent|when|make (?:bloc|page|extension|file))\\b",
+          "name": "keyword.control.statement.bloc"
+        }
+      ]
+    },
+    "agent-line": {
+      "match": "^\\s+(goal|can|max steps|model|uses|knows|sources|role|team|then)\\b",
+      "name": "keyword.other.agent.bloc"
+    },
+    "expression": {
+      "patterns": [
+        { "include": "#string" },
+        { "include": "#single" },
+        {
+          "match": "(->)\\s*([A-Za-z_]\\w*)",
+          "captures": { "1": { "name": "keyword.operator.into.bloc" }, "2": { "name": "variable.other.result.bloc" } }
+        },
+        { "match": "=>", "name": "storage.type.function.arrow.bloc" },
+        {
+          "match": "\\b(with|in|to|times|is|not|and|or|of|from|by|at|every|else|empty|contains|then)\\b",
+          "name": "keyword.operator.word.bloc"
+        },
+        { "match": "\\b(yes|no|true|false|none|nothing)\\b", "name": "constant.language.bloc" },
+        { "match": "\\b\\d+(?:[.,]\\d+)?\\b", "name": "constant.numeric.bloc" },
+        {
+          "match": "\\b([A-Za-z_]\\w*)\\s*(?=\\()",
+          "captures": { "1": { "name": "support.function.bloc" } }
+        },
+        { "match": "==|!=|<=|>=|<|>|=|\\+|-|\\*|/|%", "name": "keyword.operator.bloc" },
+        {
+          "match": "(\\.)([A-Za-z_]\\w*)",
+          "captures": { "1": { "name": "punctuation.accessor.bloc" }, "2": { "name": "variable.other.property.bloc" } }
+        }
+      ]
+    },
+    "string": {
+      "name": "string.quoted.double.bloc",
+      "begin": "\"",
+      "end": "\"|$",
+      "patterns": [
+        { "match": "\\\\.", "name": "constant.character.escape.bloc" },
+        {
+          "name": "meta.interpolation.bloc",
+          "begin": "\\{",
+          "end": "\\}",
+          "beginCaptures": { "0": { "name": "punctuation.section.interpolation.begin.bloc" } },
+          "endCaptures": { "0": { "name": "punctuation.section.interpolation.end.bloc" } },
+          "patterns": [
+            { "match": "\\b([A-Za-z_]\\w*)\\s*(?=\\()", "captures": { "1": { "name": "support.function.bloc" } } },
+            { "match": "\\b\\d+(?:\\.\\d+)?\\b", "name": "constant.numeric.bloc" },
+            { "match": "(\\.)([A-Za-z_]\\w*)", "captures": { "2": { "name": "variable.other.property.bloc" } } },
+            { "match": "[A-Za-z_]\\w*", "name": "variable.other.bloc" }
+          ]
+        }
+      ]
+    },
+    "single": { "name": "string.quoted.single.bloc", "match": "'[^']*'" }
+  }
+}

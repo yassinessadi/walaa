@@ -1,0 +1,89 @@
+{
+  "name": "bloc",
+  "displayName": "Bloc (Walaa)",
+  "description": "The Bloc language of Walaa: highlighting, errors and warnings as you type, completion of statements, tools, skills and names, hover help and formatting.",
+  "version": "0.1.1",
+  "publisher": "walaa",
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "icon": "icon.png",
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Formatters",
+    "Linters"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [
+    "onLanguage:bloc"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "bloc",
+        "aliases": [
+          "Bloc",
+          "bloc",
+          "lang-bloc"
+        ],
+        "extensions": [
+          ".bloc"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./icons/bloc.svg",
+          "dark": "./icons/bloc.svg"
+        }
+      }
+    ],
+    "grammars": [
+      {
+        "language": "bloc",
+        "scopeName": "source.bloc",
+        "path": "./syntaxes/bloc.tmLanguage.json"
+      }
+    ],
+    "configurationDefaults": {
+      "[bloc]": {
+        "editor.tabSize": 2,
+        "editor.insertSpaces": true,
+        "editor.detectIndentation": false
+      }
+    },
+    "configuration": {
+      "title": "Bloc (Walaa)",
+      "properties": {
+        "bloc.walaaFolder": {
+          "type": "string",
+          "default": "",
+          "description": "The Walaa folder (the one with walaa/ and .venv/). Empty: the open folder, or the folders above the .bloc file."
+        },
+        "bloc.python": {
+          "type": "string",
+          "default": "",
+          "description": "The Python that runs Walaa. Empty: .venv in the Walaa folder, else python."
+        },
+        "bloc.checkWhileTyping": {
+          "type": "boolean",
+          "default": true,
+          "description": "Check the bloc as you type (else when you save)."
+        }
+      }
+    },
+    "commands": [
+      {
+        "command": "bloc.check",
+        "title": "Bloc: Check this bloc"
+      },
+      {
+        "command": "bloc.reload",
+        "title": "Bloc: Reload tools, skills and blocs"
+      },
+      {
+        "command": "bloc.restart",
+        "title": "Bloc: Restart the Bloc service"
+      }
+    ]
+  }
+}

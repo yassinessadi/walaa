@@ -159,6 +159,11 @@ def cmd_bloc(parser, args):
 
     from walaa.blocs import lang as bloc
 
+    if args.bloc_command == "serve":  # for code editors: editors/vscode-bloc
+        from walaa.blocs import service
+
+        service.serve()
+        return
     if args.bloc_command == "list":
         for b in bloc.list_blocs():
             print(
@@ -176,6 +181,10 @@ def cmd_bloc(parser, args):
     text = path.read_text(encoding="utf-8") if is_file else bloc.load_text(args.target)
     if text is None:
         raise SystemExit(f"✗ No bloc called {args.target}")
+    if args.bloc_command == "format":  # the tidy text on stdout; nothing is changed
+        sys.stdout.reconfigure(encoding="utf-8")
+        sys.stdout.write(bloc.format_text(text))
+        return
     info = bloc.check(text)
     if not info["ok"]:
         e = info["errors"][0]
@@ -411,7 +420,7 @@ def main(argv=None):
     sub.add_parser("mcp", help="the Claude Desktop connector (Claude Desktop starts it)")
 
     p = sub.add_parser("bloc", help="Bloc scripts (docs/BLOC.md): run or check one")
-    p.add_argument("bloc_command", choices=["run", "check", "list"])
+    p.add_argument("bloc_command", choices=["run", "check", "list", "format", "serve"])
     p.add_argument("target", nargs="?", help="a bloc name, or a path to a .bloc file")
     p.add_argument("-v", "--var", action="append", default=[], metavar="NAME=VALUE", help="set an input")
 

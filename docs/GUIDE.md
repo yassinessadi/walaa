@@ -258,6 +258,10 @@ The bloc checker gives **errors** (a bloc that can't run: an unknown tool, actio
 
 Settings → **Your country** (two letters, e.g. `ma`) makes Maps look there first when you don't name a country; `countrycodes = all` looks worldwide.
 
+### Write blocs in VS Code
+
+`editors/vscode-bloc` is a VS Code extension for `.bloc` files: highlighting, errors and warnings as you type (Walaa's own checker, the same as the Blocs page), completion of statements, your tools and their values, skills, blocs, agents and names, hover help, and **Format Document**. Install it with `python editors/vscode-bloc/pack.py` then `code --install-extension dist/bloc-0.1.1.vsix`. It talks to `python -m walaa bloc serve`, which only reads (it never runs or saves a bloc, never calls an AI). `python -m walaa bloc format x.bloc` prints the tidy text. See its [README](../editors/vscode-bloc/README.md).
+
 ### Say what you want: Walaa asks, writes, tries, then you decide
 
 On Home, **Ask Walaa**: when the best answer is a new bloc, Walaa goes through four steps (`walaa/ai/understand.py`), and the same in Telegram with `/make`:
