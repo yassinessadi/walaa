@@ -15,6 +15,7 @@ FILES = [
     "package.json",
     "extension.js",
     "statements.json",
+    "signatures.json",
     "language-configuration.json",
     "README.md",
     "syntaxes/bloc.tmLanguage.json",

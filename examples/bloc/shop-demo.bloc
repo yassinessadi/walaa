@@ -1,0 +1,50 @@
+bloc "Shop demo"
+about "A tour of the Bloc language: works out today's sales, discounts and low stock, with no AI and no internet"
+
+# Try it in VS Code:
+#   - point at a function like sum( or a statement like tell me: hover help
+#   - start a new line and type "te", "for", "use tool ": completion
+#   - write   tell me hello   (no quotes): a warning shows the fix
+#   - Shift+Alt+F: Format Document
+
+input shop = "متجر الأمل"
+input discount = 10
+
+# A list of records: one per product
+set products = [{name: "PS5", price: 4200, stock: 2, sold: 3}, {name: "Lamp", price: 350, stock: 12, sold: 5}, {name: "Phone case", price: 80, stock: 4, sold: 11}]
+
+# Your own function, used below like any other
+define with_discount(price):
+  return round(price * (100 - discount) / 100, 2)
+
+# Numbers from the list, with the built-in functions
+set money = sum(map(products, p => p.price * p.sold))
+set best = first(sort_by(products, p => 0 - p.sold))
+tell me "{shop}: {format(money, 2)} DH today. Best seller: {best.name} ({best.sold} sold)"
+
+# A loop with if / else if / else
+set low = []
+for each p in products:
+  if p.stock < 3:
+    add p.name to low
+    tell me "⚠ {p.name}: only {p.stock} left"
+  else if p.stock < 5:
+    tell me "{p.name}: {p.stock} left, order soon"
+  else:
+    tell me "{p.name}: {p.stock} in stock"
+
+# The week's offers, with the function defined above
+set offers = map(products, p => {name: p.name, now: with_discount(p.price)})
+for each o in offers:
+  tell me "{o.name} → {o.now} DH (-{discount}%)"
+
+# Check a value before going on: it stops with the reason if not
+expect len(products) > 0 else "No products today"
+
+# A step that may fail, and what to do then
+try 2 times:
+  set ratio = number("not a number") / 2
+if it fails:
+  tell me "That step failed, and the bloc went on: {error}"
+
+return {total: money, low: low, offers: len(offers)}

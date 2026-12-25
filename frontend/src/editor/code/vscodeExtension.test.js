@@ -43,6 +43,51 @@ describe("the VS Code extension", () => {
     expect([...ext.namesBefore(d, 1).keys()]).not.toContain("offers");
   });
 
+  it("knows what a value has, for the list after a dot", () => {
+    const d = doc(
+      [
+        'input stock = [{name: "PS5", "the price": 4200, extra: {a: 1, b: 2}}]',
+        'find "ps5" -> offers',
+        "set cheap = offers.filter(o => o.price < 300)",
+        "for each item in stock:",
+        "  set r = {total: 1, count: [1, 2]}",
+        "for each o in cheap:",
+        "  tell me x",
+      ].join("\n"),
+    );
+    expect(ext.recordKeys('{name: "a, b: c", "the price": 1, extra: {a: 1}}')).toEqual(["name", "the price", "extra"]);
+    expect(ext.shapeOf(d, "item", 4).fields).toEqual(["name", "the price", "extra"]);
+    expect(ext.shapeOf(d, "offers", 2).fields).toContain("cheapest");
+    expect(ext.shapeOf(d, "o", 6).fields).toContain("price");
+    expect(ext.shapeOfPath(d, "offers.first", 2).fields).toContain("title");
+    expect(ext.shapeOf(d, "r", 5).fields).toEqual(["total", "count"]);
+    expect(ext.shapeOf(d, "nothing_here", 6)).toBeNull();
+  });
+
+  it("knows which value of a function the cursor is on", () => {
+    const known = (n) => ["round", "map", "add"].includes(n);
+    expect(ext.callAt("set x = round(price * 2, ", known)).toMatchObject({ name: "round", commas: 1 });
+    expect(ext.callAt("set x = map([1, 2], ", known)).toMatchObject({ name: "map", commas: 1 });
+    expect(ext.callAt("set x = prices.map(", known)).toMatchObject({ name: "map", method: true, commas: 0 });
+    expect(ext.callAt('tell me "a, (b {round(x, ', known)).toMatchObject({ name: "round", commas: 1 });
+    expect(ext.callAt('tell me "round(x, ', known)).toBeNull();
+    expect(ext.callAt("set x = round(1) + 2", known)).toBeNull();
+    expect(ext.callAt("if (a, ", known)).toBeNull();
+  });
+
+  it("finds where a name is set and the functions a bloc defines", () => {
+    const d = doc(
+      ["define add(a, b):", "  return a + b", 'input city = "Rabat"', 'find "x {city}" -> offers', "set n = add(1, 2)"].join(
+        "\n",
+      ),
+    );
+    expect(ext.defines(d).get("add")).toEqual({ line: 0, params: ["a", "b"] });
+    expect(ext.whereSet(d, "add", 4)).toEqual({ line: 0, column: 7 });
+    expect(ext.whereSet(d, "city", 4)).toEqual({ line: 2, column: 6 });
+    expect(ext.whereSet(d, "offers", 4)).toEqual({ line: 3, column: 19 });
+    expect(ext.whereSet(d, "b", 1)).toEqual({ line: 0, column: 14 });
+  });
+
   it("has a grammar whose every rule is a valid pattern", () => {
     const grammar = JSON.parse(readFileSync(resolve(DIR, "syntaxes/bloc.tmLanguage.json"), "utf-8"));
     const patterns = [];

@@ -1,8 +1,8 @@
 {
   "name": "bloc",
   "displayName": "Bloc (Walaa)",
-  "description": "The Bloc language of Walaa: highlighting, errors and warnings as you type, completion of statements, tools, skills and names, hover help and formatting.",
-  "version": "0.1.1",
+  "description": "The Bloc language of Walaa: highlighting, errors and warnings as you type, completion of statements, tools, skills, names and their parts, the values of each function as you type, go to definition, an outline, hover help and formatting.",
+  "version": "0.2.0",
   "publisher": "walaa",
   "license": "PolyForm-Noncommercial-1.0.0",
   "icon": "icon.png",

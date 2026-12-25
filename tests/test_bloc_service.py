@@ -78,3 +78,18 @@ def test_the_service_never_changes_a_bloc(tmp_path):
     service.handle({"op": "format", "text": 'bloc "Z"\ntell me "x"'})
     after = sorted(p.name for p in bloc.BLOCS.glob("*")) if bloc.BLOCS.is_dir() else []
     assert before == after
+
+
+def test_the_extension_knows_every_function_and_how_many_values_it_takes():
+    from walaa.blocs import expr
+
+    names = json.loads(Path("editors/vscode-bloc/signatures.json").read_text(encoding="utf-8"))
+    assert set(names) == set(expr.FUNCTIONS)
+    for name, params in names.items():
+        lo, hi, _ = expr.FUNCTIONS[name]
+        needed = [p for p in params if not p.endswith("?")]
+        assert len(needed) == lo, name
+        if any("..." in p for p in params):
+            assert hi > len(params), name
+        else:
+            assert hi == len(params), name

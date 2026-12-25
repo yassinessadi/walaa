@@ -10,8 +10,47 @@ const fs = require("fs");
 const path = require("path");
 
 const KNOWN = require("./statements.json");
-const STATEMENTS = KNOWN.statements;
+const SIGNATURES = require("./signatures.json"); // the values each function takes ("x?" may be left out)
 const FUNCTIONS = KNOWN.functions;
+// steps the web editor's list leaves out
+const STATEMENTS = KNOWN.statements.concat([
+  { label: "if it fails", about: "after a try: what to do when it failed ({error} says why)", template: "if it fails:\n  ${}" },
+  { label: "remove", about: "take a value out of a list", template: "remove ${value} from ${list}" },
+  { label: "forget", about: "forget a remembered value", template: "forget ${name}" },
+  { label: "call", about: "call your function and keep what it gives", template: "call ${name}(${}) -> ${result}" },
+  { label: "repeat until", about: "repeat until it is so", template: "repeat until ${condition}:\n  ${}" },
+]);
+const WORDS = [
+  ["and", "both are so"],
+  ["or", "one of them is so"],
+  ["not", "the opposite"],
+  ["is", "the same (any case)"],
+  ["is not", "not the same"],
+  ["contains", "has this text or item"],
+  ["in", "is one of"],
+  ["is empty", "nothing in it"],
+  ["is not empty", "something in it"],
+  ["yes", "true"],
+  ["no", "false"],
+  ["nothing", "no value"],
+];
+// what "find … -> offers" gives, and what each offer has
+const FOUND = ["count", "first", "last", "cheapest", "priced", "results", "summary"];
+const OFFER = [
+  "title",
+  "price",
+  "currency",
+  "price_text",
+  "seller",
+  "location",
+  "rating",
+  "reviews",
+  "condition",
+  "url",
+  "description",
+  "notes",
+];
+const LIST = ["count", "first", "last"];
 const TIMEOUT_MS = 15000;
 
 let service = null; // { proc, pending: Map, next, buffer }
@@ -204,6 +243,196 @@ function namesBefore(doc, lineNo) {
   return names;
 }
 
+/** The functions this bloc defines: name → its values. */
+function defines(doc) {
+  const found = new Map();
+  for (let i = 0; i < doc.lineCount; i++) {
+    const m = doc.lineAt(i).text.match(/^\s*define\s+([A-Za-z_]\w*)\s*\(([^)]*)\)/);
+    if (m)
+      found.set(m[1], {
+        line: i,
+        params: m[2]
+          .split(",")
+          .map((x) => x.trim())
+          .filter(Boolean),
+      });
+  }
+  return found;
+}
+
+/** The names of a record written as {a: 1, "the b": 2}: only its own, not those of records inside it. */
+function recordKeys(text) {
+  const open = text.indexOf("{");
+  if (open < 0) return [];
+  // the record's own level, each text written as "<n>" (a comma or colon inside a text is no new name)
+  let flat = "";
+  const texts = [];
+  let depth = 0;
+  let quoted = null;
+  for (let i = open; i < text.length; i++) {
+    const ch = text[i];
+    if (quoted !== null) {
+      if (ch === "\\") quoted += text[++i] || "";
+      else if (ch === '"') {
+        if (depth === 1) flat += `"${texts.push(quoted) - 1}"`;
+        quoted = null;
+      } else quoted += ch;
+      continue;
+    }
+    if (ch === '"') quoted = "";
+    else if ("{[(".includes(ch)) depth++;
+    else if ("}])".includes(ch)) depth--;
+    if (ch !== '"' && (depth === 1 || (depth === 0 && ch === "}"))) flat += ch;
+    if (depth === 0) break;
+  }
+  return [...flat.matchAll(/[{,]\s*(?:([A-Za-z_]\w*)|"(\d+)")\s*:/g)].map((m) => m[1] || texts[Number(m[2])]);
+}
+
+const SAME_LIST = "filter|sort_by|sort|take|skip|reverse|unique|where|slice";
+
+/** What a written value looks like: { fields, item } (item: what one of a list looks like), or null. */
+function shapeOfValue(doc, expr, lineNo, depth) {
+  const e = expr.trim();
+  let m;
+  if (e.startsWith("{")) return { fields: recordKeys(e) };
+  if (e.startsWith("[")) {
+    const inside = e.slice(1).trimStart();
+    return { fields: LIST, item: inside.startsWith("{") ? { fields: recordKeys(inside) } : null };
+  }
+  const call = callOf(e);
+  if (call && new RegExp(`^(?:${SAME_LIST})$`).test(call.name)) return shapeOfValue(doc, call.args[0], lineNo, depth + 1);
+  if (call && /^(?:first|last|first_where)$/.test(call.name)) {
+    const list = shapeOfValue(doc, call.args[0], lineNo, depth + 1);
+    return list && list.item;
+  }
+  // map(list, x => {a: …}): a list of those records
+  if (call && call.name === "map" && call.args[1] && (m = call.args[1].match(/=>\s*(\{.*)$/)))
+    return { fields: LIST, item: { fields: recordKeys(m[1]) } };
+  if ((m = e.match(new RegExp(`^([A-Za-z_]\\w*)\\.(?:${SAME_LIST})\\(`)))) return shapeOf(doc, m[1], lineNo, depth + 1);
+  if ((m = e.match(/^([A-Za-z_]\w*)\s*\[[^\]]*\]$/))) {
+    const list = shapeOf(doc, m[1], lineNo, depth + 1);
+    return list && list.item;
+  }
+  if ((m = e.match(/^([A-Za-z_][\w.]*)$/))) return shapeOfPath(doc, m[1], lineNo, depth + 1);
+  return null;
+}
+
+/** "name(a, b(c), d)" as { name, args: ["a", "b(c)", "d"] }, when that is the whole expression. */
+function callOf(e) {
+  const m = e.match(/^([A-Za-z_]\w*)\s*\(/);
+  if (!m) return null;
+  const args = [];
+  let depth = 0;
+  let quoted = false;
+  let from = m[0].length;
+  for (let i = from; i < e.length; i++) {
+    const ch = e[i];
+    if (quoted) {
+      if (ch === "\\") i++;
+      else if (ch === '"') quoted = false;
+    } else if (ch === '"') quoted = true;
+    else if ("([{".includes(ch)) depth++;
+    else if (ch === "," && depth === 0) {
+      args.push(e.slice(from, i).trim());
+      from = i + 1;
+    } else if (")]}".includes(ch)) {
+      if (depth === 0) {
+        if (ch !== ")" || e.slice(i + 1).trim()) return null;
+        args.push(e.slice(from, i).trim());
+        return { name: m[1], args };
+      }
+      depth--;
+    }
+  }
+  return null;
+}
+
+/** What a name holds on this line, from the step above that last set it: { fields, item } or null. */
+function shapeOf(doc, name, lineNo, depth = 0) {
+  if (depth > 6) return null;
+  for (let i = Math.min(lineNo, doc.lineCount) - 1; i >= 0; i--) {
+    const t = doc.lineAt(i).text;
+    let m;
+    if ((m = t.match(/^\s*(?:set|input)\s+([A-Za-z_]\w*)\s*=\s*(.+)$/)) && m[1] === name)
+      return shapeOfValue(doc, m[2], i, depth);
+    if ((m = t.match(/^\s*for each\s+([A-Za-z_]\w*)\s+in\s+(.+?):\s*(#.*)?$/)) && m[1] === name) {
+      const list = shapeOfValue(doc, m[2], i, depth);
+      return list && list.item;
+    }
+    if ((m = t.match(/->\s*([A-Za-z_]\w*)\s*:?\s*(#.*)?$/)) && m[1] === name)
+      return /^\s*find\s/.test(t) ? { fields: FOUND, item: { fields: OFFER } } : null;
+  }
+  return null;
+}
+
+/** offers.first.title: follow the parts. */
+function shapeOfPath(doc, pathText, lineNo, depth = 0) {
+  const [base, ...parts] = pathText.split(".");
+  let shape = shapeOf(doc, base, lineNo, depth);
+  for (const p of parts) {
+    if (!shape) return null;
+    if (["first", "last", "cheapest"].includes(p)) shape = shape.item || null;
+    else if (["results", "priced"].includes(p)) shape = { fields: LIST, item: shape.item };
+    else return null;
+  }
+  return shape;
+}
+
+/** The function call the cursor is in: { name, commas } (commas = which value, from 0), or null. */
+function callAt(before, known) {
+  const stack = [];
+  let quoted = false;
+  for (let i = 0; i < before.length; i++) {
+    const ch = before[i];
+    if (quoted) {
+      if (ch === "\\") i++;
+      else if (ch === '"') quoted = false;
+      else if (ch === "{") {
+        stack.push({ kind: "text" });
+        quoted = false;
+      }
+      continue;
+    }
+    if (ch === "#") break;
+    if (ch === '"') quoted = true;
+    else if (ch === "(") {
+      const m = before.slice(0, i).match(/(\.)?([A-Za-z_]\w*)\s*$/);
+      stack.push(m && known(m[2]) ? { kind: "call", name: m[2], method: !!m[1], commas: 0 } : { kind: "group" });
+    } else if (ch === "[" || ch === "{") stack.push({ kind: "group" });
+    else if (ch === ")" || ch === "]") stack.pop();
+    else if (ch === "}") {
+      const top = stack.pop();
+      if (top && top.kind === "text") quoted = true;
+    } else if (ch === "," && stack.length && stack[stack.length - 1].kind === "call") stack[stack.length - 1].commas++;
+  }
+  if (quoted) return null;
+  for (let j = stack.length - 1; j >= 0; j--) if (stack[j].kind === "call") return stack[j];
+  return null;
+}
+
+/** The line and column where a name is first given its value (a define anywhere, else the last set above). */
+function whereSet(doc, name, lineNo) {
+  const d = defines(doc).get(name);
+  if (d) return { line: d.line, column: doc.lineAt(d.line).text.indexOf(name) };
+  const sets = (t) =>
+    new RegExp(
+      `^\\s*(?:input\\s+${name}\\b|set\\s+${name}\\s*=|for each\\s+${name}\\s+in\\b)|->\\s*${name}\\s*:?\\s*(#.*)?$|^\\s*define\\s+\\w+\\s*\\([^)]*\\b${name}\\b`,
+    ).test(t);
+  const at = (i) => {
+    const t = doc.lineAt(i).text;
+    const m = t.match(/->\s*/);
+    const col = m && t.slice(m.index).includes(name) ? t.indexOf(name, m.index) : t.indexOf(name);
+    return { line: i, column: Math.max(col, 0) };
+  };
+  for (let i = Math.min(lineNo, doc.lineCount - 1); i >= 0; i--) if (sets(doc.lineAt(i).text)) return at(i);
+  for (let i = 0; i < doc.lineCount; i++) if (sets(doc.lineAt(i).text)) return at(i);
+  return null;
+}
+
+function signatureLabel(name, params) {
+  return `${name}(${params.join(", ")})`;
+}
+
 function tool(name) {
   const [t, a] = name.split(".");
   const found = symbols.tools.find((x) => x.name === t);
@@ -300,22 +529,119 @@ function completions(doc, pos) {
     }
     return items;
   }
-  // name. → nothing known for sure: let VS Code's words help
-  if (/[A-Za-z_]\w*\.\w*$/.test(before)) return items;
+  // offers.  offer.  cart.first.  → what it has, then the functions that work on it (x.f(y) is f(x, y))
+  if ((m = before.match(/([A-Za-z_][\w.]*)\.(\w*)$/)) && !/^\s*import\s/.test(before)) {
+    const shape = shapeOfPath(doc, m[1], pos.line);
+    for (const f of (shape && shape.fields) || []) {
+      const it = new vscode.CompletionItem(f, vscode.CompletionItemKind.Field);
+      it.detail = FOUND.includes(f) && shape.fields === FOUND ? "part of what find gave" : `part of ${m[1]}`;
+      it.sortText = `0${f}`;
+      items.push(it);
+    }
+    for (const f of FUNCTIONS) {
+      const rest = (SIGNATURES[f.name] || []).slice(1);
+      if (!(SIGNATURES[f.name] || []).length) continue;
+      const it = new vscode.CompletionItem(f.name, vscode.CompletionItemKind.Method);
+      it.detail = `${m[1]}.${f.name}(${rest.join(", ")}) · ${f.about}`;
+      it.insertText = new vscode.SnippetString(rest.length ? `${f.name}(\${1})` : f.name);
+      it.sortText = `1${f.name}`;
+      items.push(it);
+    }
+    return items;
+  }
 
-  // in an expression or {…}: the names above, and the functions
+  // in an expression or {…}: the names above, your functions, the built-in ones and the words
   for (const [name, about] of namesBefore(doc, pos.line)) {
     const it = new vscode.CompletionItem(name, vscode.CompletionItemKind.Variable);
     it.detail = about;
+    const shape = shapeOf(doc, name, pos.line);
+    if (shape && shape.fields.length) it.documentation = `Has: ${shape.fields.join(", ")}`;
+    it.sortText = `0${name}`;
+    items.push(it);
+  }
+  for (const [name, d] of defines(doc)) {
+    const it = new vscode.CompletionItem(name, vscode.CompletionItemKind.Function);
+    it.detail = `${signatureLabel(name, d.params)} · your function (line ${d.line + 1})`;
+    it.insertText = new vscode.SnippetString(`${name}(${d.params.map((p, i) => `\${${i + 1}:${p}}`).join(", ")})`);
+    it.sortText = `1${name}`;
     items.push(it);
   }
   for (const f of FUNCTIONS) {
     const it = new vscode.CompletionItem(f.name, vscode.CompletionItemKind.Function);
-    it.detail = f.about;
+    it.detail = `${signatureLabel(f.name, SIGNATURES[f.name] || [])} · ${f.about}`;
     it.insertText = new vscode.SnippetString(`${f.name}(\${1})`);
+    it.sortText = `2${f.name}`;
+    items.push(it);
+  }
+  for (const [word, about] of WORDS) {
+    const it = new vscode.CompletionItem(word, vscode.CompletionItemKind.Keyword);
+    it.detail = about;
+    it.sortText = `3${word}`;
     items.push(it);
   }
   return items;
+}
+
+// ------------------------------------------------------------------ the values a function takes
+
+function signatureHelp(doc, pos) {
+  const before = doc.lineAt(pos.line).text.slice(0, pos.character);
+  const mine = defines(doc);
+  const call = callAt(before, (name) => mine.has(name) || name in SIGNATURES);
+  if (!call) return null;
+  const own = mine.get(call.name);
+  const params = own ? own.params : SIGNATURES[call.name];
+  const fn = FUNCTIONS.find((f) => f.name === call.name);
+  const label = signatureLabel(call.name, params);
+  const sig = new vscode.SignatureInformation(label, own ? `Your function, line ${own.line + 1}` : fn && fn.about);
+  let at = call.name.length + 1;
+  sig.parameters = params.map((p) => {
+    const info = new vscode.ParameterInformation([at, at + p.length], p.endsWith("?") ? "may be left out" : undefined);
+    at += p.length + 2;
+    return info;
+  });
+  const help = new vscode.SignatureHelp();
+  help.signatures = [sig];
+  help.activeSignature = 0;
+  // offers.filter(…): offers is the first value already
+  let active = call.commas + (call.method ? 1 : 0);
+  const many = params.findIndex((p) => p.includes("..."));
+  if (many >= 0 && active > many) active = many;
+  help.activeParameter = Math.min(active, Math.max(params.length - 1, 0));
+  return help;
+}
+
+// ------------------------------------------------------------------ go to where it is set, and the outline
+
+function definition(doc, pos) {
+  const range = doc.getWordRangeAtPosition(pos, /[A-Za-z_]\w*/);
+  if (!range) return null;
+  const word = doc.getText(range);
+  const line = doc.lineAt(pos.line).text;
+  if (/^\s*use tool\s/.test(line) || FUNCTIONS.some((f) => f.name === word && !defines(doc).has(word))) return null;
+  const at = whereSet(doc, word, pos.line);
+  return at ? new vscode.Location(doc.uri, new vscode.Position(at.line, at.column)) : null;
+}
+
+function outline(doc) {
+  const found = [];
+  const add = (name, detail, kind, i) => {
+    const r = doc.lineAt(i).range;
+    found.push(new vscode.DocumentSymbol(name, detail, kind, r, r));
+  };
+  for (let i = 0; i < doc.lineCount; i++) {
+    const t = doc.lineAt(i).text;
+    let m;
+    if ((m = t.match(/^bloc\s+"([^"]*)"/))) add(m[1] || "bloc", "bloc", vscode.SymbolKind.Module, i);
+    else if ((m = t.match(/^when\s+(.+)$/))) add(`when ${m[1].trim()}`, "runs on its own", vscode.SymbolKind.Event, i);
+    else if ((m = t.match(/^\s*input\s+([A-Za-z_]\w*)/))) add(m[1], "input", vscode.SymbolKind.Variable, i);
+    else if ((m = t.match(/^\s*define\s+([A-Za-z_]\w*)\s*\(([^)]*)\)/)))
+      add(`${m[1]}(${m[2].trim()})`, "function", vscode.SymbolKind.Function, i);
+    else if ((m = t.match(/^\s*agent\s+"([^"]*)"/))) add(m[1], "agent", vscode.SymbolKind.Class, i);
+    else if ((m = t.match(/^(for each|repeat|while|try|if)\b(.*?):?\s*$/)))
+      add(`${m[1]}${m[2]}`.slice(0, 60), "", vscode.SymbolKind.Struct, i);
+  }
+  return found;
 }
 
 // ------------------------------------------------------------------ hover help
@@ -354,6 +680,18 @@ function hover(doc, pos) {
     /^\s*run skill\s/.test(line) && symbols.skills.find((s) => s.name === doc.getText(doc.getWordRangeAtPosition(pos, /[\w-]+/)));
   if (skill)
     return new vscode.Hover(`**Skill ${skill.name}** — ${skill.task}\n\nValues: ${skill.variables.join(", ") || "none"}`);
+  const own = defines(doc).get(word);
+  if (own) return new vscode.Hover(`**${signatureLabel(word, own.params)}** — your function (line ${own.line + 1})`, wordRange);
+  const names = namesBefore(doc, pos.line + 1);
+  if (names.has(word)) {
+    const shape = shapeOf(doc, word, pos.line + 1);
+    const has = shape && shape.fields.length ? `\n\nHas: ${shape.fields.map((f) => `\`${f}\``).join(", ")}` : "";
+    const each =
+      shape && shape.item && shape.item.fields.length
+        ? `\n\nEach one has: ${shape.item.fields.map((f) => `\`${f}\``).join(", ")}`
+        : "";
+    return new vscode.Hover(new vscode.MarkdownString(`**${word}** — ${names.get(word)}${has}${each}`), wordRange);
+  }
   return null;
 }
 
@@ -377,6 +715,9 @@ function activate(context) {
     vscode.workspace.onDidCloseTextDocument((d) => diagnostics.delete(d.uri)),
     vscode.languages.registerCompletionItemProvider(selector, { provideCompletionItems: completions }, " ", ".", "{", "(", ","),
     vscode.languages.registerHoverProvider(selector, { provideHover: hover }),
+    vscode.languages.registerSignatureHelpProvider(selector, { provideSignatureHelp: signatureHelp }, "(", ","),
+    vscode.languages.registerDefinitionProvider(selector, { provideDefinition: definition }),
+    vscode.languages.registerDocumentSymbolProvider(selector, { provideDocumentSymbols: outline }),
     vscode.languages.registerDocumentFormattingEditProvider(selector, {
       async provideDocumentFormattingEdits(doc) {
         try {
@@ -421,4 +762,4 @@ function deactivate() {
   stop();
 }
 
-module.exports = { activate, deactivate, snippetOf, namesBefore };
+module.exports = { activate, deactivate, snippetOf, namesBefore, shapeOf, shapeOfPath, recordKeys, callAt, whereSet, defines };

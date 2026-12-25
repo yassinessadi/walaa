@@ -260,7 +260,7 @@ Settings → **Your country** (two letters, e.g. `ma`) makes Maps look there fir
 
 ### Write blocs in VS Code
 
-`editors/vscode-bloc` is a VS Code extension for `.bloc` files: highlighting, errors and warnings as you type (Walaa's own checker, the same as the Blocs page), completion of statements, your tools and their values, skills, blocs, agents and names, hover help, and **Format Document**. Install it with `python editors/vscode-bloc/pack.py` then `code --install-extension dist/bloc-0.1.1.vsix`. It talks to `python -m walaa bloc serve`, which only reads (it never runs or saves a bloc, never calls an AI). `python -m walaa bloc format x.bloc` prints the tidy text. See its [README](../editors/vscode-bloc/README.md).
+`editors/vscode-bloc` is a VS Code extension for `.bloc` files: highlighting, errors and warnings as you type (Walaa's own checker, the same as the Blocs page), completion of statements, your tools and their values, skills, blocs, agents, names and their parts after a dot, the values of each function as you type, go to definition, an outline, hover help, and **Format Document**. Install it with `python editors/vscode-bloc/pack.py` then `code --install-extension dist/bloc-0.2.0.vsix`. It talks to `python -m walaa bloc serve`, which only reads (it never runs or saves a bloc, never calls an AI). `python -m walaa bloc format x.bloc` prints the tidy text. See its [README](../editors/vscode-bloc/README.md).
 
 ### Say what you want: Walaa asks, writes, tries, then you decide
 
