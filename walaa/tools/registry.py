@@ -169,11 +169,13 @@ def get(tool: str, action: str, even_off: bool = False) -> Action:
     return a
 
 
-def call(tool: str, action: str, values: dict, approve: Callable[[str], bool] | None = None):
-    """Run one action with checked values. A risky action needs approve(question) to say yes."""
+def call(tool: str, action: str, values: dict, approve: Callable[[str], bool] | None = None, fake=None):
+    """Run one action with checked values. A risky action needs approve(question) to say yes.
+    With `fake` (a test run, walaa/ai/evals.py) every check and question is the same, but fake(values)
+    answers in place of the action: nothing is sent, read or changed, ready or not."""
     a = get(tool, action)
     ready, why = TOOLS[tool].status()
-    if not ready:
+    if not ready and fake is None:
         code = "needs_key" if re.search(r"\bkey\b", why, re.IGNORECASE) else "not_ready"
         raise ToolError(f"{TOOLS[tool].title} isn't ready: {why}", code)
     values = {str(k): v for k, v in (values or {}).items()}
@@ -191,7 +193,7 @@ def call(tool: str, action: str, values: dict, approve: Callable[[str], bool] | 
         ok = approve and (approve(asked, owner_only=True) if a.owner_only else approve(asked))
         if not ok:
             raise ToolError(f"{tool}.{action} needs your OK, and it wasn't given", "needs_approval")
-    return a.run(values)
+    return fake(values) if fake is not None else a.run(values)
 
 
 def _list_of(t: Tool, a: Action, param: str):

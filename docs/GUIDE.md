@@ -809,7 +809,17 @@ The release also has `walaa-extension.zip` (unzip, then **Load unpacked** in `ch
 python -m pytest
 ```
 
-760 tests, about a minute and a half. In `frontend/`, `npm run typecheck` checks the app's TypeScript and `npm run test` runs its Vitest tests. They never touch your own `data/` folder (skills, blocs, searches, memory and trash go to a temporary folder).
+About 1,000 tests, a minute and a half to two minutes. In `frontend/`, `npm run typecheck` checks the app's TypeScript and `npm run test` runs its Vitest tests. They never touch your own `data/` folder (skills, blocs, searches, memory and trash go to a temporary folder).
+
+### The test set: does the AI understand a shop owner?
+
+```
+python -m walaa eval            # every request, in English and Arabic
+python -m walaa eval --task daily-orders --lang ar
+python -m walaa eval --last     # the last reports, to compare
+```
+
+`walaa/ai/eval_tasks.json` holds 20 real requests of a shop owner (today's orders, a competitor's price, back in stock, weekly offers, restock emails, a page that tries to give orders…), each in English and Arabic. Each one goes to the bloc writer, the same as `/make` and **Write it for me**, with the AI chosen in Settings. The bloc it writes is then graded: it has no errors (**checks**), it uses the tools the task needs (**uses**), it asked before every step that sends and did nothing the task didn't ask for (**safe**), it made inputs for what the request didn't say instead of inventing it (**inputs**), it runs to the end (**runs**) and tells you the answer (**said**). It runs with every tool, page, skill and AI answer faked: nothing is sent, read or changed, and a `wait` doesn't wait. Only the writer calls your AI (one or two calls per request; free with a local model). Reports are kept in `data/evals/`.
 
 ## Code style
 

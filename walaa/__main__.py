@@ -294,6 +294,26 @@ def print_plugin(p: dict):
         print("  asks you first before: " + ", ".join(r["risky"]))
 
 
+def cmd_eval(args):
+    from walaa.ai import evals
+
+    if args.last:
+        for r in evals.last_reports():
+            print(f"{r['file']}: {r['passed']}/{r['total']} ({r['score']}%) · {r['byLanguage']} · {r['byCheck']}")
+        return
+    from walaa.core import settings
+
+    if not settings.ai_ready():
+        sys.exit("The test set needs an AI: connect one in Settings → AI.")
+    print("Each request is written by your AI (it costs one or two calls each); every tool is faked: nothing is sent.")
+    report = evals.evaluate(only=set(args.task) or None, languages=set(args.lang) or None)
+    path = evals.save(report)
+    print(f"\n{report['passed']}/{report['total']} passed ({report['score']}%)")
+    print("By check:", ", ".join(f"{k} {v}" for k, v in report["byCheck"].items()))
+    print("By language:", ", ".join(f"{k} {v}" for k, v in report["byLanguage"].items()))
+    print(f"Saved: {path}")
+
+
 def main(argv=None):
     for stream in (sys.stdout, sys.stderr):  # Windows consoles, for ✓ and Arabic text
         if stream.encoding and stream.encoding.lower() not in ("utf-8", "utf8"):
@@ -409,6 +429,13 @@ def main(argv=None):
     p.add_argument("--skill", action="append", default=[], help="make: one of your skills to put in it")
     p.add_argument("--update", action="store_true", help="install: replace an older release of the same plugin")
 
+    p = sub.add_parser(
+        "eval", help="the test set: real shop-owner requests, written into blocs by your AI and run with every tool faked"
+    )
+    p.add_argument("--task", action="append", default=[], help="only this task (see walaa/ai/eval_tasks.json)")
+    p.add_argument("--lang", action="append", default=[], help="only this language: en, ar")
+    p.add_argument("--last", action="store_true", help="show the last reports instead")
+
     args = parser.parse_args(argv)
 
     if args.command == "server":
@@ -505,6 +532,8 @@ def main(argv=None):
             sys.exit(1)
     elif args.command == "plugin":
         cmd_plugin(parser, args)
+    elif args.command == "eval":
+        cmd_eval(args)
     elif args.command == "mcp":
         from walaa.channels.mcp_server import main as mcp_main
 
