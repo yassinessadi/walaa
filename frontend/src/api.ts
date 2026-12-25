@@ -631,8 +631,10 @@ export interface Approval {
 export interface Lesson {
   id: string;
   skill: string;
-  /** fix: replaces step `step` · add: comes after step `step` */
-  kind: "fix" | "add";
+  /** fix: replaces step `step` · add: comes after step `step` · heal: Walaa found step `step` in a new place */
+  kind: "fix" | "add" | "heal";
+  /** heal only: where the element was, where Walaa found it, and how */
+  heal?: { was: string; now: string; how: string };
   step: number;
   about: string;
   steps: SkillStep[];
@@ -916,6 +918,8 @@ export interface SkillRun {
   page?: { title?: string; url?: string } | null;
   endShot?: string | null;
   foundByAi: { n: number; description: string; how: string }[];
+  /** lessons this run left: steps found in a new place, waiting for you to keep them */
+  heals?: string[];
 }
 
 /** One bloc run (GET /blocs/runs). */

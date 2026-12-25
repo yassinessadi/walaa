@@ -46,20 +46,32 @@ export function LessonsCard({ skill, onKept }: { skill: Skill; onKept: (s: Skill
     <Paper variant="outlined" sx={{ p: 2, borderColor: "secondary.main", borderStyle: "dashed" }}>
       <Stack direction="row" spacing={1} sx={{ alignItems: "center", color: "secondary.main", mb: 1 }}>
         <SchoolOutlined fontSize="small" />
-        <Typography variant="h6">{t("What you showed me")}</Typography>
+        <Typography variant="h6">
+          {lessons.every((l) => l.kind === "heal") ? t("Steps that moved") : t("What you showed me")}
+        </Typography>
       </Stack>
       <Stack spacing={2}>
         {lessons.map((l) => (
           <Box key={l.id}>
             <Typography variant="body2" sx={{ fontWeight: 600 }} dir="auto">
-              {l.kind === "fix"
-                ? t("Instead of step {n}: “{what}”", { n: l.step, what: l.about })
-                : t("After step {n}: “{what}”", { n: l.step, what: l.about })}
+              {l.kind === "heal"
+                ? t("Step {n} moved on the site: “{what}”", { n: l.step, what: l.about })
+                : l.kind === "fix"
+                  ? t("Instead of step {n}: “{what}”", { n: l.step, what: l.about })
+                  : t("After step {n}: “{what}”", { n: l.step, what: l.about })}
             </Typography>
             <Typography variant="caption" color="text.secondary">
               {when(l.createdAt)}
             </Typography>
-            <Box component="ol" sx={{ my: 1, pl: 3, "& li": { mb: 0.25 } }}>
+            {l.kind === "heal" && l.heal && (
+              <Typography variant="body2" sx={{ my: 1 }} dir="auto">
+                {t("It was {was}. Walaa found it as {now}, and the step worked.", { was: l.heal.was, now: l.heal.now })}{" "}
+                <Typography component="span" variant="body2" color="text.secondary">
+                  {t("Keep it, and the next run finds it at once; the old way stays as a fallback.")}
+                </Typography>
+              </Typography>
+            )}
+            <Box component="ol" sx={{ my: 1, pl: 3, "& li": { mb: 0.25 }, display: l.kind === "heal" ? "none" : undefined }}>
               {l.steps.map((s, i) => (
                 <Typography component="li" variant="body2" key={i} dir="auto">
                   {s.description}
@@ -75,7 +87,7 @@ export function LessonsCard({ skill, onKept }: { skill: Skill; onKept: (s: Skill
             )}
             <Stack direction="row" spacing={1}>
               <Button variant="contained" size="small" disabled={!!busy} onClick={() => choose(l, true)}>
-                {t("Keep it in the skill")}
+                {l.kind === "heal" ? t("Keep the new place") : t("Keep it in the skill")}
               </Button>
               <Button size="small" disabled={!!busy} onClick={() => choose(l, false)}>
                 {t("Throw it away")}

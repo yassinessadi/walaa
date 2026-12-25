@@ -482,6 +482,55 @@ def press_keys(values: dict) -> dict:
     return {"window": w.window_text(), "pressed": keys}
 
 
+# --- small whole tasks, for Telegram's /tool use calc "10 + 4" and /tool use notepad "…" ---
+
+SIGNS = str.maketrans({"×": "*", "x": "*", "X": "*", "÷": "/", ":": "/", "−": "-", ",": ".", "٫": "."})
+SUM_RE = re.compile(r"^[\d\s.+\-*/%()]+$")
+SHOWS = re.compile(r"^(?:display is|العرض هو|l'affichage est)\s*", re.IGNORECASE)
+
+
+def sum_of(text: str) -> str:
+    """10 + 4 = ? -> 10+4. Only numbers and + - × ÷ ( ) %: Calculator can't be made to do more."""
+    s = str(text or "").translate(SIGNS).strip().rstrip("?؟ ").rstrip("= ").strip()
+    s = s.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789"))  # Arabic digits
+    if not s or not SUM_RE.match(s):
+        raise ToolError("Calculator takes numbers and + - × ÷ ( ) % only, like 10 + 4")
+    return re.sub(r"\s+", "", s)
+
+
+def shown_in(w) -> str:
+    """What Calculator's display shows ("Display is 14" -> 14)."""
+    for c in controls(w):
+        name = c.window_text() or ""
+        auto = getattr(getattr(c, "element_info", None), "automation_id", "") or ""
+        if auto == "CalculatorResults" or SHOWS.match(name):
+            return SHOWS.sub("", name).strip()
+    raise ToolError("I typed the sum but couldn't read Calculator's answer")
+
+
+def calculate(values: dict) -> dict:
+    s = sum_of(values.get("sum"))
+    try:
+        w = window({"app": "calculator"})
+    except ToolError:  # not open yet (or not allowed: then open_app says so)
+        open_app({"app": "calculator"})
+        w = window({"app": "calculator"})
+    w.type_keys("{ESC}", pause=0.02)  # start from 0
+    type_as_keys(w, s + "=")
+    time.sleep(0.3)
+    return {"sum": s, "answer": shown_in(w)}
+
+
+def write_note(values: dict) -> dict:
+    """A new Notepad with your text in it. It's added, never typed over what's there; you save it."""
+    text = str(values.get("text") or "")
+    if not text.strip():
+        raise ToolError('what should I write? like: /tool use notepad "buy milk"')
+    opened = open_app({"app": "notepad"})
+    got = type_text({"app": "notepad", "text": text, "window": opened.get("window") or ""})
+    return {"window": got["window"], "typed": got["typed"], "saved": False}
+
+
 APP = "an app you allowed: notepad, word, excel…"
 WINDOW = "words in its window's title (optional: the first window)"
 
@@ -501,6 +550,26 @@ register(
             {"app": APP, "file": "a file to open in it (optional), like docs/report.docx"},
             open_app,
             required=("app",),
+        )
+    )
+    .add(
+        Action(
+            "calc",
+            "work out a sum in Calculator and say the answer",
+            {"sum": "like 10 + 4, or 12 × 3"},
+            calculate,
+            required=("sum",),
+            alias="calc",
+        )
+    )
+    .add(
+        Action(
+            "write",
+            "open a new Notepad and write your text in it (you save it)",
+            {"text": "what to write"},
+            write_note,
+            required=("text",),
+            alias="notepad",
         )
     )
     .add(Action("windows", "the open windows of your allowed apps", {"app": "only this app (optional)"}, list_windows))

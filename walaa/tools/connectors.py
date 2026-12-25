@@ -68,7 +68,7 @@ from pathlib import Path
 from urllib.parse import quote, urlencode, urlsplit
 
 from walaa import DATA, ROOT, __version__
-from walaa.tools.registry import KINDS, TOOLS, Action, Tool, ToolError, register
+from walaa.tools.registry import ALIAS_RE, KINDS, TOOLS, Action, Tool, ToolError, register
 
 CONNECTORS = DATA / "connectors"
 GALLERY = ROOT / "walaa" / "tools" / "gallery"
@@ -205,6 +205,9 @@ def check(spec) -> dict:
         if kind not in KINDS:
             raise ConnectorError(f"Action {an}: its kind is one of {', '.join(KINDS)}")
         hint = check_search(an, a.get("search"), params, method == "GET" and kind == "read" and not a.get("risky"))
+        alias = str(a.get("alias") or "").strip().lower()
+        if alias and not ALIAS_RE.match(alias):
+            raise ConnectorError(f"Action {an}: its alias (a short name for /tool) is 1 to 20 small letters, digits, - or _")
         clean_actions.append(
             {
                 "name": an,
@@ -225,6 +228,8 @@ def check(spec) -> dict:
                 **({"country": a["country"]} if isinstance(a.get("country"), str) and a["country"] in params else {}),
                 # the fields Claude gets back by default ({name: "path"}); blocs always get the whole answer
                 **({"short": clean_short(an, a["short"])} if a.get("short") else {}),
+                # a short name for Telegram's /tool: /tool wiki Casablanca
+                **({"alias": alias} if alias else {}),
             }
         )
     icon = str(spec.get("icon") or "").strip().lower()
@@ -508,6 +513,7 @@ def to_tool(spec: dict) -> Tool:
                 search=a.get("search"),
                 live=a["method"] == "GET" and not a["risky"] and a.get("live", True),
                 short=(lambda result, a=a: shorten(a["short"], result)) if a.get("short") else None,
+                alias=a.get("alias", ""),
             )
         )
     return tool

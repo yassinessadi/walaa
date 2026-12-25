@@ -464,3 +464,19 @@ def test_weather_codes_come_with_words():
     assert got["current"]["weather"] == "overcast"
     assert got["daily"]["weather"] == ["clear sky", "thunderstorm", "code 1234"]
     assert got["current"]["weather_code"] == 3  # the number stays for blocs that use it
+
+
+def test_a_new_connector_can_give_its_actions_a_short_name(api):
+    from walaa.channels import tgflags
+
+    base, _ = api
+    spec = shop(base)
+    spec["actions"][0]["alias"] = "Item"
+    connectors.save(spec)
+    assert toolkit.aliases()["item"] == "shop.item"  # /tool use -item 7, with nothing to set up
+    assert tgflags.resolve("item") == ("shop.item", {})
+    assert any(line.startswith("✓ shop: item -item") for line in tgflags.tool_guide())
+    bad = shop(base)
+    bad["actions"][0]["alias"] = "two words"
+    with pytest.raises(connectors.ConnectorError, match="alias"):
+        connectors.check(bad)

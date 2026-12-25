@@ -149,3 +149,30 @@ def test_desktop_apps_from_the_app(env):
     assert c.put("/desktop/apps", json={"apps": ["powershell.exe"]}).status_code == 400
     got = c.put("/desktop/apps", json={"apps": ["notepad", "Photoshop.exe"]}).json()
     assert got["apps"] == ["notepad", "photoshop.exe"] and "word" in got["known"]
+
+
+def test_calculator_works_out_a_sum_and_says_the_answer(monkeypatch):
+    w = Window("Calculator", [Control("Text", "Display is 14")])
+    monkeypatch.setattr(desktop, "top_windows", lambda: [w])
+    monkeypatch.setattr(desktop, "process_name", lambda pid: "calculatorapp.exe")
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(desktop.time, "sleep", lambda s: None)
+    desktop.set_apps(["calculator"])
+    assert toolkit.call("desktop", "calc", {"sum": "10 + 4 = ?"}) == {"sum": "10+4", "answer": "14"}
+    assert w.keys[0] == "{ESC}" and w.keys[1] == "10{+}4="  # + is a key name in pywinauto, so it's escaped
+    assert desktop.sum_of("١٢ × 3 ÷ 2") == "12*3/2"  # Arabic digits and the signs people write
+    for bad in ("rm -rf", "10 + 4 {enter}", "^s", ""):
+        with pytest.raises(toolkit.ToolError, match="numbers"):
+            desktop.sum_of(bad)
+    desktop.set_apps(["notepad"])  # Calculator not allowed: it isn't opened
+    with pytest.raises(toolkit.ToolError, match="isn't one of the apps you allowed"):
+        toolkit.call("desktop", "calc", {"sum": "1+1"})
+
+
+def test_notepad_gets_a_new_window_and_the_text_is_added(notepad, monkeypatch):
+    opened = []
+    monkeypatch.setattr(desktop, "open_app", lambda v: opened.append(v) or {"app": "notepad", "window": "notes.txt"})
+    got = toolkit.call("desktop", "write", {"text": "buy milk\nحليب"})
+    assert opened == [{"app": "notepad"}] and got == {"window": "notes.txt - Notepad", "typed": 13, "saved": False}
+    assert notepad["body"].value == "hello\nbuy milk\nحليب"  # added, never typed over
+    assert toolkit.aliases()["calc"] == "desktop.calc" and toolkit.aliases()["notepad"] == "desktop.write"

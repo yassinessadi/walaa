@@ -9,7 +9,11 @@ an unknown one is reported, never guessed.
 """
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
+
+from walaa import DATA
+from walaa.core.store import read_json, write_json
 
 TOKEN = re.compile(r'"[^"]*"|“[^”]*”|\S+')
 OPTION = re.compile(r"^(?:--([A-Za-z][\w-]*)|-([A-Za-z?]))(?:=(.*))?$")
@@ -36,6 +40,7 @@ class Command:
     about: str
     options: list = field(default_factory=list)
     examples: list = field(default_factory=list)
+    extra: list | Callable[[], list] = field(default_factory=list)  # more lines at the end of its help (or made then)
 
     def find(self, written: str) -> Opt | None:
         w = written.lower()
@@ -130,6 +135,9 @@ def help_text(command: Command) -> str:
             lines.append(f"  {sample(o)} – {o.about}")
     if command.examples:
         lines += ["", "Examples:"] + [f"  {e}" for e in command.examples]
+    extra = command.extra() if callable(command.extra) else command.extra
+    if extra:
+        lines += [""] + extra
     return "\n".join(lines)
 
 
@@ -140,6 +148,92 @@ def about_lines() -> list[str]:
         out.append(c.about)
         out += [f"  {sample(o)} – {o.about}" for o in c.options]
     return out
+
+
+# /tool's short names: /tool use -yt "lofi" is /tool use youtube.search "lofi". A name with values (news)
+# also sets them; values you write win. Only tools that are there work (a store tool once added).
+SHORT = {
+    "yt": ("youtube.search", {}),
+    "video": ("youtube.video", {}),
+    "s": ("web.search", {}),
+    "news": ("web.search", {"tab": "news"}),
+    "pics": ("web.search", {"tab": "images"}),
+    "ask": ("web.answer", {}),
+    "read": ("web.read", {}),
+    "wiki": ("wikipedia.summary", {}),
+    "map": ("maps.find", {}),
+    "gh": ("github.search", {}),
+    "top": ("titles.top", {}),
+    "note": ("notes.write", {}),
+    "notes": ("notes.read", {}),
+    "todo": ("lists.add", {}),
+    "list": ("lists.read", {}),
+    "sheets": ("sheet.list", {}),
+}
+
+
+MINE = DATA / "tool-aliases.json"  # the short names you made: /tool alias pr = sheet.read sheet=prices
+RESERVED = {"alias", "use", "run", "tool", "do", "help", "all"}
+MOST_MINE = 100
+
+
+def mine() -> dict:
+    got = read_json(MINE, {}) or {}
+    return {k: (v[0], dict(v[1])) for k, v in got.items() if isinstance(v, list) and len(v) == 2 and isinstance(v[1], dict)}
+
+
+def save_mine(name: str, target: str | None, preset: dict | None = None) -> None:
+    """Keep (or with target None, forget) one of your short names."""
+    have = mine()
+    if target is None:
+        have.pop(name, None)
+    else:
+        have[name] = (target, dict(preset or {}))
+    write_json(MINE, {k: [v[0], v[1]] for k, v in have.items()})
+
+
+def from_tools() -> dict:
+    """The short names that tools, connectors and plugins give their actions in their files."""
+    from walaa.tools import registry
+
+    return {k: (v, {}) for k, v in registry.aliases().items()}
+
+
+def resolve(name: str):
+    """(tool.action, values) for a short name, or None. Yours first, then Walaa's, then the tools' own."""
+    n = (name or "").lower()
+    for table in (mine(), SHORT, from_tools()):
+        if n in table:
+            return table[n]
+    return None
+
+
+def _pairs(table: dict) -> list[str]:
+    return [f"{k} = {v[0]}" + (" " + " ".join(f"{a}={b}" for a, b in v[1].items()) if v[1] else "") for k, v in table.items()]
+
+
+def tool_guide() -> list[str]:
+    """/tool help: every tool there is now (new ones too) and the short name of each action."""
+    from walaa.tools import registry
+
+    short: dict = {}
+    for table in (mine(), SHORT, from_tools()):
+        for k, (target, _) in table.items():
+            if k not in short.get(target, []):
+                short.setdefault(target, []).append(k)
+    lines = ["Every tool, and the short names of its actions:", ""]
+    for t in registry.describe():
+        acts = [a["name"] + "".join(f" -{s}" for s in short.get(f"{t['name']}.{a['name']}", [])) for a in t["actions"]]
+        lines.append(f"{'✓' if t['ready'] else '○'} {t['name']}: {', '.join(acts)}")
+    if mine():
+        lines += ["", "Yours: " + ", ".join(_pairs(mine()))]
+    lines += [
+        "",
+        'Use one: /tool use -yt "lofi music"',
+        "What a tool takes: /tools youtube",
+        "Make your own: /tool alias pr = sheet.read sheet=prices · forget it: /tool alias pr off",
+    ]
+    return lines
 
 
 TIME = {"day": "day", "today": "day", "24h": "day", "week": "week", "month": "month", "year": "year"}
@@ -305,6 +399,20 @@ COMMANDS = {
             ["/blocs", "/blocs price", "/blocs --errors"],
         ),
         Command(
+            "tool",
+            'use -<short name> "words" [name=value …]',
+            "Use a tool now. What sends, posts, pays or deletes waits for your tap.",
+            [],
+            [
+                '/tool use -yt "lofi music"',
+                '/tool use calc "10 + 4"',
+                '/tool use notepad "buy milk"',
+                '/tool do "write my shopping list in Notepad"',
+                "/tool help",
+            ],
+            ["Every tool and its short names: /tool help"],
+        ),
+        Command(
             "tools",
             "[tool]",
             "The tools Walaa can use. A tool's name shows what it does and the values it takes.",
@@ -353,3 +461,4 @@ COMMANDS = {
         ),
     ]
 }
+COMMANDS["use"] = COMMANDS["tool"]  # /use -yt … is the same as /tool use -yt …

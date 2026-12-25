@@ -62,7 +62,8 @@ Only `.json`, `.bloc`, `.md`, `.txt`, `.svg` and `.png` files, at most 300 files
           "bloc": "weekly-report",
           "params": {"week": "which week, like 2026-W52"},
           "required": ["week"],
-          "kind": "read"
+          "kind": "read",
+          "alias": "week"
         }
       ]
     }
@@ -83,7 +84,7 @@ Only `.json`, `.bloc`, `.md`, `.txt`, `.svg` and `.png` files, at most 300 files
 
 An action of a plugin's tool runs one of its blocs: the action's values are the bloc's inputs, and what the bloc returns (`return …`) is the action's result. So a bloc anywhere can do `use tool shop_report.weekly with week = "2026-W52" -> report`, an agent can be given `can use tool shop_report.weekly`, and Telegram and Claude Desktop see it like any tool.
 
-`kind` is `read`, `create`, `update`, `delete` or `send`. A `send` or `delete` action asks you before it starts. Inside, the bloc asks you before anything risky it does, as every bloc does.
+`kind` is `read`, `create`, `update`, `delete` or `send`. A `send` or `delete` action asks you before it starts. `alias` (optional, 1 to 20 small letters, digits, `-` or `_`) is a short name for Telegram: `/tool use -week "2026-W52"`. It works as soon as the plugin is installed, and `/tool help` lists it. Inside, the bloc asks you before anything risky it does, as every bloc does.
 
 The example in the store, **Weather report** (`walaa/plugins/weather_report/`), is a connector, a bloc and a tool that runs it:
 

@@ -539,6 +539,8 @@ def run_skill(
 
     from playwright.sync_api import sync_playwright
 
+    from walaa.skills import heal
+
     log = {"skill": skill["name"], "source": source, "startedAt": datetime.now(UTC).isoformat(), "values": values, "steps": []}
     if not (log_id and re.fullmatch(rf"{re.escape(skill['name'])}-\d{{10,16}}", log_id)):
         log_id = f"{skill['name']}-{int(time.time() * 1000)}"  # the server may choose it, to read the results after
@@ -729,6 +731,10 @@ def run_skill(
                             break
                         entry["result"], status = "done-by-you", "done"
                         continue
+                    if heal.can_heal(s) and heal.found_elsewhere(s, sel):  # it moved: note where it is now
+                        now = heal.read_element(loc)
+                        if now:
+                            entry["healed"], entry["healedBy"] = now, sel
                     before = page.url
                     if s.get("secret"):
                         loc.focus()
@@ -807,6 +813,12 @@ def run_skill(
                 "done": sum(1 for e in counted if e.get("result") in ("done", "skipped")),
                 "total": sum(1 for k, x in enumerate(skill["steps"], 1) if not x.get("skip") and k >= start_at),
             }
+            try:  # a step found in a new place, and that worked: offer to remember it (nothing changes yet)
+                log["heals"] = heal.propose(skill, log["steps"], log_id)
+                if log["heals"]:
+                    print(f"🩹 {len(log['heals'])} step(s) moved on the site. Keep their new place in the skill's page.")
+            except Exception as err:
+                print(f"! I couldn't note where the steps moved: {err}")
             RUNS.mkdir(parents=True, exist_ok=True)
             (RUNS / f"{log_id}.json").write_text(json.dumps(log, indent=2, ensure_ascii=False), encoding="utf-8")
             print(f"\n{'✓ Finished' if status == 'done' else f'◌ Ended: {status}'}. The run log is in data/runs/.")

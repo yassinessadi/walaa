@@ -240,6 +240,9 @@ def check(files: dict) -> dict:
             kind = str(a.get("kind") or "read")
             if kind not in ("read", "create", "update", "delete", "send"):
                 raise PluginError(f"plugin.json, {t['name']}.{aname}: kind is read, create, update, delete or send")
+            alias = str(a.get("alias") or "").strip().lower()
+            if alias and not re.fullmatch(r"[a-z][a-z0-9_-]{0,19}", alias):  # as registry.ALIAS_RE
+                raise PluginError(f"plugin.json, {t['name']}.{aname}: alias is 1 to 20 small letters, digits, - or _")
             actions.append(
                 {
                     "name": aname,
@@ -248,6 +251,7 @@ def check(files: dict) -> dict:
                     "params": {str(k): str(v)[:200] for k, v in params.items()},
                     "required": required,
                     "kind": kind,
+                    **({"alias": alias} if alias else {}),  # a short name for Telegram's /tool
                 }
             )
         if not actions:
@@ -580,6 +584,7 @@ def reload():
                         kind=a["kind"],
                         # its blocs ask you themselves before anything risky; a "send" or "delete" action asks first too
                         risky=a["kind"] in ("send", "delete"),
+                        alias=a.get("alias", ""),
                     )
                 )
             register(tool)

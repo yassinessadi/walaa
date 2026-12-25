@@ -878,6 +878,14 @@ const ar: Dict = {
   "It would tell you": "ستخبرك",
   "It would ask you": "ستسألك",
   "Not done in a try. When it runs, it asks you first:": "لم يُنفَّذ في التجربة. عندما تعمل، تسألك أولًا:",
+  "Step {n} moved on the site: “{what}”": "الخطوة {n} تغيّر مكانها في الموقع: «{what}»",
+  "It was {was}. Walaa found it as {now}, and the step worked.": "كانت {was}. وجدها Walaa على أنها {now}، ونجحت الخطوة.",
+  "Keep it, and the next run finds it at once; the old way stays as a fallback.":
+    "احفظه، وسيجدها التشغيل القادم فورًا؛ وتبقى الطريقة القديمة احتياطًا.",
+  "Keep the new place": "احفظ المكان الجديد",
+  "Steps that moved": "خطوات تغيّر مكانها",
+  "🩹 {n} step(s) moved on the site. Keep their new place in the skill's page.":
+    "🩹 {n} خطوة تغيّر مكانها في الموقع. احفظ مكانها الجديد في صفحة المهارة.",
   "changes each time": "يتغيّر كل مرة",
   "Brought back each run": "يُستعاد في كل تشغيل",
   Steps: "الخطوات",

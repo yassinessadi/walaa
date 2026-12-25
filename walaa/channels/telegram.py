@@ -80,6 +80,7 @@ HELP = """Here's what I can do:
 /youtube <what> – the top 10 videos on YouTube, as a list (needs your SearXNG)
 /top kdrama 2026 – the best titles of a year by rating: anime, kdrama, cdrama, jdrama, series, movie
 /tools – the tools Walaa can use (YouTube, web, spreadsheets…) and whether they're ready
+/tool use -<short name> "words" – use a tool now: /tool use -yt "lofi music" · every tool: /tool help
 
 Every command has options: add --help to see them, like /find --help (or /help find).
 
@@ -108,6 +109,7 @@ COMMANDS = [
     ("youtube", "Top videos on YouTube"),
     ("top", "Best anime, K-dramas or movies of a year"),
     ("tools", "Tools Walaa can use"),
+    ("tool", "Use one tool now"),
     ("help", "What I can do"),
 ]
 
@@ -478,14 +480,55 @@ def pieces(text: str, size: int = 4000) -> list[str]:
     return out
 
 
+USE_WORD = re.compile(r"^(?:(?:use|run|tool)\s+)+", re.IGNORECASE)
+
+
+def tool_text(name: str, result) -> str:
+    """What a tool brought back, for a phone: a numbered list, a few lines, or the text."""
+    title_keys = ("title", "name", "summary", "text", "answer", "tag_name", "full_name", "display_name")
+    link_keys = ("url", "link", "html_url", "permalink_url")
+    lines = [f"🧰 {name}"]
+    if isinstance(result, list):
+        if not result:
+            return f"🧰 {name}: nothing came back."
+        for i, item in enumerate(result[:15], 1):
+            if isinstance(item, dict):
+                head = next((str(item[k]) for k in title_keys if item.get(k)), "")
+                meta = " · ".join(
+                    str(item[k]) for k in ("channel", "price", "duration", "date", "source", "score", "rating") if item.get(k)
+                )
+                link = next((str(item[k]) for k in link_keys if item.get(k)), "")
+                lines += [
+                    "",
+                    f"{i}. {head or ' '.join(f'{k}: {v}' for k, v in list(item.items())[:3])}" + (f" ({meta})" if meta else ""),
+                ]
+                if link:
+                    lines.append(f"   {link}")
+            else:
+                lines.append(f"{i}. {item}")
+        if len(result) > 15:
+            lines.append(f"\n…and {len(result) - 15} more.")
+    elif isinstance(result, dict):
+        lines.append("")
+        for k, v in list(result.items())[:25]:
+            shown = " ".join(str(v).split()) if not isinstance(v, (dict, list)) else str(v)
+            lines.append(f"{k}: {shown[:400]}")
+    else:
+        lines += ["", str(result)]
+    return "\n".join(lines)
+
+
 ASKS_HELP = re.compile(r"(?:^|\s)(?:--help|-h|-\?)(?=\s|$)", re.IGNORECASE)
+
+
+VALUE_NAME = re.compile(r"^[A-Za-z_][\w-]{0,40}$")
 
 
 def parse_values(parts):
     values, rest = {}, []
     for p in parts:
-        if "=" in p:
-            k, v = p.split("=", 1)
+        k, eq, v = p.partition("=")
+        if eq and VALUE_NAME.match(k.strip()):  # count=5, not "10 + 4 = ?"
             values[k.strip()] = v
         else:
             rest.append(p)
@@ -621,10 +664,13 @@ class Bot:
             "/youtube": self.cmd_youtube,
             "/top": self.cmd_top,
             "/tools": self.cmd_tools,
+            "/tool": self.cmd_tool,
+            "/use": self.cmd_tool,
         }
         if cmd in handlers:
             command = tgflags.COMMANDS.get(cmd[1:])
-            if command and ASKS_HELP.search(rest):  # /status --help: every command explains itself
+            if command and ASKS_HELP.search(rest) and cmd not in ("/tool", "/use"):  # /status --help explains it
+                # (/tool --help lists every tool, so /tool does it itself)
                 return self.send(tgflags.help_text(command))
             return handlers[cmd](rest.strip())
         waiting = self.planning if self.planning and now() < self.planning["until"] else None
@@ -679,6 +725,8 @@ class Bot:
             self.cmd_bloc(arg)
         elif kind == "rs":
             note = self.resume(arg)
+        elif kind == "heal":
+            note = self.keep_heals(arg)
         elif kind == "do":
             note = self.do_proposal(arg)
         elif kind == "mk":
@@ -1333,6 +1381,8 @@ class Bot:
                     self.send(f"I couldn't save it: {err}")
             elif action == "teach":
                 self.cmd_teach(p.get("text") or "")
+            elif action == "use_tool":  # your tap on ✓ is the OK the action asked for
+                self.background(self._tool, p["tool"], p["act"], p["values"], True)
         except HTTPException as err:
             self.send(f"I couldn't do it: {err.detail}")
         return "On it."
@@ -1410,10 +1460,26 @@ class Bot:
             line += f"\n{run['error'][:300]}"
         for key, text in (getattr(status, "data", None) or {}).get("read", {}).items():
             line += f"\n📖 {key}: {str(text)[:300]}"
-        buttons = None
+        buttons = []
         if run and status != "done" and run.get("stoppedAt") and run["stoppedAt"].get("n") and len(run["id"]) <= 60:
-            buttons = [[{"text": f"↻ Go on from step {run['stoppedAt']['n']}", "callback_data": f"rs:{run['id']}"}]]
-        self.send(line, buttons=buttons)
+            buttons.append([{"text": f"↻ Go on from step {run['stoppedAt']['n']}", "callback_data": f"rs:{run['id']}"}])
+        if run and run.get("heals"):  # walaa/skills/heal.py: nothing changes in the skill before your tap
+            line += f"\n🩹 {len(run['heals'])} step(s) moved on the site, and I found them again."
+            if len(f"heal:{entry['skill']}".encode()) <= 64:
+                buttons.append([{"text": "🩹 Remember their new place", "callback_data": f"heal:{entry['skill']}"}])
+        self.send(line, buttons=buttons or None)
+
+    def keep_heals(self, skill_name):
+        """The 🩹 button: keep the new place of every step that moved (the skill is backed up first)."""
+        from walaa.skills import heal, schedules
+
+        if schedules.RUN_LOCK.locked() and (schedules.ACTIVE.get("run") or {}).get("skill") == skill_name:
+            return "It's running: tap again when it ends."
+        kept = heal.keep_all(skill_name)
+        if not kept:
+            return "Nothing to keep: it was already done, or the skill changed."
+        self.send(f"🩹 Kept the new place of {kept} step(s) in {skill_name}. The next run finds them at once.")
+        return "Kept."
 
     def resume(self, run_id):
         from fastapi import HTTPException
@@ -1435,6 +1501,8 @@ class Bot:
         if got is None:
             return None
         word, opts = got
+        if "." in word.split(" ")[0]:  # "/tools youtube.search lofi": that is /tool
+            return self.cmd_tool(word)
         tools = toolkit.describe()
         one = next((t for t in tools if t["name"] == word.lower().strip()), None)
         if one:  # /tools youtube: what each action does and the values it takes
@@ -1452,7 +1520,7 @@ class Bot:
         if opts.get("ready"):
             tools = [t for t in tools if t["ready"]]
         if not tools:
-            return self.send("No tool is like that. See them all with /tools")
+            return self.send(f"No tool has “{word}”. See them all with /tools")
         lines = [
             f"{'✓' if t['ready'] else '○'} {t['title']} ({t['name']}): {t['about']}"
             + ("" if t["ready"] else f"\n   → {t['why']}")
@@ -1463,6 +1531,112 @@ class Bot:
             + "\n".join(lines)
             + "\n\nOne tool's actions: /tools <name>"
         )
+
+    def cmd_tool(self, rest):
+        """/tool use -yt "lofi music" (or /use -yt …): one action of a tool, now. Plain words go in its first
+        needed value; name=value sets any value. A risky action shows its question with buttons."""
+        from walaa.tools import registry as toolkit
+
+        rest = USE_WORD.sub("", rest.strip())  # "/tool use -yt …", "/tool -yt …" and "/use -yt …" are the same
+        name, _, tail = rest.partition(" ")
+        if not name:
+            return self.send(tgflags.help_text(tgflags.COMMANDS["tool"]))
+        if name.lower() in ("help", "-h", "--help", "?", "all"):
+            return self.send("\n".join(tgflags.tool_guide()))
+        name = name.lstrip("-—–")  # -yt, --yt, and the — a phone may make of --
+        if name.lower() == "alias":
+            return self.alias(tail)
+        if name.lower() == "do":  # /tool do "write buy milk in notepad": in your words, as /ask
+            return self.cmd_ask(tail.strip().strip('"“”'))
+        preset = {}
+        short = tgflags.resolve(name)
+        if short:  # -yt: yours, Walaa's, or one a tool or plugin brought
+            name, preset = short
+        elif "." not in name:
+            t = toolkit.TOOLS.get(name.lower())
+            if t and tail.strip() and t.actions:  # /tool use youtube "lofi": its first action
+                name = f"{t.name}.{next(iter(t.actions))}"
+            elif t:  # /tool use youtube: what it can do
+                return self.cmd_tools(name)
+            else:
+                return self.send(f"I don't know “-{name}”. See every tool and its short names with /tool help")
+        tool, act = name.lower().split(".", 1)
+        try:
+            a = toolkit.get(tool, act)
+        except toolkit.ToolError as err:
+            return self.send(f"I can't: {err}. See /tools")
+        try:
+            parts = shlex.split(tail)
+        except ValueError:
+            parts = tail.split()
+        values, loose = parse_values(parts)
+        values = {**preset, **values}  # what you wrote wins over the short name's values
+        if loose:
+            free = [p for p in list(a.required) + list(a.params) if p not in values]
+            if not free:
+                return self.send(f"{name} takes: {', '.join(f'{p}=…' for p in a.params)}")
+            values[free[0]] = " ".join(loose)
+        missing = [p for p in a.required if values.get(p) in (None, "")]
+        if missing:
+            return self.send(f"{name} needs {', '.join(missing)}. Like: /tool use {name} " + " ".join(f"{p}=…" for p in missing))
+        risky = a.needs_ok(values) if a.needs_ok else a.risky
+        if risky:
+            asked = a.question(values) if a.question else f"{toolkit.TOOLS[tool].title}: {a.about}. Go ahead?"
+            key = self.keep(self.proposals, {"action": "use_tool", "tool": tool, "act": act, "values": values})
+            return self.send(
+                f"⏸ {asked}",
+                buttons=[[{"text": "✓ Do it", "callback_data": f"do:{key}"}, {"text": "✗ No", "callback_data": f"no:{key}"}]],
+            )
+        self.background(self._tool, tool, act, values)
+
+    def alias(self, rest):
+        """/tool alias: your short names · /tool alias pr = sheet.read sheet=prices · /tool alias pr off."""
+        from walaa.tools import registry as toolkit
+
+        rest = rest.strip()
+        if not rest:
+            return self.send("\n".join(tgflags.tool_guide()))
+        m = re.match(r"^-*([^\s=]+)\s*(?:=\s*|\s+)?(.*)$", rest)
+        name, what = m.group(1).lower(), m.group(2).strip()
+        if what.lower() in ("off", "remove", "delete", "forget"):
+            if name not in tgflags.mine():
+                return self.send(f"You have no short name “{name}”. See them with /tool help")
+            tgflags.save_mine(name, None)
+            return self.send(f"✓ Forgot the short name {name}.")
+        if not toolkit.ALIAS_RE.match(name) or name in tgflags.RESERVED or name in toolkit.TOOLS:
+            return self.send("A short name is 1 to 20 small letters, digits, - or _, and not a tool's own name.")
+        target, _, tail = what.partition(" ")
+        if "." not in target:
+            return self.send("Like this: /tool alias pr = sheet.read sheet=prices")
+        tool, act = target.lower().split(".", 1)
+        try:
+            a = toolkit.get(tool, act, even_off=True)
+        except toolkit.ToolError as err:
+            return self.send(f"I can't: {err}. See /tools")
+        try:
+            preset, loose = parse_values(shlex.split(tail))
+        except ValueError:
+            return self.send("Check the quotes in that command.")
+        wrong = [k for k in preset if k not in a.params] + loose
+        if wrong:
+            return self.send(f"{target} takes: {', '.join(f'{p}=…' for p in a.params)}")
+        if len(tgflags.mine()) >= tgflags.MOST_MINE and name not in tgflags.mine():
+            return self.send("You have 100 short names: forget one first (/tool alias <name> off).")
+        tgflags.save_mine(name, f"{tool}.{act}", preset)
+        self.send(
+            f"✓ /tool use -{name} now does {tool}.{act}"
+            + (" " + " ".join(f"{k}={v}" for k, v in preset.items()) if preset else "")
+            + "."
+        )
+
+    def _tool(self, tool, act, values, approved=False):
+        from walaa.tools import registry as toolkit
+
+        try:
+            result = toolkit.call(tool, act, values, approve=(lambda *a, **k: True) if approved else None)
+        except toolkit.ToolError as err:
+            return self.send(f"I couldn't: {err}")
+        self.send(tool_text(f"{tool}.{act}", result))
 
     def cmd_top(self, rest):
         got = self.options("top", rest)

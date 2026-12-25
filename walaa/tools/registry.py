@@ -87,6 +87,7 @@ class Action:
     search: dict | None = None
     # Its answer cut to the useful fields, for Claude (use_tool without raw); blocs get it all.
     short: Callable[[object], object] | None = None
+    alias: str = ""  # a short name for Telegram's /tool (yt for youtube.search), from its file
 
 
 @dataclass
@@ -155,6 +156,20 @@ def set_on(tool: str, action: str, on: bool) -> dict:
 def register(tool: Tool) -> Tool:
     TOOLS[tool.name] = tool
     return tool
+
+
+ALIAS_RE = re.compile(r"^[a-z][a-z0-9_-]{0,19}$")
+
+
+def aliases() -> dict:
+    """The short names tools give their actions: {"wiki": "wikipedia.summary"} (switched off ones left out)."""
+    gone = off()
+    out = {}
+    for t in TOOLS.values():
+        for a in t.actions.values():
+            if a.alias and f"{t.name}.{a.name}" not in gone:
+                out.setdefault(a.alias, f"{t.name}.{a.name}")
+    return out
 
 
 def get(tool: str, action: str, even_off: bool = False) -> Action:

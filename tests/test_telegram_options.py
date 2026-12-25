@@ -2,7 +2,7 @@
 
 import pytest
 
-from tests.test_remote import bot, env, msg, pair  # noqa: F401 (fixtures)
+from tests.test_remote import bot, button, env, msg, pair  # noqa: F401 (fixtures)
 from tests.test_telegram_pictures import FOUND
 from walaa.channels import telegram, tgflags
 from walaa.core import settings
@@ -166,3 +166,156 @@ def test_options_help_speaks_arabic(paired, monkeypatch):
     assert "الخيارات:" in paired.api.last() and "ميزانيتك" in paired.api.last()
     paired.handle(msg("/find lamp --max"))
     assert paired.api.last() == "‎--max يحتاج قيمة، مثل: --max 4000"
+
+
+def test_tool_uses_one_action_with_words_and_values(paired, monkeypatch):
+    from walaa.tools import registry as toolkit
+
+    calls = []
+
+    def fake_call(tool, action, values, approve=None, fake=None):
+        calls.append((tool, action, values))
+        return [{"rank": 1, "title": "Lofi beats", "url": "https://youtu.be/a", "channel": "Chill", "duration": "1:00:00"}]
+
+    monkeypatch.setattr(toolkit, "call", fake_call)
+    paired.handle(msg("/tool youtube.search lofi music count=3"))
+    assert calls == [("youtube", "search", {"count": "3", "query": "lofi music"})]
+    text = paired.api.last()
+    assert text.startswith("🧰 youtube.search") and "1. Lofi beats (Chill · 1:00:00)" in text and "https://youtu.be/a" in text
+
+    paired.handle(msg('/use web.read "https://example.com/a b"'))
+    assert calls[-1] == ("web", "read", {"url": "https://example.com/a b"})
+    paired.handle(msg("/tool youtube.search count=3"))
+    assert "needs query" in paired.api.last() and len(calls) == 2
+    paired.handle(msg("/tool youtube.dance now"))
+    assert "can't dance" in paired.api.last()
+    paired.handle(msg("/tool"))  # short: how to write it
+    assert paired.api.last().startswith('/tool use -<short name> "words"') and "/tool help" in paired.api.last()
+    paired.handle(msg("/tool --help"))  # every tool there is, with its short names
+    assert paired.api.last().startswith("Every tool") and "youtube: search -yt" in paired.api.last()
+
+
+def test_a_risky_tool_waits_for_the_tap(paired, monkeypatch):
+    from walaa.tools import registry as toolkit
+
+    real = toolkit.call
+    ran = []
+    monkeypatch.setattr(toolkit.TOOLS["discord"], "status", lambda: (True, ""))
+    monkeypatch.setattr(toolkit.get("discord", "post"), "run", lambda values: ran.append(values) or {"posted": True})
+    monkeypatch.setattr(toolkit, "call", lambda *a, **k: real(*a, **k))
+    paired.handle(msg("/tool discord.post Hello team"))
+    assert ran == []  # nothing is posted before the tap
+    sent = paired.api.sent()[-1]
+    assert sent["text"].startswith("⏸ ")
+    row = sent["reply_markup"]["inline_keyboard"][0]
+    assert [b["text"] for b in row] == ["✓ Do it", "✗ No"]
+    paired.handle(button(row[1]["callback_data"]))  # No: nothing happens
+    assert ran == []
+    paired.handle(msg("/tool discord.post Hello team"))
+    paired.handle(button(paired.api.sent()[-1]["reply_markup"]["inline_keyboard"][0][0]["callback_data"]))
+    assert ran == [{"text": "Hello team"}] and "posted: True" in paired.api.last()
+
+
+def test_tool_understands_the_ways_people_write_it(paired, monkeypatch):
+    from walaa.tools import registry as toolkit
+
+    calls = []
+    monkeypatch.setattr(toolkit, "call", lambda tool, action, values, **k: calls.append((tool, action, values)) or [])
+    for text in (
+        "/tool use youtube.search lofi",
+        "/use tool youtube.search lofi",
+        "/tools youtube.search lofi",
+        "/tool run youtube.search lofi",
+    ):
+        paired.handle(msg(text))
+    assert calls == [("youtube", "search", {"query": "lofi"})] * 4
+    paired.handle(msg("/tool youtube"))
+    assert "• youtube.search" in paired.api.last()
+    paired.handle(msg("/tool lofi music"))
+    assert paired.api.last() == "I don't know “-lofi”. See every tool and its short names with /tool help"
+    paired.handle(msg("/tools nothing-like-it"))
+    assert paired.api.last() == "No tool has “nothing-like-it”. See them all with /tools"
+
+
+def test_tool_short_names_and_a_tool_name_alone(paired, monkeypatch):
+    from walaa.tools import registry as toolkit
+
+    calls = []
+    monkeypatch.setattr(toolkit, "call", lambda tool, action, values, **k: calls.append((tool, action, values)) or [])
+    paired.handle(msg('/tool use -yt "lofi music" count=5'))
+    paired.handle(msg('/tool -news "Morocco" time=day'))
+    paired.handle(msg("/use —news Morocco tab=videos"))  # what you write wins; a phone's — for --
+    paired.handle(msg("/tool use youtube lofi"))
+    paired.handle(msg("/tool use read https://example.com"))
+    assert calls == [
+        ("youtube", "search", {"count": "5", "query": "lofi music"}),
+        ("web", "search", {"tab": "news", "time": "day", "query": "Morocco"}),
+        ("web", "search", {"tab": "videos", "query": "Morocco"}),
+        ("youtube", "search", {"query": "lofi"}),
+        ("web", "read", {"url": "https://example.com"}),
+    ]
+    paired.handle(msg("/tool use -wiki Casablanca"))  # a store tool that isn't added here
+    assert "there's no tool called wikipedia" in paired.api.last()
+
+
+def test_your_own_short_names_and_those_a_new_tool_brings(paired, monkeypatch, tmp_path):
+    from walaa.tools import registry as toolkit
+
+    monkeypatch.setattr(tgflags, "MINE", tmp_path / "tool-aliases.json")
+    monkeypatch.setattr(toolkit.get("web", "read"), "alias", "page")  # as a new plugin's file would say
+    calls = []
+    monkeypatch.setattr(toolkit, "call", lambda tool, action, values, **k: calls.append((tool, action, values)) or [])
+
+    paired.handle(msg("/tool alias lofi = youtube.search count=2"))
+    assert paired.api.last() == "✓ /tool use -lofi now does youtube.search count=2."
+    paired.handle(msg('/tool use -lofi "rain"'))
+    paired.handle(msg("/tool use -page https://example.com"))
+    assert calls == [("youtube", "search", {"count": "2", "query": "rain"}), ("web", "read", {"url": "https://example.com"})]
+    paired.handle(msg("/tool help"))
+    guide = paired.api.last()
+    assert "read -page" in guide and "search -lofi -yt" in guide and "Yours: lofi = youtube.search count=2" in guide
+
+    for bad in ("/tool alias use = web.read", "/tool alias youtube = web.read", "/tool alias b!g = web.read"):
+        paired.handle(msg(bad))
+        assert "short name is 1 to 20" in paired.api.last(), bad
+    paired.handle(msg("/tool alias x = web.read colour=red"))
+    assert paired.api.last().startswith("web.read takes:")
+    paired.handle(msg("/tool alias lofi off"))
+    assert paired.api.last() == "✓ Forgot the short name lofi." and tgflags.mine() == {}
+
+
+def test_every_short_name_points_at_a_tool_action_or_a_store_one():
+    import json
+    from pathlib import Path
+
+    from walaa.tools import registry as toolkit
+
+    store = {p.stem for p in Path("walaa/tools/gallery").glob("*.json")}
+    for short, (target, preset) in tgflags.SHORT.items():
+        tool, act = target.split(".")
+        if tool in toolkit.TOOLS:
+            a = toolkit.get(tool, act, even_off=True)
+            assert set(preset) <= set(a.params), short
+        else:
+            assert tool in store, short
+            actions = [
+                x["name"] for x in json.loads(Path(f"walaa/tools/gallery/{tool}.json").read_text(encoding="utf-8"))["actions"]
+            ]
+            assert act in actions, short
+
+
+def test_tool_reaches_the_desktop_and_plain_words(paired, monkeypatch):
+    from walaa.tools import registry as toolkit
+
+    calls, asked = [], []
+    monkeypatch.setattr(
+        toolkit, "call", lambda tool, action, values, **k: calls.append((tool, action, values)) or {"answer": "14"}
+    )
+    monkeypatch.setattr(paired, "cmd_ask", asked.append)
+    paired.handle(msg('/tool use calc "10 + 4 = ?"'))
+    paired.handle(msg('/tool use -notepad "buy milk"'))
+    paired.handle(msg('/tool do "write my shopping list in Notepad"'))
+    assert calls == [("desktop", "calc", {"sum": "10 + 4 = ?"}), ("desktop", "write", {"text": "buy milk"})]
+    assert asked == ["write my shopping list in Notepad"]
+    paired.handle(msg("/tool use calc 10 + 4 = ?"))  # without quotes too
+    assert calls[-1] == ("desktop", "calc", {"sum": "10 + 4 = ?"})

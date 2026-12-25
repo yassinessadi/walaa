@@ -1894,6 +1894,7 @@ def runs_summary(limit: int = 500, skill: str | None = None) -> list:
                     for s in steps
                     if s.get("foundBy")
                 ],
+                "heals": [x for x in r.get("heals") or [] if isinstance(x, str)],  # lessons: steps found in a new place
             }
         )
     return out

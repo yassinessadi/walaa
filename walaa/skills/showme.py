@@ -18,7 +18,7 @@ from pathlib import Path
 
 from walaa import DATA, RECORDINGS, ROOT, SKILLS
 
-KINDS = ("fix", "add")
+KINDS = ("fix", "add", "heal")  # heal: Walaa found the step's element in a new place (heal.py)
 MAX_STEPS = 60
 
 
@@ -177,12 +177,12 @@ def folder(skill: str):
     return SKILLS / skill / "lessons"
 
 
-def save(skill: str, kind: str, step: int, steps: list, run: str, about: str, elsewhere: int = 0) -> dict:
+def save(skill: str, kind: str, step: int, steps: list, run: str, about: str, elsewhere: int = 0, heal=None) -> dict:
     assert kind in KINDS
     lesson = {
         "id": secrets.token_hex(4),
         "skill": skill,
-        "kind": kind,  # fix: replaces step `step` · add: comes after step `step` (0 = at the start)
+        "kind": kind,  # fix, heal: replaces step `step` · add: comes after step `step` (0 = at the start)
         "step": step,
         "about": about,  # the step that didn't work, or the one it comes after
         "steps": steps,
@@ -190,6 +190,8 @@ def save(skill: str, kind: str, step: int, steps: list, run: str, about: str, el
         "elsewhere": elsewhere,
         "createdAt": datetime.now(UTC).isoformat(timespec="microseconds"),
     }
+    if heal:
+        lesson["heal"] = heal  # {"was", "now", "how"}: where it was, where Walaa found it, and how
     f = folder(skill)
     f.mkdir(parents=True, exist_ok=True)
     (f / f"{lesson['id']}.json").write_text(json.dumps(lesson, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -235,7 +237,7 @@ def apply(skill: dict, lesson: dict) -> dict:
     new = [dict(s) for s in lesson["steps"]]
     if not new:
         raise ValueError("this lesson has no steps")
-    if lesson["kind"] == "fix":
+    if lesson["kind"] in ("fix", "heal"):
         if not 1 <= n <= len(steps) or steps[n - 1]["description"] != lesson["about"]:
             raise Outdated("the skill changed since you showed me: show me again")
         steps[n - 1 : n] = new
@@ -245,10 +247,29 @@ def apply(skill: dict, lesson: dict) -> dict:
         steps[n:n] = new
     taught = sum(1 for s in new if s["action"] != "goto")
     skill.setdefault("warnings", [])
-    note = f"You showed me {taught} step(s) while it ran ({lesson['createdAt'][:10]})."
+    if lesson["kind"] == "heal":
+        note = f"Step {n} moved on the site; Walaa found it again and you kept its new place ({lesson['createdAt'][:10]})."
+    else:
+        note = f"You showed me {taught} step(s) while it ran ({lesson['createdAt'][:10]})."
     if note not in skill["warnings"]:
         skill["warnings"].append(note)
     return skill
+
+
+KEEP_BACKUPS = 10
+
+
+def backup(skill_name: str) -> None:
+    """The skill as it was, before a lesson changes it (the last 10, in skills/<name>/before/)."""
+    now = SKILLS / skill_name / "skill.json"
+    if not now.is_file():
+        return
+    box = SKILLS / skill_name / "before"
+    box.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S-%f")
+    (box / f"skill-{stamp}.json").write_bytes(now.read_bytes())
+    for old in sorted(box.glob("skill-*.json"))[:-KEEP_BACKUPS]:
+        old.unlink()
 
 
 def keep(skill_name: str, lesson_id: str) -> dict:
@@ -257,6 +278,7 @@ def keep(skill_name: str, lesson_id: str) -> dict:
 
     lesson = get(skill_name, lesson_id)
     skill = apply(load_skill(skill_name), lesson)
+    backup(skill_name)
     save_skill(skill)
     discard(skill_name, lesson_id)
     return skill

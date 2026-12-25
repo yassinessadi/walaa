@@ -138,6 +138,11 @@ function SkillRunRow({ r, task, onChanged }: { r: SkillRun; task: string; onChan
             {r.foundByAi.map((f) => f.how).join(" · ")}
           </Typography>
         )}
+        {(r.heals?.length ?? 0) > 0 && (
+          <Typography variant="body2" color="secondary.main">
+            {t("🩹 {n} step(s) moved on the site. Keep their new place in the skill's page.", { n: r.heals?.length ?? 0 })}
+          </Typography>
+        )}
         {r.status === "done" && r.endShot && (
           <Shot file={r.endShot} label={`${t("See where it ended")}${r.page?.title ? `: ${r.page.title}` : ""}`} />
         )}
