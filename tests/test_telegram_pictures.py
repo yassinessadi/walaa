@@ -3,7 +3,7 @@
 import pytest
 
 from tests.test_remote import bot, button, env, msg, pair  # noqa: F401 (fixtures)
-from walaa.channels import telegram
+from walaa.channels import telegram, tgflags
 from walaa.core import settings
 from walaa.find import finder
 
@@ -34,9 +34,10 @@ def searching(bot, monkeypatch):  # noqa: F811
 
 
 def test_the_flag_is_taken_out_of_the_words():
-    assert telegram.images_flag("desk lamp --images") == ("desk lamp", True)
-    assert telegram.images_flag("--pics مصباح مكتب") == ("مصباح مكتب", True)
-    assert telegram.images_flag("lamp-images for sale") == ("lamp-images for sale", False)
+    find = tgflags.COMMANDS["find"]
+    assert tgflags.parse("desk lamp --images", find) == ("desk lamp", {"images": True})
+    assert tgflags.parse("--pics مصباح مكتب", find) == ("مصباح مكتب", {"images": True})
+    assert tgflags.parse("lamp-images for sale", find) == ("lamp-images for sale", {})
 
 
 def test_find_with_images_sends_an_album(searching):

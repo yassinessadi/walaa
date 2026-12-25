@@ -26,6 +26,7 @@ from datetime import UTC, datetime, timedelta
 import httpx
 
 from walaa import DATA
+from walaa.channels import tgflags
 from walaa.core import approvals, i18n, settings, vault
 from walaa.core.addresses import url as address  # web addresses: walaa/addresses.json, changed in Tools → Addresses
 from walaa.core.store import read_json, write_json
@@ -67,7 +68,8 @@ HELP = """Here's what I can do:
 /schedule <skill> <weekdays|daily|monday…> <09:00> – run it on a schedule
 /schedules – your schedules · /unschedule <id>
 /history – the last runs
-/find <what you want> – search the web and list offers (add --images to get their pictures too)
+/find <what you want> – search the web and list offers: --max 4000 --in Rabat --sort cheapest --images
+/search <words> – a quick web search, no AI: --news --time day --site … --answer
 /teach <describe a task> – plan a new task to show me on your computer
 /blocs – your lang-bloc scripts · /bloc <name> [name=value …] – run one
 /make <describe a job> – I ask what I need, write a bloc, try it reading only; you Save it with one tap
@@ -78,6 +80,8 @@ HELP = """Here's what I can do:
 /youtube <what> – the top 10 videos on YouTube, as a list (needs your SearXNG)
 /top kdrama 2026 – the best titles of a year by rating: anime, kdrama, cdrama, jdrama, series, movie
 /tools – the tools Walaa can use (YouTube, web, spreadsheets…) and whether they're ready
+
+Every command has options: add --help to see them, like /find --help (or /help find).
 
 Or just write what you want, in any language: “run my price watch”, “open google weather Rabat”,
 “every Monday remind me to pay the rent”. I'll propose one thing and wait for your tap.
@@ -91,6 +95,7 @@ COMMANDS = [
     ("schedules", "Your schedules"),
     ("history", "The last runs"),
     ("find", "Search the web for something"),
+    ("search", "Quick web search, no AI"),
     ("teach", "Plan a new task"),
     ("blocs", "Your lang-bloc scripts"),
     ("bloc", "Run a lang-bloc script"),
@@ -331,10 +336,45 @@ def approval_text(a: dict) -> str:
     return "\n".join(lines)
 
 
+def find_request(query: str, opts: dict) -> dict:
+    """What /find sends to the finder, from its options (walaa/channels/tgflags.py)."""
+    needs = list(opts.get("need") or [])
+    if opts.get("used"):
+        needs.append("used or second hand only")
+    if opts.get("new"):
+        needs.append("new only")
+    if opts.get("site"):
+        needs.append(f"offers from {opts['site']} first")
+    return {
+        "query": query,
+        "budget": str(opts["max"]) if opts.get("max") else "",
+        "location": str(opts.get("in") or ""),
+        "needs": "; ".join(needs),
+        "sort": opts.get("sort") or "best fit",
+        "shown": int(opts.get("count") or 8),
+    }
+
+
+def listed(f: dict) -> list:
+    """The results to show, in the order the search asked for (--sort) and as many as it asked (--count)."""
+    req = f.get("request") or {}
+    best = f.get("bestPick")
+    items = list(f.get("results") or [])
+    sort = str(req.get("sort") or "")
+    if sort.startswith("cheapest"):
+        items.sort(key=lambda r: (not isinstance(r.get("price"), (int, float)), r.get("price") or 0))
+    elif sort.startswith("best rated"):
+        items.sort(key=lambda r: (r.get("rating") is None, -(r.get("rating") or 0)))
+    else:
+        items.sort(key=lambda r: r.get("url") != best)
+    shown = req.get("shown")
+    return items[: shown if isinstance(shown, int) and 1 <= shown <= 20 else 8]
+
+
 def find_text(f: dict) -> str:
     lines = [f"🔎 {f['request']['query']}", "", f.get("summary") or ""]
     best = f.get("bestPick")
-    items = sorted(f.get("results") or [], key=lambda r: r.get("url") != best)[:8]
+    items = listed(f)
     for i, r in enumerate(items, 1):
         price = (
             f"{r['price']:,} {r.get('currency') or ''}".strip()
@@ -353,7 +393,10 @@ def find_text(f: dict) -> str:
             ]
             if x
         )
-        lines += ["", f"{'⭐ Best pick: ' if r.get('url') == best else f'{i}. '}{r['title']}" + (f" — {price}" if price else "")]
+        mark = (
+            f"{i}. ⭐ Best pick: " if r.get("url") == best and i > 1 else "⭐ Best pick: " if r.get("url") == best else f"{i}. "
+        )
+        lines += ["", f"{mark}{r['title']}" + (f" — {price}" if price else "")]
         if r.get("description"):
             lines.append(f"   {r['description']}")
         if meta:
@@ -369,23 +412,15 @@ def find_text(f: dict) -> str:
 
 
 # /find … --images: the results' pictures too (Telegram fetches each picture from its address itself)
-IMAGES_FLAG = re.compile(r"(?:^|\s)(?:--images?|--pics?|--photos?|-i)(?=\s|$)", re.IGNORECASE)
 FIND_ID = re.compile(r"^\d{14}-[0-9a-f]{4}$")
-MAX_PICTURES = 8
-
-
-def images_flag(rest: str) -> tuple[str, bool]:
-    """The words without the flag, and whether it was there: "/find lamp --images" → ("lamp", True)."""
-    words = IMAGES_FLAG.sub(" ", rest)
-    return " ".join(words.split()), words != rest
+MAX_PICTURES = 10  # Telegram's most in one album
 
 
 def find_pictures(f: dict) -> list[dict]:
     """The pictures of the listed results, in the same order and with the same numbers as find_text."""
     best = f.get("bestPick")
-    items = sorted(f.get("results") or [], key=lambda r: r.get("url") != best)[:8]
     out = []
-    for i, r in enumerate(items, 1):
+    for i, r in enumerate(listed(f), 1):
         image = str(r.get("image") or "")
         if not image.startswith(("https://", "http://")) or len(out) >= MAX_PICTURES:
             continue
@@ -394,7 +429,7 @@ def find_pictures(f: dict) -> list[dict]:
             if isinstance(r.get("price"), (int, float))
             else r.get("price_text")
         )
-        label = "⭐" if r.get("url") == best else f"{i}."
+        label = "⭐" if r.get("url") == best and i == 1 else f"{i}. ⭐" if r.get("url") == best else f"{i}."
         caption = f"{label} {r.get('title') or ''}" + (f" — {price}" if price else "") + (f"\n{r['url']}" if r.get("url") else "")
         out.append({"type": "photo", "media": image, "caption": caption[:1000]})
     return out
@@ -426,6 +461,24 @@ def try_text(tried: dict | None) -> str:
     elif tried.get("status") == "done":
         lines.append("The try went to the end.")
     return "\n".join(lines)
+
+
+MOST_PARTS = 4  # a longer message is cut there: the dashboard has it all
+
+
+def pieces(text: str, size: int = 4000) -> list[str]:
+    """A message in parts Telegram takes (4096 at most), cut between lines when it can."""
+    out = []
+    while len(text) > size and len(out) < MOST_PARTS - 1:
+        cut = text.rfind("\n", 0, size)
+        cut = cut if cut > size // 2 else size
+        out.append(text[:cut].rstrip())
+        text = text[cut:].lstrip("\n")
+    out.append(text[:size])
+    return out
+
+
+ASKS_HELP = re.compile(r"(?:^|\s)(?:--help|-h|-\?)(?=\s|$)", re.IGNORECASE)
 
 
 def parse_values(parts):
@@ -461,10 +514,28 @@ class Bot:
         return settings.load()["telegram"].get("chatId")
 
     def send(self, text, buttons=None, chat=None):
-        params = {"chat_id": chat or self.chat_id(), "text": say(text)[:4000], "link_preview_options": {"is_disabled": True}}
-        if buttons:
-            params["reply_markup"] = {"inline_keyboard": said(buttons)}
-        return self.api("sendMessage", **params).get("message_id")
+        """One message; a long one in parts, cut between lines (the buttons go with the last part)."""
+        parts = pieces(say(text))
+        message_id = None
+        for n, part in enumerate(parts, 1):
+            params = {"chat_id": chat or self.chat_id(), "text": part, "link_preview_options": {"is_disabled": True}}
+            if buttons and n == len(parts):
+                params["reply_markup"] = {"inline_keyboard": said(buttons)}
+            message_id = self.api("sendMessage", **params).get("message_id")
+        return message_id
+
+    def options(self, name, rest):
+        """A command's words and options (walaa/channels/tgflags.py), or None when it sent its help or a problem."""
+        command = tgflags.COMMANDS[name]
+        try:
+            words, opts = tgflags.parse(rest, command)
+        except tgflags.Problem as problem:
+            self.send(str(problem))
+            return None
+        if opts.pop("help", False):
+            self.send(tgflags.help_text(command))
+            return None
+        return words, opts
 
     def save_state(self):
         write_json(STATE_FILE, {"sent": self.sent})
@@ -536,6 +607,7 @@ class Bot:
             "/unschedule": self.cmd_unschedule,
             "/history": self.cmd_history,
             "/find": self.cmd_find,
+            "/search": self.cmd_search,
             "/teach": self.cmd_teach,
             "/blocs": self.cmd_blocs,
             "/bloc": self.cmd_bloc,
@@ -551,6 +623,9 @@ class Bot:
             "/tools": self.cmd_tools,
         }
         if cmd in handlers:
+            command = tgflags.COMMANDS.get(cmd[1:])
+            if command and ASKS_HELP.search(rest):  # /status --help: every command explains itself
+                return self.send(tgflags.help_text(command))
             return handlers[cmd](rest.strip())
         waiting = self.planning if self.planning and now() < self.planning["until"] else None
         if cmd == "/skip" and waiting:
@@ -646,8 +721,9 @@ class Bot:
 
     # ---- commands
 
-    def cmd_help(self, _rest=""):
-        self.send(HELP)
+    def cmd_help(self, rest=""):
+        command = tgflags.COMMANDS.get(rest.strip().lstrip("/").lower().split("@")[0])
+        self.send(tgflags.help_text(command) if command else HELP)
 
     def cmd_status(self, _rest=""):
         from walaa.skills import schedules
@@ -666,12 +742,17 @@ class Bot:
             lines += ["", "Next:"] + [f"  {s['skill']} · {local_time(s['nextRun'])}" for s in upcoming]
         self.send("\n".join(lines))
 
-    def cmd_skills(self, _rest=""):
+    def cmd_skills(self, rest=""):
         from walaa.web import server
 
         skills = server.list_skills()
         if not skills:
             return self.send("No skills yet. Show me a task in Chrome on your computer, or plan one with /teach.")
+        word = rest.strip().lower()
+        if word:
+            skills = [s for s in skills if word in f"{s['name']} {s['task']}".lower()]
+            if not skills:
+                return self.send(f"No skill has “{rest.strip()}”. See them all with /skills")
         lines = ["Your skills:"]
         buttons = []
         for s in skills[:20]:
@@ -679,6 +760,8 @@ class Bot:
             lines.append(f"• {s['task']} ({s['name']}) – {s['steps']} steps · {vars_}")
             if len(f"run:{s['name']}".encode()) <= 64:
                 buttons.append([{"text": f"▶ {s['task'][:40]}", "callback_data": f"run:{s['name']}"}])
+        if len(skills) > 20:
+            lines.append(f"\n…and {len(skills) - 20} more. Show fewer: /skills <word>")
         lines.append("\nTo change values: /run <skill> name=value")
         self.send("\n".join(lines), buttons=buttons)
 
@@ -687,15 +770,21 @@ class Bot:
 
         from walaa.web import server
 
+        got = self.options("run", rest)
+        if got is None:
+            return None
+        words, opts = got
         try:
-            parts = shlex.split(rest)
+            parts = shlex.split(words)
         except ValueError:
             return self.send("Check the quotes in that command.")
         values, names = parse_values(parts)
         if not names:
             return self.cmd_skills()
         try:
-            started = server.begin_run(names[0], values, show=False, wait_minutes=30, source="telegram")
+            started = server.begin_run(
+                names[0], values, show=bool(opts.get("show")), wait_minutes=int(opts.get("wait") or 30), source="telegram"
+            )
         except HTTPException as err:
             return self.send(f"Can't run that: {err.detail}")
         skill = server.load_skill(started["skill"])
@@ -751,10 +840,20 @@ class Bot:
             return self.send(f"Can't remove that: {err.detail}")
         self.send(f"✓ Removed the schedule for {entry['skill']}.")
 
-    def cmd_history(self, _rest=""):
+    def cmd_history(self, rest=""):
         from walaa.web import server
 
-        runs = server.runs_summary(8)
+        got = self.options("history", rest)
+        if got is None:
+            return None
+        word, opts = got
+        count = int(opts.get("count") or 8)
+        runs = server.runs_summary(200 if word or opts.get("failed") else count)
+        if word:
+            runs = [r for r in runs if word.lower() in str(r.get("skill") or "").lower()]
+        if opts.get("failed"):
+            runs = [r for r in runs if r.get("status") in ("failed", "stopped")]
+        runs = runs[:count]
         if not runs:
             return self.send("No runs yet.")
         lines = ["Last runs:"] + [
@@ -762,25 +861,41 @@ class Bot:
         ]
         self.send("\n".join(lines))
 
-    def cmd_blocs(self, _rest=""):
+    def cmd_blocs(self, rest=""):
         from walaa.blocs import lang as bloc
 
+        got = self.options("blocs", rest)
+        if got is None:
+            return None
+        word, opts = got
         items = bloc.list_blocs()
         if not items:
             return self.send("No blocs yet. Write one in the dashboard: Blocs → New bloc.")
+        if word:
+            items = [b for b in items if word.lower() in f"{b['name']} {b['title']}".lower()]
+        if opts.get("errors"):
+            items = [b for b in items if not b["ok"]]
+        if not items:
+            return self.send("No bloc is like that. See them all with /blocs")
         lines, buttons = ["Your blocs:"], []
         for b in items[:20]:
             when = f" · {b['when']}" if b.get("when") else ""
             lines.append(f"• {b['title']} ({b['name']}){when}{'' if b['ok'] else ' · has an error'}")
             if b["ok"] and len(f"bloc:{b['name']}".encode()) <= 64:
                 buttons.append([{"text": f"▶ {b['title'][:40]}", "callback_data": f"bloc:{b['name']}"}])
+        if len(items) > 20:
+            lines.append(f"\n…and {len(items) - 20} more. Show fewer: /blocs <word>")
         self.send("\n".join(lines), buttons=buttons)
 
     def cmd_bloc(self, rest):
         from walaa.blocs import lang as bloc
 
+        got = self.options("bloc", rest)
+        if got is None:
+            return None
+        words, opts = got
         try:
-            parts = shlex.split(rest)
+            parts = shlex.split(words)
         except ValueError:
             return self.send("Check the quotes in that command.")
         inputs, names = parse_values(parts)
@@ -791,14 +906,32 @@ class Bot:
         if text is None:
             return self.send(f"There's no bloc called {name}. See /blocs")
         info = bloc.check(text)
+        if opts.get("text"):
+            return self.send(f"📜 {name}\n\n{text}")
         if not info["ok"]:
             e = info["errors"][0]
             return self.send(f"{name} has an error on line {e['line']}: {e['message']}")
         unknown = [k for k in inputs if k not in info["inputs"]]
         if unknown:
             return self.send(f"{name} has no input {', '.join(unknown)} (it has: {', '.join(info['inputs']) or 'none'})")
+        if opts.get("check"):
+            lines = [f"✓ {name} looks right."]
+            if info.get("when"):
+                lines.append(f"⏰ It runs on its own: {info['when']}")
+            if info["inputs"]:
+                lines.append(f"Inputs: {', '.join(info['inputs'])}")
+            lines += [f"⚠ Line {w['line']}: {w['message']}" for w in info.get("warnings", [])[:10]]
+            return self.send("\n".join(lines))
+        if opts.get("try"):
+            self.send(f"🧪 Trying bloc {name}, reading only…")
+            return self.background(self._try_bloc, name, text, inputs)
         self.send(f"▶ Running bloc {info.get('name') or name}…")
         self.background(self._bloc, name, inputs)
+
+    def _try_bloc(self, name, text, inputs):
+        from walaa.ai import understand
+
+        self.send(try_text(understand.try_bloc(text, inputs)) or f"I couldn't try {name}.")
 
     def _bloc(self, name, inputs):
         from walaa.blocs import lang as bloc
@@ -816,6 +949,10 @@ class Bot:
         self.send(text)
 
     def cmd_find(self, rest):
+        got = self.options("find", rest)
+        if got is None:
+            return None
+        query, opts = got
         if len(rest) < 2:
             return self.send("Tell me what you want, like:\n/find used iPhone 13 under 4000 MAD in Casablanca")
         if not settings.can_search():
@@ -823,11 +960,10 @@ class Bot:
                 "To search, connect Claude, ChatGPT or Gemini first: on your computer, Walaa → Settings → AI. "
                 "(With a local model, turn on “Let the local model search the web” there.)"
             )
-        query, pictures = images_flag(rest)
         if len(query) < 2:
             return self.send("Tell me what you want, like:\n/find desk lamp --images")
         self.send(f"🔎 Searching for “{query[:300]}”… this can take a minute.")
-        self.background(self._find, query[:300], pictures)
+        self.background(self._find, query[:300], bool(opts.get("images")), opts)
 
     def send_pictures(self, f: dict) -> str | None:
         """The results' pictures as one album; if Telegram can't open one of them, one by one."""
@@ -835,6 +971,9 @@ class Bot:
         if not media:
             self.send("These results have no pictures.")
             return None
+        return self.send_album(media)
+
+    def send_album(self, media: list) -> None:
         if len(media) > 1:
             try:
                 self.api("sendMediaGroup", chat_id=self.chat_id(), media=media)
@@ -852,11 +991,11 @@ class Bot:
             self.send(f"Telegram couldn't open {len(media) - sent} of the {len(media)} pictures (the site may block it).")
         return None
 
-    def _find(self, query, pictures=False):
+    def _find(self, query, pictures=False, opts=None):
         from walaa.ai.core import AIUnavailable
         from walaa.find import finder
 
-        req = {"query": query, "budget": "", "location": "", "needs": "", "sort": "best fit"}
+        req = find_request(query, opts or {})
         try:
             found = finder.search(req)
         except AIUnavailable as err:
@@ -989,19 +1128,39 @@ class Bot:
             self.save_state()
         self.check_approvals()
 
-    def cmd_searches(self, _rest=""):
+    def cmd_searches(self, rest=""):
         from walaa.find import finder
 
-        items = finder.list_finds()[:8]
+        got = self.options("searches", rest)
+        if got is None:
+            return None
+        _, opts = got
+        everything = finder.list_finds()
+        if opts.get("show"):
+            n = int(opts["show"])
+            if n > len(everything):
+                return self.send(f"You have {len(everything)} searches. See them with /searches")
+            f = read_json(finder.FINDS / f"{everything[n - 1]['id']}.json", None)
+            if not f:
+                return self.send("That search is gone. Search again.")
+            has = bool(find_pictures(f))
+            return self.send(
+                find_text(f), buttons=[[{"text": "📷 Pictures", "callback_data": f"pics:{f['id']}"}]] if has else None
+            )
+        items = everything[: int(opts.get("count") or 8)]
         if not items:
             return self.send("No searches yet. Try /find used iPhone 13 in Rabat")
         self.send(
             "Your last searches:\n"
-            + "\n".join(f"• {f['query']} – {f['count']} results, {ago(f['at'])}" for f in items)
-            + "\n\nSee them all on the computer: Walaa → Find."
+            + "\n".join(f"{i}. {f['query']} – {f['count']} results, {ago(f['at'])}" for i, f in enumerate(items, 1))
+            + "\n\nSee one again: /searches --show 1. All of them: Walaa → Find, on the computer."
         )
 
     def cmd_make(self, rest):
+        got = self.options("make", rest)
+        if got is None:
+            return None
+        rest, opts = got
         if len(rest) < 8:
             return self.send(
                 "Describe the job, like:\n/make every morning at 8 search PS5 offers in Rabat and tell me the cheapest"
@@ -1009,6 +1168,8 @@ class Bot:
         if not settings.ai_ready():
             return self.send("Writing a bloc needs an AI: on your computer, Walaa → Settings → AI.")
         self.planning = None
+        if opts.get("now"):
+            return self.write_plan(rest[:3000], [])
         self.send("🛠 Reading what you want…")
         self.background(self._make, rest[:3000])
 
@@ -1267,38 +1428,87 @@ class Bot:
         self.send(f"↻ Going on with {started['skill']} from step {started['from']}: {started['description']}")
         return "Going on."
 
-    def cmd_tools(self, _rest=""):
+    def cmd_tools(self, rest=""):
         from walaa.tools import registry as toolkit
 
-        lines = []
-        for t in toolkit.describe():
-            lines.append(
-                f"{'✓' if t['ready'] else '○'} {t['title']}: {t['about']}" + ("" if t["ready"] else f"\n   → {t['why']}")
-            )
-            lines += [f"   • {t['name']}.{a['name']}: {a['about']}" for a in t["actions"]]
-        self.send("Tools Walaa can use (in blocs, the agent, and here):\n\n" + "\n".join(lines))
+        got = self.options("tools", rest)
+        if got is None:
+            return None
+        word, opts = got
+        tools = toolkit.describe()
+        one = next((t for t in tools if t["name"] == word.lower().strip()), None)
+        if one:  # /tools youtube: what each action does and the values it takes
+            lines = [f"{'✓' if one['ready'] else '○'} {one['title']} ({one['name']}): {one['about']}"]
+            if not one["ready"]:
+                lines.append(f"→ {one['why']}")
+            for a in one["actions"]:
+                lines += ["", f"• {one['name']}.{a['name']}: {a['about']}"]
+                lines += [
+                    f"   {k}{' (needed)' if k in a.get('required', []) else ''}: {v}" for k, v in (a.get("params") or {}).items()
+                ]
+            return self.send("\n".join(lines))
+        if word:
+            tools = [t for t in tools if word.lower() in f"{t['name']} {t['title']} {t['about']}".lower()]
+        if opts.get("ready"):
+            tools = [t for t in tools if t["ready"]]
+        if not tools:
+            return self.send("No tool is like that. See them all with /tools")
+        lines = [
+            f"{'✓' if t['ready'] else '○'} {t['title']} ({t['name']}): {t['about']}"
+            + ("" if t["ready"] else f"\n   → {t['why']}")
+            for t in tools
+        ]
+        self.send(
+            "Tools Walaa can use (in blocs, the agent, and here):\n\n"
+            + "\n".join(lines)
+            + "\n\nOne tool's actions: /tools <name>"
+        )
 
     def cmd_top(self, rest):
+        got = self.options("top", rest)
+        if got is None:
+            return None
+        rest, opts = got
         words = rest.split()
         kind = next((w for w in words if not w.isdigit()), "")
         year = next((w for w in words if w.isdigit() and len(w) == 4), "")
         if not kind:
             return self.send("Which kind and year? Like: /top kdrama 2026 · /top anime 2025 · /top movie 2024")
-        self.send(f"🏆 Looking for the top {kind} {year}…")
-        self.background(self._top, kind, year)
+        if opts.get("save"):
+            from walaa.tools import sheets
 
-    def _top(self, kind, year):
+            try:
+                taken = sheets.sheet_path(opts["save"]).exists()
+            except (ValueError, sheets.ToolError) as err:
+                return self.send(f"I can't use that sheet name: {err}")
+            if taken:  # never write over a sheet you have
+                return self.send(f"You already have a sheet called “{opts['save']}”: choose another name.")
+        self.send(f"🏆 Looking for the top {kind} {year}…")
+        self.background(self._top, kind, year, opts)
+
+    def _top(self, kind, year, opts=None):
         from walaa.tools import registry as toolkit
 
+        opts = opts or {}
+        values = {"kind": kind, "year": year, "count": int(opts.get("count") or 10)}
+        if opts.get("deep"):
+            values["deep"] = "yes"
+        if opts.get("save"):
+            values["sheet"] = opts["save"]
+        if opts.get("votes") is not None:
+            values["min_votes"] = opts["votes"]
         try:
-            top = toolkit.call("titles", "top", {"kind": kind, "year": year, "count": 10})
+            top = toolkit.call("titles", "top", values)
         except toolkit.ToolError as err:
             return self.send(f"I couldn't: {err}")
+        if opts.get("save") and top:
+            self.send(f"💾 Saved in the sheet “{opts['save']}” (data/sheets/{opts['save']}.csv, opens in Excel).")
         if not top:
             return self.send("Nothing rated enough for that year yet.")
         lines = [
             f"{t['rank']}. {t['title']} ({t['year']}) ★{t['score']} · {t['votes']:,} votes"
             + (f"\n   {t['genres']}" if t["genres"] else "")
+            + (f"\n   💬 {t['review']}" if t.get("review") else "")
             + f"\n   {t['url']}"
             for t in top
         ]
@@ -1314,7 +1524,7 @@ class Bot:
             },
         )
         self.send(
-            f"🏆 Top {kind} {y} (ratings from {k}):\n\n" + "\n\n".join(lines)[:3800],
+            f"🏆 Top {kind} {y} (ratings from {k}):\n\n" + "\n\n".join(lines),
             buttons=[
                 [
                     {"text": "💾 Save as a table", "callback_data": f"do:{save}"},
@@ -1324,17 +1534,25 @@ class Bot:
         )
 
     def cmd_youtube(self, rest):
+        got = self.options("youtube", rest)
+        if got is None:
+            return None
+        rest, opts = got
         words = " ".join(rest.split())
         if len(words) < 2:
             return self.send("What should I look for? Like: /youtube top 10 anime 2026")
         self.send(f"▶ Looking on YouTube for “{words[:100]}”…")
-        self.background(self._youtube, words[:200])
+        self.background(self._youtube, words[:200], opts)
 
-    def _youtube(self, words):
+    def _youtube(self, words, opts=None):
         from walaa.tools import registry as toolkit
 
+        opts = opts or {}
+        values = {"query": words, "count": int(opts.get("count") or 10)}
+        if opts.get("order") or opts.get("new"):
+            values["order"] = opts.get("order") or "date"
         try:
-            videos = toolkit.call("youtube", "search", {"query": words, "count": 10})
+            videos = toolkit.call("youtube", "search", values)
         except toolkit.ToolError as err:
             return self.send(f"I couldn't: {err}")
         if not videos:
@@ -1353,9 +1571,59 @@ class Bot:
                 "text": f"every morning at 9, search YouTube for {words} and tell me the top 10 videos, and say which ones are new since yesterday",
             },
         )
-        self.send(
-            "\n\n".join(lines)[:3900], buttons=[[{"text": "⏰ Every morning, tell me what's new", "callback_data": f"do:{key}"}]]
-        )
+        self.send("\n\n".join(lines), buttons=[[{"text": "⏰ Every morning, tell me what's new", "callback_data": f"do:{key}"}]])
+
+    def cmd_search(self, rest):
+        from walaa.tools.web import search_ready
+
+        got = self.options("search", rest)
+        if got is None:
+            return None
+        words, opts = got
+        if len(words) < 2:
+            return self.send("What should I search for? Like:\n/search Morocco football --news --time day")
+        ready, why = search_ready()
+        if not ready:
+            return self.send(f"I can't search yet: {why}.")
+        if opts.get("answer") and not settings.ai_ready():
+            return self.send(
+                "An answer needs an AI: on your computer, Walaa → Settings → AI. Without --answer I list the results."
+            )
+        self.background(self._search, words[:300], opts)
+
+    def _search(self, words, opts):
+        from walaa.tools import registry as toolkit
+
+        query = words + (f" site:{opts['site']}" if opts.get("site") else "")
+        common = {k: opts[k] for k in ("time", "lang") if opts.get(k)}
+        try:
+            if opts.get("answer"):
+                got = toolkit.call("web", "answer", {"query": query, **common})
+                sources = [f"[{s['n']}] {s['title']}\n{s['url']}" for s in got.get("sources") or []]
+                return self.send(f"💡 {got.get('answer') or ''}".strip() + ("\n\n" + "\n".join(sources) if sources else ""))
+            tab = next((k for k in ("images", "news", "videos") if opts.get(k)), "all")
+            rows = toolkit.call("web", "search", {"query": query, "tab": tab, "page": int(opts.get("page") or 1), **common})
+        except toolkit.ToolError as err:
+            return self.send(f"I couldn't: {err}")
+        rows = rows[: int(opts.get("count") or 8)]
+        if not rows:
+            return self.send("Nothing found. Try other words, or fewer options.")
+        if tab == "images":
+            media = [
+                {"type": "photo", "media": pic, "caption": f"{r['rank']}. {r['title']}\n{r['url']}"[:1000]}
+                for r in rows
+                if (pic := str(r.get("image") or r.get("thumb") or "")).startswith(("https://", "http://"))
+            ][:MAX_PICTURES]
+            if media:
+                return self.send_album(media)
+        lines = [f"🔎 {words}" + (f" · {tab}" if tab != "all" else "")]
+        for r in rows:
+            meta = " · ".join(str(r[k]) for k in ("source", "date", "duration") if r.get(k))
+            lines += ["", f"{r['rank']}. {r['title']}" + (f" ({meta})" if meta else "")]
+            if r.get("snippet"):
+                lines.append(f"   {' '.join(str(r['snippet']).split())[:220]}")
+            lines.append(f"   {r['url']}")
+        self.send("\n".join(lines))
 
     # ---- loops
 

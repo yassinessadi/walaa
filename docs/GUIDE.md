@@ -238,6 +238,14 @@ Telegram's servers see these messages (step descriptions and values, never passw
 - `/youtube top 10 anime 2026`: the top 10 videos as a list with links, and a button to get what's new every morning. `/tools`: the tools and whether they're ready.
 - When a run stops, the message has **↻ Go on from step N**.
 - `/stop` stops the skill and the blocs running now. `/approvals` asks again for every step waiting for you. `/searches` lists your last searches.
+
+**Options.** Every command explains itself: `/find --help` (or `/help find`) shows what it does, its options and examples. An option is `--name`, `--name value` or `--name=value`; a value with spaces goes in quotes. An option a command doesn't know is reported, never guessed (`walaa/channels/tgflags.py`).
+
+- `/find used iPhone 13 --max 4000 --in Casablanca --sort cheapest --count 12`: also `--need "warranty"` (more than once is fine), `--used`, `--new`, `--site avito.ma`, `--sort best|cheapest|rating|closest`, `--images`.
+- `/search Morocco football --news --time day`: a quick web search on your search engine, no AI: `--images` (as an album), `--videos`, `--time day|week|month|year`, `--site hespress.com`, `--lang ar`, `--page 2`, `--count 15`, and `--answer` for a short answer with its sources, written by the AI.
+- `/youtube lofi --count 5 --order views` (`--new` for the newest), `/top anime 2025 --count 20 --deep --save "anime 2025"` (a new sheet only: it never writes over one you have), `/history --failed --count 20`, `/searches --show 1` (that search's results again).
+- `/run price-watch --show --wait 60`, `/bloc price-watch --check`, `--try` (reading only: nothing is sent or changed) or `--text`, `/make … --now` (no questions first), `/skills invoice`, `/blocs price --errors`, `/tools youtube` (one tool's actions and values), `/tools --ready`.
+- A long answer comes in up to 4 messages, cut between lines.
 - **Just write what you want**, in any language (needs a connected AI): “run my price watch”, “every Monday at 9 run new-order”, “put some lofi on YouTube”. Walaa proposes **one** thing (run a skill or bloc, schedule it, search, open a site, write a bloc, plan a task) and does it only when you tap **Do it**. If nothing you have can do it yet, it offers to **write a bloc for it**. Without an AI, it offers Find / Teach.
 
 **The bot doesn't answer the pairing code?** A bot can deliver its messages to only one place. If it was used with another service before, it still has a *webhook* there and Telegram sends your messages to that service, never to Walaa. Settings shows "Your messages don't reach Walaa" with the service's host name. Press **Use this bot only for Walaa** (Walaa removes the webhook; that service stops getting this bot's messages), or make a new bot with @BotFather. Walaa never removes a webhook by itself. "Another program is reading this bot" means a second Walaa (or another program) uses the same token: close it.

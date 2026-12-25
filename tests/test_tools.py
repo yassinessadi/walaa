@@ -440,7 +440,10 @@ def test_telegram_tools_and_going_on_after_a_stop(now, env, monkeypatch):
     from walaa.web import server
 
     now.handle(msg("/tools"))
-    assert "YouTube" in now.api.last() and "sheet.add_row" in now.api.last()
+    listed = "\n".join(p["text"] for p in now.api.sent())
+    assert "YouTube (youtube)" in listed and "sheet.add_row" not in listed  # one line a tool: it fits a message
+    now.handle(msg("/tools sheet"))
+    assert "• sheet.add_row" in now.api.last()
     run_id = write_log(env)
     now.on_run_end({"skill": "new-order"}, "schedule:abc", schedules.RunResult("failed"))
     b = now.api.sent()[-1]["reply_markup"]["inline_keyboard"][0][0]

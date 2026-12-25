@@ -6,7 +6,7 @@ import re
 
 from tests.test_remote import FakeAPI, bot, env, msg, pair  # noqa: F401 (fixtures)
 from tests.test_server import client  # noqa: F401 (fixture)
-from walaa.channels import telegram
+from walaa.channels import telegram, tgflags
 from walaa.core import i18n, settings
 from walaa.web import server
 
@@ -84,6 +84,7 @@ def test_every_help_line_and_command_has_arabic():
     lines = [line for line in telegram.HELP.split("\n") if line.strip()]
     missing = [line for line in lines if line not in AR]
     missing += [d for _, d in telegram.COMMANDS if d not in AR]
+    missing += [line for line in tgflags.about_lines() + ["Options:", "Examples:"] if line not in AR]  # /find --help
     assert missing == []
 
 
