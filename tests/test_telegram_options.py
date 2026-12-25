@@ -192,7 +192,7 @@ def test_tool_uses_one_action_with_words_and_values(paired, monkeypatch):
     paired.handle(msg("/tool"))  # short: how to write it
     assert paired.api.last().startswith('/tool use -<short name> "words"') and "/tool help" in paired.api.last()
     paired.handle(msg("/tool --help"))  # every tool there is, with its short names
-    assert paired.api.last().startswith("Every tool") and "youtube: search -yt" in paired.api.last()
+    assert paired.api.last().startswith("Short names of each ready tool:") and "✓ titles: top -top" in paired.api.last()
 
 
 def test_a_risky_tool_waits_for_the_tap(paired, monkeypatch):
@@ -271,6 +271,8 @@ def test_your_own_short_names_and_those_a_new_tool_brings(paired, monkeypatch, t
     paired.handle(msg('/tool use -lofi "rain"'))
     paired.handle(msg("/tool use -page https://example.com"))
     assert calls == [("youtube", "search", {"count": "2", "query": "rain"}), ("web", "read", {"url": "https://example.com"})]
+    for name in ("web", "youtube"):  # ready, as on a computer with SearXNG
+        monkeypatch.setattr(toolkit.TOOLS[name], "status", lambda: (True, ""))
     paired.handle(msg("/tool help"))
     guide = paired.api.last()
     assert "read -page" in guide and "search -lofi -yt" in guide and "Yours: lofi = youtube.search count=2" in guide

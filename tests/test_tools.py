@@ -441,7 +441,7 @@ def test_telegram_tools_and_going_on_after_a_stop(now, env, monkeypatch):
 
     now.handle(msg("/tools"))
     listed = "\n".join(p["text"] for p in now.api.sent())
-    assert "YouTube (youtube)" in listed and "sheet.add_row" not in listed  # one line a tool: it fits a message
+    assert '✓ Spreadsheets: /tool use -sheets "…"' in listed and "sheet.add_row" not in listed  # one short line a tool
     now.handle(msg("/tools sheet"))
     assert "• sheet.add_row" in now.api.last()
     run_id = write_log(env)

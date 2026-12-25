@@ -212,19 +212,32 @@ def _pairs(table: dict) -> list[str]:
     return [f"{k} = {v[0]}" + (" " + " ".join(f"{a}={b}" for a, b in v[1].items()) if v[1] else "") for k, v in table.items()]
 
 
-def tool_guide() -> list[str]:
-    """/tool help: every tool there is now (new ones too) and the short name of each action."""
-    from walaa.tools import registry
-
+def short_map() -> dict:
+    """tool.action -> its short names (yours first, then Walaa's, then the tools' own)."""
     short: dict = {}
     for table in (mine(), SHORT, from_tools()):
         for k, (target, _) in table.items():
             if k not in short.get(target, []):
                 short.setdefault(target, []).append(k)
-    lines = ["Every tool, and the short names of its actions:", ""]
-    for t in registry.describe():
-        acts = [a["name"] + "".join(f" -{s}" for s in short.get(f"{t['name']}.{a['name']}", [])) for a in t["actions"]]
-        lines.append(f"{'✓' if t['ready'] else '○'} {t['name']}: {', '.join(acts)}")
+    return short
+
+
+def not_ready(tools: list) -> list[str]:
+    off = [t["title"] for t in tools if not t["ready"]]
+    return ["", "○ To set up on your computer (Tools): " + ", ".join(off)] if off else []
+
+
+def tool_guide() -> list[str]:
+    """/tool help: the tools ready now (new ones too) and the short names of their actions."""
+    from walaa.tools import registry
+
+    short, tools = short_map(), registry.describe()
+    lines = ["Short names of each ready tool:", ""]
+    for t in tools:
+        if t["ready"]:
+            acts = [a["name"] + "".join(f" -{s}" for s in short.get(f"{t['name']}.{a['name']}", [])) for a in t["actions"]]
+            lines.append(f"✓ {t['name']}: {', '.join(acts)}")
+    lines += not_ready(tools)
     if mine():
         lines += ["", "Yours: " + ", ".join(_pairs(mine()))]
     lines += [

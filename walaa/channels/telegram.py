@@ -62,31 +62,26 @@ DAYS = {
 
 HELP = """Here's what I can do:
 
-/status – what's running and what needs you
+🔎 Find
+/find PS5 under 4000 – offers, cheapest first
+/search Morocco news – a quick web search
+/youtube lofi – the top videos
+
+🧰 Use a tool now
+/tool use -yt "lofi music" – YouTube
+/tool use calc "10 + 4" – Calculator on your computer
+/tool use notepad "buy milk" – write it in Notepad
+/tools – every tool that's ready
+
+⚡ Your tasks
 /skills – your skills, with Run buttons
-/run <skill> [name=value …] – run a skill now
-/schedule <skill> <weekdays|daily|monday…> <09:00> – run it on a schedule
-/schedules – your schedules · /unschedule <id>
-/history – the last runs
-/find <what you want> – search the web and list offers: --max 4000 --in Rabat --sort cheapest --images
-/search <words> – a quick web search, no AI: --news --time day --site … --answer
-/teach <describe a task> – plan a new task to show me on your computer
-/blocs – your lang-bloc scripts · /bloc <name> [name=value …] – run one
-/make <describe a job> – I ask what I need, write a bloc, try it reading only; you Save it with one tap
-/open <site> [what] – open it on your computer: /open youtube lofi, /open maps café, /open https://…
-/stop – stop the skill or blocs running now
-/approvals – the steps waiting for your OK
-/searches – your last searches
-/youtube <what> – the top 10 videos on YouTube, as a list (needs your SearXNG)
-/top kdrama 2026 – the best titles of a year by rating: anime, kdrama, cdrama, jdrama, series, movie
-/tools – the tools Walaa can use (YouTube, web, spreadsheets…) and whether they're ready
-/tool use -<short name> "words" – use a tool now: /tool use -yt "lofi music" · every tool: /tool help
+/make check PS5 prices every morning – I write it, you save it
+/schedule price-watch daily 09:00 – run it on a schedule
+/status – what's running and what needs you
+/stop – stop what's running
 
-Every command has options: add --help to see them, like /find --help (or /help find).
-
-Or just write what you want, in any language: “run my price watch”, “open google weather Rabat”,
-“every Monday remind me to pay the rent”. I'll propose one thing and wait for your tap.
-When a step needs your OK, I'll message you with buttons."""
+Or just write what you want, in any language. Anything that sends, posts, pays or deletes waits for your tap.
+More: add --help to a command, like /find --help"""
 
 COMMANDS = [
     ("status", "What's running and what needs you"),
@@ -1521,15 +1516,16 @@ class Bot:
             tools = [t for t in tools if t["ready"]]
         if not tools:
             return self.send(f"No tool has “{word}”. See them all with /tools")
-        lines = [
-            f"{'✓' if t['ready'] else '○'} {t['title']} ({t['name']}): {t['about']}"
-            + ("" if t["ready"] else f"\n   → {t['why']}")
-            for t in tools
-        ]
+        short = tgflags.short_map()
+        lines = []
+        for t in (t for t in tools if t["ready"]):  # one short line a tool: how to use it
+            names = [s for a in t["actions"] for s in short.get(f"{t['name']}.{a['name']}", [])]
+            lines.append(f'✓ {t["title"]}: /tool use {"-" + names[0] if names else t["name"]} "…"')
+        lines += tgflags.not_ready(tools)
         self.send(
-            "Tools Walaa can use (in blocs, the agent, and here):\n\n"
-            + "\n".join(lines)
-            + "\n\nOne tool's actions: /tools <name>"
+            "🧰 Your tools, ready to use:\n\n"
+            + "\n".join(lines).lstrip("\n")
+            + "\n\nWhat one does and takes: /tools youtube · every short name: /tool help"
         )
 
     def cmd_tool(self, rest):
