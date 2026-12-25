@@ -270,6 +270,7 @@ def test_the_store_s_picture_plugin_finds_describes_keeps_and_sends_the_picture(
     # its values have the lists of its bloc's inputs: the words of "one of", and the tools' own lists
     assert set(toolkit.choice_params(toolkit.TOOLS["picture_describe"], toolkit.get("picture_describe", "describe"))) == {
         "folder",
+        "name",
         "model",
         "save",
         "save_in",
@@ -277,3 +278,4 @@ def test_the_store_s_picture_plugin_finds_describes_keeps_and_sends_the_picture(
     pick = lambda param: [c["value"] for c in toolkit.choices("picture_describe", "describe", param, {})["choices"]]  # noqa: E731
     assert pick("save") == ["no", "list", "note", "sheet"] and pick("model") == ["qwen3.5:4b", "llava"]
     assert pick("folder")[0] == "pictures" and "pets" in pick("save_in")
+    assert "my-cat.png" in pick("name")  # the pictures in the folder chosen above, named from it

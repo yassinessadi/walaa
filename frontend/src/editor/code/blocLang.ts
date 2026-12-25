@@ -44,7 +44,8 @@ export function namesIn(text: string): BlocName[] {
     const line = i + 1;
     const t = raw.replace(/#.*$/, "").trim(); // a # comment (never inside quotes in practice)
     let m: RegExpMatchArray | null;
-    if ((m = t.match(/^input\s+([A-Za-z_]\w*)\s*=/))) out.push({ name: m[1], line, kind: "input" });
+    if ((m = t.match(/^input\s+([A-Za-z_]\w*)\s*(?:[:=]|\s(?:one\s+of|about)\b|$)/)))
+      out.push({ name: m[1], line, kind: "input" });
     else if ((m = t.match(/^set\s+([A-Za-z_]\w*)\s*=/))) out.push({ name: m[1], line, kind: "set" });
     else if ((m = t.match(/^import\s+(?:"([^"]+)"|([\w-]+))(?:\s+as\s+([A-Za-z_]\w*))?\s*$/)))
       out.push({ name: m[3] ?? (m[2] ?? m[1]).toLowerCase().replace(/[^a-z0-9]+/g, "_"), line, kind: "library (import)" });

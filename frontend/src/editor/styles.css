@@ -190,6 +190,36 @@
   align-items: center;
   margin-bottom: 4px;
 }
+.info {
+  color: var(--muted);
+  cursor: help;
+  font-size: 13px;
+  padding: 0 2px;
+}
+.inputs-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.input-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.input-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-auto-flow: column;
+  grid-auto-columns: auto;
+  gap: 4px;
+  align-items: center;
+}
+.input-about {
+  font-size: 12px;
+}
 .checks {
   max-height: 220px;
   overflow-y: auto;
@@ -786,4 +816,546 @@
   color: var(--mui-palette-text-secondary, #888);
   background: var(--mui-palette-background-default, #fff);
   opacity: 0.85;
+}
+
+/* ------------------------------------------------------------------ glass: a soft, iPhone-like look
+   Frosted panels over a softly lit canvas, rounder corners, filled fields, pill buttons.
+   Only colors from the theme, so light and dark both work. */
+.editor {
+  --glass: color-mix(in srgb, var(--panel) 58%, transparent);
+  --glass-strong: color-mix(in srgb, var(--panel) 74%, transparent);
+  /* liquid glass: a bright rim on top, a faint one all round, light bending at the edge */
+  --rim: inset 0 1px 0 rgba(255, 255, 255, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.12), inset 0 -1px 1px rgba(0, 0, 0, 0.04);
+  --blur: saturate(190%) blur(26px);
+  --hair: color-mix(in srgb, var(--text) 9%, transparent);
+  --fill: color-mix(in srgb, var(--text) 5%, transparent);
+  --fill-hover: color-mix(in srgb, var(--text) 8%, transparent);
+  --soft-shadow: var(--rim), 0 1px 1px rgba(0, 0, 0, 0.04), 0 8px 28px rgba(0, 0, 0, 0.08);
+  --lift-shadow: var(--rim), 0 2px 4px rgba(0, 0, 0, 0.05), 0 18px 44px rgba(0, 0, 0, 0.14);
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  -webkit-font-smoothing: antialiased;
+}
+.editor-bar {
+  background: var(--glass-strong) !important;
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  border-color: var(--hair) !important;
+  position: relative;
+  z-index: 6;
+}
+.editor-bar .MuiButton-root {
+  border-radius: 999px;
+  text-transform: none;
+  font-weight: 600;
+  padding-inline: 14px;
+}
+.editor-bar .MuiChip-root {
+  border-radius: 999px;
+}
+.glass-side,
+.glass-bottom {
+  background: var(--glass-strong) !important;
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  border-color: var(--hair) !important;
+}
+.glass-bottom .MuiTab-root,
+.glass-side .MuiTab-root {
+  text-transform: none;
+  font-weight: 600;
+}
+
+/* the canvas: a soft light from the corners, fine dots */
+.canvas {
+  background:
+    radial-gradient(1200px 600px at 0% 0%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 60%),
+    radial-gradient(900px 500px at 100% 100%, color-mix(in srgb, #ec4899 6%, transparent), transparent 60%), var(--canvas);
+}
+.canvas .react-flow {
+  --xy-background-color: transparent;
+  --xy-background-pattern-color: color-mix(in srgb, var(--text) 16%, transparent);
+  --xy-edge-stroke: color-mix(in srgb, var(--text) 28%, transparent);
+  --xy-edge-stroke-width: 2.2;
+}
+.editor .react-flow__controls,
+.editor .react-flow__minimap {
+  border-radius: 14px;
+  border: 1px solid var(--hair);
+  background: var(--glass);
+  backdrop-filter: var(--blur);
+  -webkit-backdrop-filter: var(--blur);
+  box-shadow: var(--soft-shadow);
+}
+.editor .react-flow__controls-button {
+  background: transparent;
+  border-color: var(--hair);
+}
+.canvas-hint {
+  background: var(--glass);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid var(--hair);
+  box-shadow: var(--soft-shadow);
+}
+
+/* steps: frosted cards with an app-icon square */
+.step {
+  border-radius: 18px;
+  border: 1px solid var(--hair);
+  background: var(--glass);
+  backdrop-filter: var(--blur);
+  -webkit-backdrop-filter: var(--blur);
+  box-shadow: var(--soft-shadow);
+  padding: 12px 14px;
+  transition:
+    box-shadow 0.25s var(--ease),
+    border-color 0.25s var(--ease),
+    transform 0.25s var(--ease);
+}
+.step::before {
+  top: 14px;
+  bottom: 14px;
+  width: 3px;
+  opacity: 0.85;
+}
+.step:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--c) 40%, transparent);
+  box-shadow: var(--lift-shadow);
+}
+.step.selected {
+  border-color: color-mix(in srgb, var(--accent) 70%, transparent);
+  box-shadow:
+    0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent),
+    var(--lift-shadow);
+}
+.step.trigger {
+  border-radius: 32px 18px 18px 32px;
+}
+.step-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  border: 0;
+  background: linear-gradient(
+    150deg,
+    color-mix(in srgb, var(--c) 30%, transparent),
+    color-mix(in srgb, var(--c) 10%, transparent)
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 4px 12px color-mix(in srgb, var(--c) 22%, transparent);
+}
+.step-title {
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+.step-badge {
+  border-radius: 999px;
+  padding: 1px 7px;
+}
+.editor .react-flow__handle {
+  width: 13px;
+  height: 13px;
+  background: var(--panel);
+  border: 2.5px solid color-mix(in srgb, var(--accent) 55%, var(--text) 10%);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15);
+}
+.editor .react-flow__handle:hover {
+  transform: scale(1.25);
+}
+.add-step {
+  border-radius: 999px;
+  background: var(--glass);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: var(--soft-shadow);
+}
+.node-tools,
+.edge-tools {
+  border-radius: 999px;
+  padding: 4px 6px;
+  border: 1px solid var(--hair);
+  background: var(--glass-strong);
+  backdrop-filter: var(--blur);
+  -webkit-backdrop-filter: var(--blur);
+  box-shadow: var(--lift-shadow);
+}
+.node-tools button,
+.edge-tools button {
+  border-radius: 999px;
+}
+
+/* the step's panel: a floating frosted sheet, its parts in grouped cards like iOS Settings */
+.inspector {
+  margin: 10px 10px 10px 0;
+  border: 1px solid var(--hair);
+  border-radius: 20px;
+  background: var(--glass-strong);
+  backdrop-filter: var(--blur);
+  -webkit-backdrop-filter: var(--blur);
+  box-shadow: var(--lift-shadow);
+}
+.inspector-head {
+  background: color-mix(in srgb, var(--panel) 80%, transparent);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border-bottom: 1px solid var(--hair);
+  padding: 16px 16px 14px;
+}
+.inspector h2 {
+  font-size: 17px;
+  letter-spacing: -0.015em;
+}
+.inspector-body {
+  padding: 6px 14px 20px;
+}
+.field {
+  margin: 12px 0;
+  padding: 10px 12px 12px;
+  background: color-mix(in srgb, var(--bg) 70%, transparent);
+  border: 1px solid var(--hair);
+  border-radius: 14px;
+}
+.field-label {
+  font-size: 11.5px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+  text-transform: uppercase;
+  margin-bottom: 7px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.field-hint {
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+:where(.editor .inspector, .editor .dialog) input:not([class*="Mui"]),
+:where(.editor .inspector, .editor .dialog) select,
+:where(.editor .inspector, .editor .dialog) textarea:not([class*="Mui"]) {
+  border: 1px solid transparent;
+  background: var(--fill);
+  border-radius: 10px;
+  padding: 8px 11px;
+  min-height: 34px;
+  transition:
+    background 0.2s var(--ease),
+    border-color 0.2s var(--ease),
+    box-shadow 0.2s var(--ease);
+}
+:where(.editor .inspector, .editor .dialog) :is(input, select, textarea):hover {
+  background: var(--fill-hover);
+}
+:where(.editor .inspector, .editor .dialog) :is(input, select, textarea):focus {
+  background: var(--panel);
+  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 16%, transparent);
+}
+:where(.editor .inspector, .editor .dialog) select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 28px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position:
+    calc(100% - 15px) 52%,
+    calc(100% - 10px) 52%;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+  background-color: var(--fill);
+  cursor: pointer;
+}
+:where(.editor .inspector, .editor .dialog) button:not([class*="Mui"]) {
+  border: 1px solid transparent;
+  background: var(--fill);
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-weight: 600;
+  transition:
+    background 0.2s var(--ease),
+    transform 0.12s var(--ease);
+}
+:where(.editor .inspector, .editor .dialog) button:not([class*="Mui"]):hover {
+  background: var(--fill-hover);
+  border-color: transparent;
+}
+:where(.editor .inspector, .editor .dialog) button:not([class*="Mui"]):active {
+  transform: scale(0.97);
+}
+:where(.editor) button.primary {
+  background: var(--accent) !important;
+  color: #fff;
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+:where(.editor) button.small {
+  padding: 4px 12px;
+}
+:where(.editor) button.icon {
+  width: 30px;
+  height: 30px;
+  padding: 0 !important;
+  display: inline-grid;
+  place-items: center;
+  color: var(--muted);
+}
+:where(.editor) button.icon:hover {
+  color: var(--bad);
+}
+.info {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  font-size: 12px;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  transition: background 0.2s var(--ease);
+}
+.info:hover,
+.info:focus {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  outline: none;
+}
+
+/* the bloc's inputs: one card each, like a row in iOS Settings */
+.inputs-box {
+  gap: 10px;
+}
+.input-card {
+  gap: 8px;
+  padding: 12px;
+  border-radius: 16px;
+  border: 1px solid var(--hair);
+  background: var(--glass-strong);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  transition: box-shadow 0.2s var(--ease);
+}
+.input-card:focus-within {
+  box-shadow:
+    0 0 0 4px color-mix(in srgb, var(--accent) 12%, transparent),
+    var(--soft-shadow);
+}
+.input-row {
+  gap: 6px;
+}
+.input-card .input-row:first-child > input {
+  font-weight: 650;
+}
+.input-about {
+  font-size: 12px !important;
+  color: var(--muted);
+}
+.pairs .pair {
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.checks {
+  border: 1px solid var(--hair);
+  border-radius: 12px;
+  background: var(--fill);
+}
+
+/* dialogs: a frosted sheet over a blurred page */
+.modal {
+  background: rgba(0, 0, 0, 0.28);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+.dialog {
+  border-radius: 22px;
+  border: 1px solid var(--hair);
+  background: var(--glass-strong);
+  backdrop-filter: saturate(180%) blur(28px);
+  -webkit-backdrop-filter: saturate(180%) blur(28px);
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.25);
+}
+.reference,
+.agent-preview {
+  border-radius: 14px;
+  border-color: var(--hair);
+}
+@media (prefers-reduced-motion: reduce) {
+  .step,
+  .step:hover {
+    transition: none;
+    transform: none;
+  }
+}
+
+/* dark mode: a dimmer rim, so the glass doesn't glow */
+.dark .editor {
+  --rim: inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+.inspector,
+.step,
+.input-card,
+.dialog {
+  position: relative;
+}
+/* a soft sheen across the top of the glass */
+.inspector::after,
+.dialog::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 90px;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.16), transparent);
+}
+.inspector-head {
+  border-radius: 20px 20px 0 0;
+}
+
+/* a tool's values: one row each, like n8n */
+.params {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.param {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 10px 10px 12px;
+  border-radius: 14px;
+  background: var(--glass-strong);
+  box-shadow:
+    var(--rim),
+    0 1px 2px rgba(0, 0, 0, 0.04);
+}
+.param-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.param-name {
+  font-weight: 650;
+  font-size: 12.5px;
+}
+.param-value {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.param-value > input {
+  flex: 1;
+  min-width: 0;
+}
+:where(.editor .inspector) button.link-btn {
+  margin-left: auto;
+  padding: 2px 10px;
+  font-size: 11.5px;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+:where(.editor .inspector) button.link-btn.on,
+:where(.editor .inspector) button.link-btn:hover {
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+}
+.linked {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+}
+.linked-chip {
+  padding: 4px 11px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #fff;
+  background: linear-gradient(150deg, color-mix(in srgb, var(--accent) 92%, #fff), var(--accent));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.4),
+    0 3px 10px color-mix(in srgb, var(--accent) 30%, transparent);
+  white-space: nowrap;
+}
+.linked-what {
+  flex: 1;
+  min-width: 0;
+  font-size: 11.5px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:where(.editor .inspector) button.same-hint {
+  text-align: left;
+  border-radius: 10px;
+  padding: 6px 10px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: #b45309;
+  background: color-mix(in srgb, #f59e0b 13%, transparent);
+}
+.source-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  border-radius: 14px;
+  background: var(--glass-strong);
+  backdrop-filter: var(--blur);
+  -webkit-backdrop-filter: var(--blur);
+  box-shadow: var(--lift-shadow);
+  max-height: 240px;
+  overflow-y: auto;
+}
+:where(.editor .inspector) .source-menu button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  text-align: left;
+  border-radius: 10px;
+  padding: 6px 10px;
+  background: transparent;
+}
+:where(.editor .inspector) .source-menu button:hover {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.source-menu small {
+  color: var(--muted);
+  font-weight: 400;
+  font-size: 11px;
+}
+.input-rule {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.input-rule > span {
+  white-space: nowrap;
+}
+.input-rule select,
+.input-rule input {
+  min-height: 30px !important;
+  padding-top: 5px !important;
+  padding-bottom: 5px !important;
+  font-size: 12px;
+}
+:where(.editor) button.icon:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+/* an input's first row: its name gets the room, then the kind, then the small buttons */
+.input-card .input-row:first-child {
+  grid-template-columns: minmax(0, 1fr) 92px;
+  gap: 3px;
+}
+.inspector-head {
+  background: var(--panel);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.input-card .input-row:first-child button.icon {
+  width: 26px;
+  height: 26px;
 }

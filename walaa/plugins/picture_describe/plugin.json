@@ -2,7 +2,7 @@
   "version": 1,
   "name": "picture_describe",
   "title": "Describe a picture",
-  "release": "1.1.0",
+  "release": "1.3.0",
   "about": "Finds a picture in one of your folders by its name, describes it with the local model you pick, sends the answer and the picture back, and keeps it in a list, a note or a sheet if you ask. Nothing leaves this computer. An example of a plugin with real logic: one bloc that uses four tools.",
   "author": "Walaa",
   "icon": "",
@@ -18,14 +18,16 @@
           "about": "find the picture whose name has these words in a folder, describe it with a local model, and keep the answer in a list, a note or a sheet (or not)",
           "bloc": "picture-describe",
           "params": {
-            "name": "words in the picture's file name, like cat or receipt",
             "folder": "one of your folders, like pictures",
+            "name": "the picture: its file name in the folder, or words of it, like cat or receipt",
             "question": "what you want to know about it (optional)",
             "model": "a local model that sees pictures, like qwen3.5:4b (optional: the one chosen in Tools)",
             "save": "no (the default), list, note or sheet",
             "save_in": "the list, note or sheet's name (pictures)"
           },
-          "required": ["name"],
+          "required": [
+            "name"
+          ],
           "kind": "create",
           "alias": "see"
         }

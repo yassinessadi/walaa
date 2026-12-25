@@ -288,3 +288,87 @@ def test_an_input_can_be_one_of_some_words(tmp_path):
     assert "starts as one of its choices" in bloc.check('input save = "x" one of a, b')["errors"][0]["message"]
     nodes = graph.graph_of(text + "\n")  # the editor keeps the choices, both ways
     assert graph.code_of(nodes).startswith('input save = "no" one of "no", "list", note, sheet\ninput kind one of image')
+
+
+def test_inputs_have_a_kind_and_say_what_they_are_for(tmp_path):
+    from walaa.blocs import graph
+    from walaa.tools import files
+
+    text = (
+        'input save: yes/no = no about "Keep the answer"\n'
+        "input count: number = 5\n"
+        'input where: folder = "pics"\n'
+        "input how: one of fast, slow\n"
+        "input ai: model\n"
+        'input words = "hello"\n'
+        'tell me "{save} {count} {where} {how} {words}"'
+    )
+    got = bloc.check(text)
+    assert got["ok"] and got["types"] == {
+        "save": "yes/no",
+        "count": "number",
+        "where": "folder",
+        "how": "one of",
+        "ai": "model",
+        "words": "text",
+    }
+    assert got["abouts"] == {"save": "Keep the answer"} and got["inputs"]["save"] is False and got["inputs"]["count"] == 5
+    assert {"save", "where", "how", "ai"} <= set(got["picks"])
+    (tmp_path / "pics").mkdir()
+    files.add_folder("pics", str(tmp_path / "pics"))
+    program = bloc.parse(text)
+    assert [c["value"] for c in bloc.input_choices(program, "where")["choices"]] == ["pics"]
+    assert [c["value"] for c in bloc.input_choices(program, "save")["choices"]] == ["yes", "no"]
+    r = bloc.Run(text, "t", {"save": "yes", "count": "7", "how": "Slow"}, stop_event=None)
+    told = []
+    r.tools.tell = told.append
+    assert r.start()[0] == "done" and told == ["yes 7 pics slow hello"]  # "7" is 7, "yes" is yes
+    for given, says in (({"save": "maybe"}, "save is yes or no"), ({"count": "many"}, "count is a number")):
+        with pytest.raises(bloc.BlocError, match=says):
+            bloc.Run(text, "t", given, stop_event=None)
+    for bad, says in (
+        ("input s: colour", "an input's kind is"),
+        ("input s: yes/no = maybe", "s is yes or no"),
+        ('input s: number = "x"', "s is a number"),
+    ):
+        assert says in bloc.check(bad)["errors"][0]["message"], bad
+    nodes = graph.graph_of(text + "\n")  # the editor keeps each kind and about, both ways
+    assert graph.code_of(nodes).startswith(text.split("\ntell")[0])
+
+
+def test_yes_picks_the_first_real_choice_of_a_one_of_input():
+    p = bloc.parse('bloc "t"\ninput save: one of "no", "list", "note", "sheet"\nreturn save\n')
+    assert bloc.input_given("save", "yes", p) == "list"
+    assert bloc.input_given("save", True, p) == "list"
+    assert bloc.input_given("save", "False", p) == "no"
+    assert bloc.input_given("save", "", p) == "no"
+    assert bloc.input_given("save", "Note", p) == "note"
+    with pytest.raises(bloc.BlocError):
+        bloc.input_given("save", "drawer", p)
+
+
+def test_a_picture_in_the_folder_chosen_above_and_a_field_shown_only_when_needed(tmp_path):
+    from walaa.tools import files
+
+    for sub in ("shop", "home"):
+        (tmp_path / "pics" / sub).mkdir(parents=True)
+    (tmp_path / "pics" / "shop" / "cat-on-sofa.png").write_bytes(b"x")
+    (tmp_path / "pics" / "home" / "dog.png").write_bytes(b"x")
+    files.add_folder("pics", str(tmp_path / "pics"))
+    text = (
+        'bloc "t"\n'
+        'input folder: folder = "pics/shop"\n'
+        'input name: picture in folder about "The picture"\n'
+        'input save: one of "no", "list"\n'
+        'input save_in = "p" if save is not "no" about "Where"\n'
+        "return name\n"
+    )
+    got = bloc.check(text)
+    assert got["ok"] and got["insides"] == {"name": "folder"}
+    assert got["shows"] == {"save_in": {"input": "save", "not": True, "word": "no"}}
+    program = bloc.parse(text)
+    pick = lambda v: [c["value"] for c in bloc.input_choices(program, "name", v)["choices"]]  # noqa: E731
+    assert pick({}) == ["cat-on-sofa.png"]  # in the folder it starts as, named from it
+    assert pick({"folder": "pics/home"}) == ["dog.png"]  # follows the folder you pick
+    with pytest.raises(bloc.BlocError, match="write input other above it"):
+        bloc.parse('bloc "t"\ninput a = "x" if other is "y"\nreturn a\n')

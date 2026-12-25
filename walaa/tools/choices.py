@@ -62,7 +62,13 @@ def file_list(kinds: set | None = None) -> Callable[[dict], dict]:
         from walaa.tools import files
 
         found: list[tuple[float, str]] = []
-        for name, root in files.folders().items():
+        roots = files.folders().items()
+        if values.get("folder"):  # only what's in this folder: named from it when asked (input pic: picture in folder)
+            try:
+                roots = [(str(values["folder"]).strip("/\\"), files.resolve(values["folder"]))]
+            except Exception as err:  # noqa: BLE001 - shown as the list's hint
+                return _choices([], str(err))
+        for name, root in roots:
             seen = 0
             for dirpath, dirnames, names in os.walk(root):
                 dirnames[:] = [d for d in dirnames if not d.startswith(".")]
@@ -74,7 +80,8 @@ def file_list(kinds: set | None = None) -> Callable[[dict], dict]:
                     if n.startswith(".") or (kinds and p.suffix.lower() not in kinds):
                         continue
                     try:
-                        found.append((p.stat().st_mtime, f"{name}/{p.relative_to(root).as_posix()}"))
+                        rel = p.relative_to(root).as_posix()
+                        found.append((p.stat().st_mtime, rel if values.get("inside") else f"{name}/{rel}"))
                     except (OSError, ValueError):
                         continue
         found.sort(reverse=True)

@@ -754,6 +754,21 @@ function activate(context) {
     { dispose: stop },
   );
 
+  // Walaa's language changed (a git pull, a new release): start a fresh service, so the checks are today's
+  const code = vscode.workspace.createFileSystemWatcher("**/walaa/blocs/*.py");
+  let fresh = null;
+  const restart = () => {
+    clearTimeout(fresh);
+    fresh = setTimeout(() => {
+      output.appendLine("Walaa's Bloc language changed: starting the service again.");
+      stop();
+      failedAt = 0;
+      const doc = vscode.window.activeTextEditor && vscode.window.activeTextEditor.document;
+      reload(doc).then(() => vscode.workspace.textDocuments.forEach((d) => check(d)));
+    }, 1500);
+  };
+  context.subscriptions.push(code, code.onDidChange(restart), code.onDidCreate(restart));
+
   const first = vscode.workspace.textDocuments.find((d) => d.languageId === "bloc");
   reload(first).then(() => vscode.workspace.textDocuments.forEach((d) => check(d)));
 }

@@ -232,7 +232,9 @@ def header_lines(f: dict) -> list:
         if not re.fullmatch(VAR, name):
             raise GraphError("start", f"an input name is one word, like price_limit (not “{name}”)")
         default = str(default or "").strip()
-        if re.match(r"one\s+of\s", default, re.IGNORECASE):  # no default: the first choice
+        if default.startswith(":"):  # a kind: input save: yes/no = no
+            out.append(f"input {name}{default}")
+        elif re.match(r"(one\s+of|about)\s", default, re.IGNORECASE):  # no default: the first choice
             out.append(f"input {name} {default}")
         else:
             out.append(f"input {name} = {default}" if default else f"input {name}")

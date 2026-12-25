@@ -21,6 +21,7 @@ import { api, type RunNow } from "../api";
 import { grouped, OutputLink } from "../editor/Outputs";
 import { t as tr } from "../i18n";
 
+const TOAST_MS = 7000; // how long a run's notice stays in the corner
 const SEEN = "walaa:runs-seen"; // runs whose end you were told about (so a reload doesn't tell you again)
 type Ended = RunNow["ended"][number];
 
@@ -81,13 +82,14 @@ export default function RunTray() {
   }, []);
 
   const close = (id: string) => setToasts((all) => all.filter((x) => x.id !== id));
-  // a run that went well goes away by itself; one that failed stays until you close it
+  // every notice goes away by itself after 7 seconds (not while the mouse is on it); a failed run
+  // stays in the list at the top, under "Ended in the last 15 minutes"
+  const [hovered, setHovered] = useState(false);
   useEffect(() => {
-    const done = toasts.filter((t) => t.status === "done");
-    if (!done.length) return;
-    const timer = setTimeout(() => setToasts((all) => all.filter((x) => x.id !== done[0].id)), 15000);
+    if (!toasts.length || hovered) return;
+    const timer = setTimeout(() => setToasts((all) => all.slice(1)), TOAST_MS);
     return () => clearTimeout(timer);
-  }, [toasts]);
+  }, [toasts, hovered]);
 
   const waiting = now.running.filter((r) => r.waiting).length;
   const busy = now.running.length > 0;
@@ -186,6 +188,8 @@ export default function RunTray() {
         <Stack
           spacing={1}
           sx={{ position: "fixed", right: 16, bottom: 16, zIndex: 1400, width: 400, maxWidth: "calc(100vw - 32px)" }}
+          onMouseEnter={() => setHovered(true)}
+          onMouseLeave={() => setHovered(false)}
         >
           {toasts.map((t) => (
             <Alert

@@ -13,6 +13,8 @@ import ViewSidebarOutlined from "@mui/icons-material/ViewSidebarOutlined";
 import {
   Autocomplete,
   Box,
+  FormControlLabel,
+  Switch,
   Button,
   Chip,
   CircularProgress,
@@ -69,7 +71,8 @@ import { useNotify } from "../notify";
 import { ActionsContext, type EditorActions } from "./actions";
 import AgentsDialog from "./AgentsDialog";
 import BottomPanel, { type PanelTab } from "./BottomPanel";
-import Inspector, { splitChoices } from "./Inspector";
+import Inspector from "./Inspector";
+import { KIND_HELP, isShown, parseInput, type InputSpec } from "./inputSpec";
 import { COL, ROW, autoLayout } from "./layout";
 import Palette from "./Palette";
 import QuickAdd from "./QuickAdd";
@@ -174,47 +177,73 @@ function InputField(props: {
   first: boolean;
   code: string;
   pick: boolean;
-  strict: boolean;
+  spec: InputSpec;
+  /** The input its list comes from: picture in folder -> the folder chosen now. */
+  parent?: { name: string; value: string };
   onChange: (v: string) => void;
 }) {
   const [options, setOptions] = useState<{ value: string; label?: string }[]>([]);
   const { code, name, pick } = props;
+  const { kind, about, words } = props.spec;
+  const help = about || (kind !== "text" ? KIND_HELP[kind] : undefined);
+  const label = props.name.replace(/_/g, " "); // save_in -> save in
+  const parentName = props.parent?.name ?? "";
+  const parentValue = props.parent?.value ?? "";
   useEffect(() => {
     if (!pick || !code) return;
     let alive = true;
     api
-      .inputChoices(code, name)
+      .inputChoices(code, name, parentName ? { [parentName]: parentValue } : {})
       .then((r) => alive && setOptions(r.choices))
       .catch(() => alive && setOptions([]));
     return () => {
       alive = false;
     };
-  }, [code, name, pick]);
-  if (!pick)
+  }, [code, name, pick, parentName, parentValue]);
+  if (kind === "yes/no")
     return (
-      <TextField
-        label={props.name}
-        value={props.value}
-        autoFocus={props.first}
-        slotProps={{ htmlInput: { dir: "auto" } }}
-        onChange={(e) => props.onChange(e.target.value)}
+      <FormControlLabel
+        control={<Switch checked={props.value === "yes"} onChange={(e) => props.onChange(e.target.checked ? "yes" : "no")} />}
+        label={
+          <span>
+            {label}
+            {help && (
+              <Typography component="span" variant="caption" color="text.secondary" sx={{ display: "block" }}>
+                {help}
+              </Typography>
+            )}
+          </span>
+        }
       />
     );
-  if (props.strict)
+  if (kind === "one of")
     return (
       <TextField
         select
-        label={props.name}
+        label={label}
         value={props.value}
+        helperText={help}
         autoFocus={props.first}
         onChange={(e) => props.onChange(e.target.value)}
       >
-        {(options.length ? options : [{ value: props.value }]).map((o) => (
+        {(options.length ? options : words.map((w) => ({ value: w, label: w }))).map((o) => (
           <MenuItem key={o.value} value={o.value}>
             {o.label ?? o.value}
           </MenuItem>
         ))}
       </TextField>
+    );
+  if (!pick)
+    return (
+      <TextField
+        label={label}
+        value={props.value}
+        helperText={help}
+        type={kind === "number" ? "number" : "text"}
+        autoFocus={props.first}
+        slotProps={{ htmlInput: { dir: "auto" } }}
+        onChange={(e) => props.onChange(e.target.value)}
+      />
     );
   return (
     <Autocomplete
@@ -223,9 +252,15 @@ function InputField(props: {
       getOptionLabel={(v) => options.find((o) => o.value === v)?.label ?? v}
       inputValue={props.value}
       onInputChange={(_, v) => props.onChange(v)}
-      renderInput={(p) => <TextField {...p} label={props.name} autoFocus={props.first} />}
+      renderInput={(p) => <TextField {...p} label={label} helperText={help} autoFocus={props.first} />}
     />
   );
+}
+
+/** Where an input starts, as the Run window shows it (without quotes). */
+function startOf(raw: string): string {
+  const s = parseInput(raw);
+  return s.kind === "text" ? unquote(s.start) : s.kind === "one of" ? s.start || s.words[0] || "" : s.start;
 }
 
 function unquote(v: string): string {
@@ -807,7 +842,7 @@ export default function Editor() {
       return;
     }
     const named = (start?.inputs ?? []).filter(([k]) => k.trim());
-    if (named.length) setAskInputs(named.map(([k, v]) => [k.trim(), unquote(splitChoices(v)[0])]));
+    if (named.length) setAskInputs(named.map(([k, v]) => [k.trim(), startOf(v)]));
     else startRun({});
   };
 
@@ -891,13 +926,14 @@ export default function Editor() {
 
   const errors = result?.error ? [{ line: 0, message: result.error }] : (result?.check?.errors ?? []);
   const running = run?.status === "running";
-  const columns = [palette && "280px", "minmax(0, 1fr)", selected && "minmax(320px, 360px)"].filter(Boolean).join(" ");
+  const columns = [palette && "280px", "minmax(0, 1fr)", selected && "minmax(340px, 400px)"].filter(Boolean).join(" ");
 
   return (
     <ActionsContext.Provider value={actions}>
       <div className="editor">
         <Stack
           component="header"
+          className="editor-bar"
           direction="row"
           spacing={1}
           sx={{ alignItems: "center", px: 1.5, py: 0.75, borderBottom: 1, borderColor: "divider", bgcolor: "background.paper" }}
@@ -1125,18 +1161,24 @@ export default function Editor() {
           <DialogTitle>Run with</DialogTitle>
           <DialogContent>
             <Stack spacing={2} sx={{ pt: 1 }}>
-              {(askInputs ?? []).map(([k, v], i) => (
-                <InputField
-                  key={k}
-                  name={k}
-                  value={v}
-                  first={i === 0}
-                  code={result?.code ?? ""}
-                  pick={(result?.check?.picks ?? []).includes(k)}
-                  strict={!!splitChoices((start?.inputs ?? []).find(([n]) => n.trim() === k)?.[1] ?? "")[1]}
-                  onChange={(nv) => setAskInputs((all) => (all ?? []).map((p, j) => (j === i ? [p[0], nv] : p)))}
-                />
-              ))}
+              {(askInputs ?? []).map(([k, v], i) => {
+                const spec = parseInput((start?.inputs ?? []).find(([n]) => n.trim() === k)?.[1] ?? "");
+                const now = Object.fromEntries(askInputs ?? []);
+                if (!isShown(spec, now)) return null; // like: where to save, only once you say to save
+                return (
+                  <InputField
+                    key={k}
+                    name={k}
+                    value={v}
+                    first={i === 0}
+                    code={result?.code ?? ""}
+                    pick={(result?.check?.picks ?? []).includes(k)}
+                    spec={spec}
+                    parent={spec.inside ? { name: spec.inside, value: now[spec.inside] ?? "" } : undefined}
+                    onChange={(nv) => setAskInputs((all) => (all ?? []).map((p, j) => (j === i ? [p[0], nv] : p)))}
+                  />
+                );
+              })}
             </Stack>
           </DialogContent>
           <DialogActions>
@@ -1146,7 +1188,7 @@ export default function Editor() {
               startIcon={<PlayArrowRounded />}
               onClick={() => {
                 // only the values you changed: the others keep their own defaults (numbers stay numbers)
-                const defaults = new Map((start?.inputs ?? []).map(([k, d]) => [k.trim(), unquote(splitChoices(d)[0])]));
+                const defaults = new Map((start?.inputs ?? []).map(([k, d]) => [k.trim(), startOf(d)]));
                 startRun(Object.fromEntries((askInputs ?? []).filter(([k, v]) => defaults.get(k) !== v)));
               }}
             >

@@ -224,16 +224,142 @@ def format_text(text: str) -> str:
     return tidy if same else light
 
 
+INPUT_TYPES = ("text", "number", "yes/no", "folder", "file", "picture", "list", "note", "sheet", "model")
+YES_WORDS, NO_WORDS = {"yes", "true", "1", "on", "y", "نعم"}, {"no", "false", "0", "off", "n", "لا"}
+
+
+def parse_input(var: str, rest: str, n: int) -> dict:
+    """input NAME[: KIND [in INPUT]][ = START][ one of A, B][ if INPUT is [not] "word"][ about "what it is for"].
+    KIND is one of INPUT_TYPES or `one of A, B`; without one, an input is text as before (and `= no` is
+    still yes/no). `in folder`: its ▾ list is what's in the folder chosen above. `if save is not "no"`:
+    the editor shows it only then."""
+    rest = rest.strip()
+    out: dict = {"type": "text"}
+    m = re.search(r"(?:^|\s)about\s+(\"(?:[^\"\\]|\\.)*\")\s*$", rest)
+    if m:
+        out["about"] = value(m.group(1), n)[1].strip()[:300]
+        rest = rest[: m.start()].strip()
+    m = re.search(r"(?:^|\s)if\s+(" + VAR + r")\s+is\s+(not\s+)?(\"(?:[^\"\\]|\\.)*\"|\S+)\s*$", rest)
+    if m:
+        out["shown"] = {"input": m.group(1), "not": bool(m.group(2)), "word": input_word(value(m.group(3), n))}
+        rest = rest[: m.start()].strip()
+    typed = rest.startswith(":")
+    if typed:
+        rest = rest[1:].strip()
+        k = re.match(r"one\s+of\s+(.+)$", rest, re.IGNORECASE)
+        if k:
+            out.update(type="one of", options=input_options(k.group(1), n), value=None)
+            rest = ""
+        else:
+            k = re.match(r"(yes/no|[a-z]+)\b\s*(.*)$", rest, re.IGNORECASE)
+            if not k or k.group(1).lower() not in INPUT_TYPES:
+                raise BlocError(
+                    n, f"{var}: an input's kind is {', '.join(INPUT_TYPES)} or one of …, like: input save: yes/no = no"
+                )
+            out["type"], rest = k.group(1).lower(), k.group(2).strip()
+            k = re.match(r"in\s+(" + VAR + r")\b\s*(.*)$", rest)
+            if k and out["type"] in ("file", "picture"):
+                out["inside"], rest = k.group(1), k.group(2).strip()
+    m = re.match(r"(?:=\s*(.+?))?(?:\s*\bone\s+of\s+(.+))?$", rest, re.IGNORECASE)
+    if rest and (not m or not (m.group(1) or m.group(2)) or (rest[0] != "=" and not m.group(2))):
+        raise BlocError(n, f'write it like: input {var} = "…", or input {var}: yes/no = no')
+    start, words = (m.group(1), m.group(2)) if rest else (None, None)
+    if words:
+        out.update(type="one of", options=input_options(words, n))
+    kind = out["type"]
+    if start is None:
+        out["value"] = (
+            ("text", out["options"][0])
+            if kind == "one of"
+            else ("bool", False)
+            if kind == "yes/no"
+            else ("num", 0)
+            if kind == "number"
+            else ("text", "")
+        )
+    else:
+        out["value"] = value(start, n)
+    v = out["value"]
+    if kind == "one of" and (v[0] == "ref" or input_word(v).lower() not in [o.lower() for o in out["options"]]):
+        raise BlocError(n, f"{var} starts as one of its choices: {', '.join(out['options'])}")
+    if kind == "yes/no" and v[0] != "bool":
+        raise BlocError(n, f"{var} is yes or no: input {var}: yes/no = no")
+    if kind == "number" and v[0] != "num":
+        raise BlocError(n, f"{var} is a number: input {var}: number = 5")
+    return out
+
+
+def input_given(name: str, v, program: dict):
+    """A value you run with, made the input's kind: "List" is list, "yes" is yes, "5" is 5."""
+    kind = (program.get("types") or {}).get(name, "text")
+    options = (program.get("choices") or {}).get(name)
+    if options:
+        w = ("yes" if v else "no") if isinstance(v, bool) else str(v).strip().lower()
+        same = next((o for o in options if o.lower() == w), None)
+        if same is None and w in YES_WORDS:  # "yes" means the first choice that isn't a no
+            same = next((o for o in options if o.lower() not in NO_WORDS), None)
+        if same is None and (w in NO_WORDS or w == ""):
+            same = next((o for o in options if o.lower() in NO_WORDS), None)
+        if same is None:
+            raise BlocError(0, f"{name} is one of {', '.join(options)} (not “{str(v)[:40]}”)")
+        return same
+    if kind == "yes/no" and not isinstance(v, bool):
+        w = str(v).strip().lower()
+        if w not in YES_WORDS | NO_WORDS:
+            raise BlocError(0, f"{name} is yes or no (not “{str(v)[:40]}”)")
+        return w in YES_WORDS
+    if kind == "number" and not isinstance(v, int | float):
+        try:
+            f = float(str(v).strip().replace(",", "."))
+        except ValueError:
+            raise BlocError(0, f"{name} is a number (not “{str(v)[:40]}”)") from None
+        return int(f) if f.is_integer() else f
+    return v
+
+
+KIND_LISTS = {  # an input's kind -> where its ▾ list comes from
+    "folder": ("files", "find", "folder"),
+    "file": ("files", "read", "path"),
+    "picture": ("pictures", "describe", "path"),
+    "list": ("lists", "read", "list"),
+    "note": ("notes", "read", "note"),
+    "sheet": ("sheet", "read", "sheet"),
+}
+
+
+def model_choices() -> list:
+    """The AIs Walaa can use now: the connected providers, then the local models."""
+    from walaa.ai.core import AIUnavailable
+    from walaa.ai.providers import local_models
+    from walaa.core import settings
+
+    out = [{"value": p, "label": v["label"]} for p, v in settings.PROVIDERS.items() if settings.ai_ready(p)]
+    try:
+        out += [{"value": m, "label": f"{m} (on this computer)"} for m in local_models()]
+    except AIUnavailable:
+        pass
+    return out
+
+
 def input_lists(program: dict) -> dict:
     """Where each input's ▾ list comes from: its own "one of" choices ({"words": […]}), else the tool
     values it is given to as it is ({"from": [(tool, action, value)…]}: folder = folder → your folders)."""
     out: dict = {k: {"words": list(v)} for k, v in (program.get("choices") or {}).items()}
+    for k, kind in (program.get("types") or {}).items():
+        if kind == "yes/no":
+            out[k] = {"words": ["yes", "no"]}
+        elif kind == "model":
+            out[k] = {"model": True}
+        elif kind in KIND_LISTS:
+            out[k] = {"from": [KIND_LISTS[kind]], "typed": True}
     for s in iter_statements(program.get("body") or []):
         if s.get("kind") != "use tool":
             continue
         for param, v in (s.get("with") or {}).items():
             name = v[1] if isinstance(v, tuple) and v[0] in ("word", "ref") else None
-            if name in program["inputs"] and "words" not in out.get(name, {}):
+            if name in program["inputs"] and "words" not in out.get(name, {}) and not out.get(name, {}).get("typed"):
+                if out.get(name, {}).get("model"):
+                    continue
                 where = out.setdefault(name, {"from": []})["from"]
                 if (s["tool"], s["action"], param) not in where:
                     where.append((s["tool"], s["action"], param))
@@ -247,10 +373,19 @@ def input_choices(program: dict, name: str, values: dict | None = None) -> dict:
     got = input_lists(program).get(name) or {}
     if "words" in got:
         return {"choices": [{"value": w} for w in got["words"]]}
+    if got.get("model"):
+        found = model_choices()
+        return {"choices": found, **({} if found else {"hint": "connect an AI in Settings → AI, or start Ollama"})}
     seen, out, hint = set(), [], ""
+    values = dict(values or {})
+    inside = (program.get("insides") or {}).get(name)
+    if inside:  # what's in the folder chosen above (its value now, else where it starts)
+        start = program["inputs"].get(inside)
+        folder = values.get(inside) or (input_word(start) if start and start[0] != "ref" else "")
+        values = {"folder": folder, "inside": True} if folder else values
     for tool, action, param in got.get("from", []):
         try:
-            r = registry.choices(tool, action, param, values or {})
+            r = registry.choices(tool, action, param, values)
         except registry.ToolError:
             continue
         hint = hint or r.get("hint", "")
@@ -443,7 +578,7 @@ PATTERNS = [
     ("bloc", r"bloc\s+(.+)"),
     ("about", r"about\s+(.+)"),
     ("when", r"when\s+(.+)"),
-    ("input", r"input\s+(" + VAR + r")(?:\s*=\s*(.+?))?(?:\s+one\s+of\s+(.+))?"),  # one of: its ▾ choices
+    ("input", r"input\s+(" + VAR + r")(\s*[:=].*|\s+one\s+of\s.*|\s+about\s.*)?"),  # see parse_input
     ("set", r"set\s+(" + VAR + r")((?:\s*(?:\.\s*\w+|\[[^\]]*\]))*)\s*=\s*(.+)"),
     ("fail", r"fail\s+(.+)"),
     ("import", r"import\s+(\"[^\"]+\"|[\w-]+)(?:\s+as\s+(" + VAR + r"))?"),
@@ -606,13 +741,8 @@ def build(kind, n, g):
         s["cron"] = trigger_cron(g[0], n)
         s["text"] = g[0].strip()
     elif kind == "input":
-        s["var"], s["value"] = g[0], value(g[1], n) if g[1] else ("text", "")
-        if g[2]:  # input save = "no" one of "no", "list", "note", "sheet"
-            s["options"] = input_options(g[2], n)
-            if not g[1]:
-                s["value"] = ("text", s["options"][0])
-            elif s["value"][0] == "ref" or input_word(s["value"]).lower() not in [o.lower() for o in s["options"]]:
-                raise BlocError(n, f"{s['var']} starts as one of its choices: {', '.join(s['options'])}")
+        s["var"] = g[0]
+        s.update(parse_input(g[0], g[1] or "", n))
     elif kind == "set":
         s["var"], s["value"] = g[0], expression(g[2], n)
         if g[1].strip():
@@ -928,6 +1058,10 @@ def parse(text: str) -> dict:
         "when": None,
         "inputs": {},
         "choices": {},  # an input's "one of" choices
+        "types": {},  # an input's kind: text, number, yes/no, folder, file, picture, list, note, sheet, model, one of
+        "abouts": {},  # what an input is for (its ⓘ in the editor)
+        "insides": {},  # input picture: picture in folder -> {"picture": "folder"}
+        "shows": {},  # input save_in … if save is not "no" -> {"save_in": {"input": "save", "not": True, "word": "no"}}
         "body": [],
         "functions": functions,
         "imports": imports,
@@ -943,6 +1077,16 @@ def parse(text: str) -> dict:
             program["inputs"][s["var"]] = s["value"]
             if s.get("options"):
                 program["choices"][s["var"]] = s["options"]
+            program["types"][s["var"]] = s.get("type", "text")
+            if s.get("about"):
+                program["abouts"][s["var"]] = s["about"]
+            if s.get("inside"):
+                program["insides"][s["var"]] = s["inside"]
+            if s.get("shown"):
+                program["shows"][s["var"]] = s["shown"]
+            for other in (s.get("inside"), (s.get("shown") or {}).get("input")):
+                if other and other not in program["inputs"]:
+                    raise BlocError(s.get("line", 0), f"{s['var']} uses {other}: write input {other} above it")
         elif s["kind"] not in ("define", "import"):
             program["body"].append(s)
     return program
@@ -1005,6 +1149,10 @@ def check(text: str) -> dict:
         "cron": p["cron"],
         "inputs": {k: v[1] if v[0] != "ref" else "" for k, v in p["inputs"].items()},
         "choices": p.get("choices") or {},
+        "types": p.get("types") or {},
+        "abouts": p.get("abouts") or {},
+        "insides": p.get("insides") or {},
+        "shows": p.get("shows") or {},
         "picks": picks_of(p),  # the inputs with a ▾ list (their own words, or a tool's list)
     }
 
@@ -1014,7 +1162,7 @@ def picks_of(program: dict) -> list:
 
     out = []
     for name, got in input_lists(program).items():
-        has = "words" in got
+        has = "words" in got or bool(got.get("model"))
         for tool, action, param in got.get("from", []):
             t = registry.TOOLS.get(tool)
             a = t.actions.get(action) if t else None
@@ -1537,13 +1685,7 @@ class Run:
         for k, v in (inputs or {}).items():
             if k not in self.program["inputs"]:
                 raise BlocError(0, f"{k} isn't an input of this bloc (it has: {', '.join(self.program['inputs']) or 'none'})")
-            options = (self.program.get("choices") or {}).get(k)
-            if options:  # one of its choices, written in any case ("List" is list)
-                same = next((o for o in options if o.lower() == str(v).strip().lower()), None)
-                if same is None:
-                    raise BlocError(0, f"{k} is one of {', '.join(options)} (not “{str(v)[:40]}”)")
-                v = same
-            self.vars[k] = v
+            self.vars[k] = input_given(k, v, self.program)
 
     # ---- helpers
 

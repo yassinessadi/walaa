@@ -444,6 +444,7 @@ export default function BottomPanel(props: Props) {
   return (
     <Box
       component="section"
+      className="glass-bottom"
       sx={{
         borderTop: 1,
         borderColor: "divider",

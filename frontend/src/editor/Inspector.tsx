@@ -9,6 +9,8 @@ import { CanChecklist, ModelPicker, canOptions, modelFromLine, modelToLine } fro
 import type { ValueShape } from "./code/blocLang";
 import ValuePicker, { DragValues, VALUE_TYPE, dropValue } from "./code/ValuePicker";
 import ChoiceButton from "./Choices";
+import { KIND_HELP, KINDS, inputsIn, parseInput, sameAsInput, writeInput, type InputSpec, type Kind } from "./inputSpec";
+import { namesBefore } from "./code/blocLang";
 import { IconTile } from "./QuickAdd";
 import { STEPS, labelOf } from "./steps";
 
@@ -42,56 +44,193 @@ function Field(props: { label: string; hint?: string; children: ReactNode }) {
   );
 }
 
-function Pairs(props: {
-  pairs: Pair[];
-  onChange: (p: Pair[]) => void;
-  keyHint: string;
-  valueHint: string;
-  fixed?: boolean;
-  descriptions?: Record<string, string>;
-  /** ▾ beside a value that has a list to pick from (app, button, folder…). */
-  pick?: (key: string, pairs: Pair[], set: (v: string) => void) => ReactNode;
-}) {
-  const set = (i: number, j: 0 | 1, v: string) => {
-    const copy = props.pairs.map((p) => [...p] as Pair);
-    copy[i][j] = v;
-    props.onChange(copy);
-  };
+/** ⓘ beside a field: what it is for, when you point at it. */
+export function Info({ text }: { text?: string }) {
+  if (!text) return null;
   return (
-    <div className="pairs">
-      {props.pairs.map((p, i) => (
-        <div className="pair" key={i}>
-          <input value={p[0]} placeholder={props.keyHint} readOnly={props.fixed} onChange={(e) => set(i, 0, e.target.value)} />
-          <span>=</span>
-          <input
-            dir="auto"
-            data-value="1"
-            value={p[1]}
-            placeholder={props.descriptions?.[p[0]] ?? props.valueHint}
-            title={props.descriptions?.[p[0]]}
-            onChange={(e) => set(i, 1, e.target.value)}
-          />
-          {props.pick?.(p[0], props.pairs, (v) => set(i, 1, v))}
-          {!props.fixed && (
-            <button className="icon" title="Remove" onClick={() => props.onChange(props.pairs.filter((_, k) => k !== i))}>
-              ×
-            </button>
-          )}
-        </div>
-      ))}
-      {!props.fixed && (
-        <button className="small" onClick={() => props.onChange([...props.pairs, ["", ""]])}>
-          + add
-        </button>
-      )}
-    </div>
+    <Tooltip title={text} placement="top" arrow>
+      <span className="info" aria-label={text} tabIndex={0}>
+        ⓘ
+      </span>
+    </Tooltip>
   );
 }
 
-/** "\"no\" one of \"no\", \"list\"" -> ["\"no\"", " one of \"no\", \"list\""]: an input's default and its choices. */
-export function splitChoices(raw: string): [string, string] {
-  const m = /^(.*?)(\s*\bone\s+of\s.*)$/is.exec(raw ?? "");
-  return m ? [m[1].trim(), m[2]] : [(raw ?? "").trim(), ""];
+/** The bloc's inputs, like an n8n form: a name, a kind, where it starts (the right control) and what it is for. */
+function InputsBox(props: { inputs: Pair[]; onChange: (p: Pair[]) => void; code: string; picks: string[] }) {
+  const set = (i: number, name: string, spec: InputSpec) =>
+    props.onChange(props.inputs.map((p, j) => (j === i ? [name, writeInput(spec)] : p)));
+  const move = (i: number, by: number) => {
+    const copy = [...props.inputs];
+    [copy[i], copy[i + by]] = [copy[i + by], copy[i]];
+    props.onChange(copy);
+  };
+  const folders = props.inputs.filter(([, raw]) => parseInput(raw).kind === "folder").map(([n]) => n);
+  return (
+    <div className="inputs-box">
+      {props.inputs.map(([name, raw], i) => {
+        const s = parseInput(raw);
+        const change = (patch: Partial<InputSpec>) => set(i, name, { ...s, ...patch });
+        return (
+          <div className="input-card" key={i}>
+            <div className="input-row">
+              <input value={name} placeholder="name" onChange={(e) => set(i, e.target.value, s)} aria-label="Input name" />
+              <select
+                value={s.kind}
+                title={KIND_HELP[s.kind]}
+                aria-label="Kind"
+                onChange={(e) => {
+                  const kind = e.target.value as Kind;
+                  const start =
+                    kind === "yes/no" ? "no" : kind === "number" ? "0" : kind === "text" ? "" : s.start.replace(/^"|"$/g, "");
+                  change({ kind, start, words: kind === "one of" && !s.words.length ? ["a", "b"] : s.words });
+                }}
+              >
+                {KINDS.map((k) => (
+                  <option key={k} value={k}>
+                    {k}
+                  </option>
+                ))}
+              </select>
+              <Info text={s.about || KIND_HELP[s.kind]} />
+              <button className="icon" title="Move up" disabled={i === 0} onClick={() => move(i, -1)}>
+                ↑
+              </button>
+              <button className="icon" title="Move down" disabled={i === props.inputs.length - 1} onClick={() => move(i, 1)}>
+                ↓
+              </button>
+              <button className="icon" title="Remove" onClick={() => props.onChange(props.inputs.filter((_, k) => k !== i))}>
+                ×
+              </button>
+            </div>
+            {(s.kind === "picture" || s.kind === "file") && (
+              <label className="input-rule">
+                <span>{s.kind === "picture" ? "A picture" : "A file"} in</span>
+                <select
+                  value={s.inside ?? ""}
+                  onChange={(e) => change({ inside: e.target.value || undefined })}
+                  aria-label="In the folder of"
+                >
+                  <option value="">any of your folders</option>
+                  {folders
+                    .filter((n) => n !== name)
+                    .map((n) => (
+                      <option key={n} value={n}>
+                        the folder chosen in {n}
+                      </option>
+                    ))}
+                </select>
+              </label>
+            )}
+            {s.kind === "one of" && (
+              <input
+                dir="auto"
+                value={s.words.join(", ")}
+                placeholder="the choices: no, list, note"
+                aria-label="Choices"
+                onChange={(e) => change({ words: e.target.value.split(",").map((w) => w.trim()) })}
+              />
+            )}
+            <div className="input-row">
+              {s.kind === "yes/no" ? (
+                <select
+                  value={s.start === "yes" ? "yes" : "no"}
+                  onChange={(e) => change({ start: e.target.value })}
+                  aria-label="Starts as"
+                >
+                  <option value="no">no</option>
+                  <option value="yes">yes</option>
+                </select>
+              ) : s.kind === "one of" ? (
+                <select
+                  value={s.start || s.words[0] || ""}
+                  onChange={(e) => change({ start: e.target.value })}
+                  aria-label="Starts as"
+                >
+                  {s.words.filter(Boolean).map((w) => (
+                    <option key={w} value={w}>
+                      {w}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  dir="auto"
+                  type={s.kind === "number" ? "number" : "text"}
+                  value={s.start}
+                  placeholder={s.kind === "text" ? '"starts as"' : "starts as"}
+                  aria-label="Starts as"
+                  onChange={(e) => change({ start: e.target.value })}
+                />
+              )}
+              {props.picks.includes(name) && s.kind !== "yes/no" && s.kind !== "one of" && (
+                <ChoiceButton
+                  param={name}
+                  values={[]}
+                  fetch={() => api.inputChoices(props.code, name)}
+                  onPick={(v) => change({ start: s.kind === "text" ? v : v.replace(/^"|"$/g, "") })}
+                />
+              )}
+            </div>
+            {i > 0 && (
+              <label className="input-rule">
+                <span>Show</span>
+                <select
+                  value={s.shownIf?.input ?? ""}
+                  aria-label="Show it"
+                  onChange={(e) => {
+                    const other = e.target.value;
+                    const o = other ? parseInput(props.inputs.find(([n]) => n === other)?.[1] ?? "") : null;
+                    change({
+                      shownIf: other
+                        ? { input: other, not: o?.kind === "one of" || o?.kind === "yes/no", word: o?.words[0] ?? "no" }
+                        : undefined,
+                    });
+                  }}
+                >
+                  <option value="">always</option>
+                  {props.inputs.slice(0, i).map(([n]) => (
+                    <option key={n} value={n}>
+                      only if {n}…
+                    </option>
+                  ))}
+                </select>
+                {s.shownIf && (
+                  <>
+                    <select
+                      value={s.shownIf.not ? "not" : "is"}
+                      aria-label="is or is not"
+                      onChange={(e) => change({ shownIf: { ...s.shownIf!, not: e.target.value === "not" } })}
+                    >
+                      <option value="is">is</option>
+                      <option value="not">is not</option>
+                    </select>
+                    <input
+                      dir="auto"
+                      value={s.shownIf.word}
+                      aria-label="this word"
+                      onChange={(e) => change({ shownIf: { ...s.shownIf!, word: e.target.value } })}
+                    />
+                  </>
+                )}
+              </label>
+            )}
+            <input
+              dir="auto"
+              className="input-about"
+              value={s.about}
+              placeholder="What it is for (its ⓘ)"
+              aria-label="What it is for"
+              onChange={(e) => change({ about: e.target.value })}
+            />
+          </div>
+        );
+      })}
+      <button className="small" onClick={() => props.onChange([...props.inputs, ["", '""']])}>
+        + add an input
+      </button>
+    </div>
+  );
 }
 
 function StartForm(props: { f: StartFields; onChange: (f: StartFields) => void; code: string; picks: string[] }) {
@@ -115,29 +254,128 @@ function StartForm(props: { f: StartFields; onChange: (f: StartFields) => void; 
           ))}
         </datalist>
       </Field>
-      <Field label="Inputs" hint='Values you give when you run it. Text goes in "quotes".'>
-        <Pairs
-          pairs={f.inputs}
-          onChange={(inputs) => onChange({ ...f, inputs })}
-          keyHint="name"
-          valueHint='"default"'
-          pick={(key, pairs, setValue) =>
-            props.picks.includes(key) ? (
-              <ChoiceButton
-                param={key}
-                values={[]}
-                fetch={() => api.inputChoices(props.code, key)}
-                onPick={(v) => setValue(v + splitChoices(pairs.find(([k]) => k === key)?.[1] ?? "")[1])}
-              />
-            ) : null
-          }
-        />
+      <Field label="Inputs" hint="Values you give when you run it: give each a kind, and what it is for (shown as ⓘ).">
+        <InputsBox inputs={f.inputs} onChange={(inputs) => onChange({ ...f, inputs })} code={props.code} picks={props.picks} />
       </Field>
     </>
   );
 }
 
-function ToolForm({ f, tools, onChange }: { f: ToolFields; tools: Tool[]; onChange: (f: ToolFields) => void }) {
+/** A value from before this step: the bloc's inputs first, then what earlier steps gave. */
+interface Source {
+  name: string;
+  what: string;
+}
+function sourcesBefore(code: string, line: number): Source[] {
+  const inputs = inputsIn(code);
+  const names = namesBefore(code, line || Number.MAX_SAFE_INTEGER).filter((n) => n.line > 0);
+  const out: Source[] = names.map((n) => {
+    const s = inputs.get(n.name);
+    return { name: n.name, what: s ? `input · ${s.kind}${s.about ? ` · ${s.about}` : ""}` : `from line ${n.line}` };
+  });
+  return out.sort((a, b) => Number(!inputs.has(a.name)) - Number(!inputs.has(b.name)));
+}
+
+/** n8n-like fields: each on its own row, its name and ⓘ above, fixed text or ⇢ a value from before. */
+function ParamRows(props: {
+  pairs: Pair[];
+  onChange: (p: Pair[]) => void;
+  descriptions?: Record<string, string>;
+  code: string;
+  line: number;
+  pick?: (key: string, pairs: Pair[], set: (v: string) => void) => ReactNode;
+}) {
+  const [menu, setMenu] = useState<number | null>(null);
+  const sources = sourcesBefore(props.code, props.line);
+  const inputs = inputsIn(props.code);
+  const known = new Map(sources.map((s) => [s.name, s]));
+  const set = (i: number, v: string) => props.onChange(props.pairs.map((p, j) => (j === i ? [p[0], v] : p)));
+  return (
+    <div className="params">
+      {props.pairs.map(([key, value], i) => {
+        const bare = value.trim();
+        const head = bare.split(".")[0];
+        const linked = /^[A-Za-z_][\w.]*$/.test(bare) && known.has(head) ? known.get(head)! : null;
+        const same = linked ? null : sameAsInput(value, inputs);
+        return (
+          <div className="param" key={i}>
+            <div className="param-head">
+              <span className="param-name mono">{key}</span>
+              <Info text={props.descriptions?.[key]} />
+              {sources.length > 0 && (
+                <button
+                  className={`link-btn${menu === i ? " on" : ""}`}
+                  title="Use a value from before: an input of the bloc, or what an earlier step gave"
+                  onClick={() => setMenu(menu === i ? null : i)}
+                >
+                  ⇢ use a value
+                </button>
+              )}
+            </div>
+            {linked ? (
+              <div className="linked">
+                <span className="linked-chip mono" title={linked.what}>
+                  ⇢ {bare}
+                </span>
+                <span className="linked-what">{linked.what}</span>
+                <button className="icon" title="Write a fixed value instead" onClick={() => set(i, "")}>
+                  ×
+                </button>
+              </div>
+            ) : (
+              <div className="param-value">
+                <input
+                  dir="auto"
+                  data-value="1"
+                  value={value}
+                  placeholder={props.descriptions?.[key] ?? "value"}
+                  onChange={(e) => set(i, e.target.value)}
+                />
+                {props.pick?.(key, props.pairs, (v) => set(i, v))}
+              </div>
+            )}
+            {same && (
+              <button className="same-hint" onClick={() => set(i, same)}>
+                This is the same as the input <b className="mono">{same}</b>: use the input, so you change it in one place
+              </button>
+            )}
+            {menu === i && (
+              <div className="source-menu" role="menu">
+                {sources.map((s) => (
+                  <button
+                    key={s.name}
+                    role="menuitem"
+                    onClick={() => {
+                      set(i, s.name);
+                      setMenu(null);
+                    }}
+                  >
+                    <span className="mono">{s.name}</span>
+                    <small>{s.what}</small>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function ToolForm({
+  f,
+  tools,
+  onChange,
+  code,
+  line,
+}: {
+  f: ToolFields;
+  tools: Tool[];
+  onChange: (f: ToolFields) => void;
+  code: string;
+  line: number;
+}) {
   const tool = tools.find((t) => t.name === f.tool);
   const action = tool?.actions.find((a) => a.name === f.action);
   const pickAction = (toolName: string, actionName: string) => {
@@ -171,12 +409,12 @@ function ToolForm({ f, tools, onChange }: { f: ToolFields; tools: Tool[]; onChan
       {action && <p className="about">{action.about}</p>}
       {tool && !tool.ready && <p className="warn">Not ready: {tool.why}</p>}
       {action?.risky && <p className="warn">This action asks you before it runs.</p>}
-      <Field label="Values" hint='Text in "quotes"; a bare name is a value from an earlier step (like topic, or v.title).'>
-        <Pairs
+      <Field label="Values" hint='Fixed text goes in "quotes". ⇢ uses an input or what an earlier step gave, so you set it once.'>
+        <ParamRows
           pairs={f.values}
           onChange={(values) => onChange({ ...f, values })}
-          keyHint="name"
-          valueHint="value"
+          code={code}
+          line={line}
           descriptions={action?.params}
           pick={(key, pairs, setValue) =>
             action?.choices?.includes(key) ? (
@@ -360,7 +598,13 @@ export default function Inspector(props: Props) {
           />
         )}
         {d.kind === "use tool" && d.fields && (
-          <ToolForm f={d.fields as ToolFields} tools={tools} onChange={(fields) => onChange({ fields })} />
+          <ToolForm
+            f={d.fields as ToolFields}
+            tools={tools}
+            onChange={(fields) => onChange({ fields })}
+            code={props.code ?? ""}
+            line={props.line}
+          />
         )}
         {d.kind === "agent" && (
           <AgentForm

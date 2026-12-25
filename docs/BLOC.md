@@ -141,11 +141,26 @@ These are Walaa's own steps (the Blocs editor's "How to write" tab lists them al
 - **Making things**: `make page`, `make extension`, `make file "x.md" from ai "…"` and `make bloc "…"`, which you
   review before anything is used.
 - **The bloc itself**: `bloc "Title"`, `about "…"`, `input item = "PS5"` and `when weekdays at 09:00`.
-  An input can be one of some words: `input save = "no" one of "no", "list", "note", "sheet"` (without `=`, the
-  first one is its start). When you run the bloc, or use it as a plugin's tool, you pick it from a ▾ list, and
-  any other value stops the run before it starts ("List" is taken as `list`). An input given as it is to a tool
-  value (`use tool files.find with folder = folder`) gets that value's list too: your folders, your lists, the
-  models that see pictures.
+  An input can have a kind, written after a colon, and say what it is for with `about`:
+
+  ```bloc
+  input save: yes/no = no about "Keep the answer"     # a switch
+  input count: number = 5                            # "7" given is 7; "many" stops the run
+  input where: folder = "pictures"                   # ▾ your folders (also file, picture, list, note, sheet)
+  input ai: model                                    # ▾ the AIs you connected, and your local models
+  input how: one of "fast", "slow"                   # ▾ these words; the first is where it starts
+  input save = "no" one of "no", "list", "note"      # the same, starting somewhere else
+  input pic: picture in where                        # ▾ the pictures in the folder chosen in where
+  input save_in = "pets" if save is not "no"         # shown only once you say to save
+  ```
+
+  Write the inputs in the order you fill them in: the folder, then the picture in it, then what to do.
+  "yes" given to a `one of` input picks its first choice that isn't a no (`yes` is `list` above).
+
+  When you run the bloc, or use it as a plugin's tool, each input shows as its control (a switch, a
+  number, a ▾ list) with its `about` under it, and a value that isn't of its kind stops the run before it
+  starts ("List" is taken as `list`, "yes" as yes). An input with no kind is text as before; given as it is
+  to a tool value (`use tool files.find with folder = folder`) it gets that value's list too.
 
 ## The library
 

@@ -125,6 +125,7 @@ const Palette = forwardRef<HTMLInputElement, Props>(function Palette(props, sear
   return (
     <Box
       component="nav"
+      className="glass-side"
       sx={{
         display: "flex",
         flexDirection: "column",
