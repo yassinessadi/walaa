@@ -39,7 +39,7 @@ def symbols() -> dict:
 
     toolkit.load_built_in()
     tools = []
-    for t in toolkit.TOOLS.values():
+    for t in list(toolkit.TOOLS.values()):
         ready, why = t.status()
         tools.append(
             {

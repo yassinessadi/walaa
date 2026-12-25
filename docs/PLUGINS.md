@@ -101,6 +101,13 @@ set rain = w.daily.precipitation_sum[1]
 return "{city} today: {low}° to {high}°, rain {rain} mm"
 ```
 
+The second example, **Describe a picture** (`walaa/plugins/picture_describe/`), has real logic and no connector: one
+bloc checks what you asked, finds the picture by its name in one of your folders (`files.find`), describes it
+with the local model you pick (`pictures.describe`), keeps the answer in a list, a note or a sheet if you say
+so (`lists.add`, `notes.write`, `sheet.add_row`) and returns it. Its action has the short name `see`, so from
+Telegram `/tool use -see "cat" save=note` sends back the answer and the picture itself (a tool whose answer has
+a `picture` of your folders gets it sent as a photo). Nothing leaves the computer.
+
 A plugin's blocs may use its own connectors and tools, Walaa's tools, and `import` one another.
 
 ## Safe by design

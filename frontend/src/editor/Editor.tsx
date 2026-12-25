@@ -11,6 +11,7 @@ import SaveOutlined from "@mui/icons-material/SaveOutlined";
 import SmartToyOutlined from "@mui/icons-material/SmartToyOutlined";
 import ViewSidebarOutlined from "@mui/icons-material/ViewSidebarOutlined";
 import {
+  Autocomplete,
   Box,
   Button,
   Chip,
@@ -68,7 +69,7 @@ import { useNotify } from "../notify";
 import { ActionsContext, type EditorActions } from "./actions";
 import AgentsDialog from "./AgentsDialog";
 import BottomPanel, { type PanelTab } from "./BottomPanel";
-import Inspector from "./Inspector";
+import Inspector, { splitChoices } from "./Inspector";
 import { COL, ROW, autoLayout } from "./layout";
 import Palette from "./Palette";
 import QuickAdd from "./QuickAdd";
@@ -166,6 +167,67 @@ function toGraph(nodes: StepNodeType[], edges: Edge[], endNote: string[]): Graph
 }
 
 /** "PS5" -> PS5 (the form shows the value, not how it is written). */
+/** A value to run with: typed, or picked from its list (only from the list when it is "one of" some words). */
+function InputField(props: {
+  name: string;
+  value: string;
+  first: boolean;
+  code: string;
+  pick: boolean;
+  strict: boolean;
+  onChange: (v: string) => void;
+}) {
+  const [options, setOptions] = useState<{ value: string; label?: string }[]>([]);
+  const { code, name, pick } = props;
+  useEffect(() => {
+    if (!pick || !code) return;
+    let alive = true;
+    api
+      .inputChoices(code, name)
+      .then((r) => alive && setOptions(r.choices))
+      .catch(() => alive && setOptions([]));
+    return () => {
+      alive = false;
+    };
+  }, [code, name, pick]);
+  if (!pick)
+    return (
+      <TextField
+        label={props.name}
+        value={props.value}
+        autoFocus={props.first}
+        slotProps={{ htmlInput: { dir: "auto" } }}
+        onChange={(e) => props.onChange(e.target.value)}
+      />
+    );
+  if (props.strict)
+    return (
+      <TextField
+        select
+        label={props.name}
+        value={props.value}
+        autoFocus={props.first}
+        onChange={(e) => props.onChange(e.target.value)}
+      >
+        {(options.length ? options : [{ value: props.value }]).map((o) => (
+          <MenuItem key={o.value} value={o.value}>
+            {o.label ?? o.value}
+          </MenuItem>
+        ))}
+      </TextField>
+    );
+  return (
+    <Autocomplete
+      freeSolo
+      options={options.map((o) => o.value)}
+      getOptionLabel={(v) => options.find((o) => o.value === v)?.label ?? v}
+      inputValue={props.value}
+      onInputChange={(_, v) => props.onChange(v)}
+      renderInput={(p) => <TextField {...p} label={props.name} autoFocus={props.first} />}
+    />
+  );
+}
+
 function unquote(v: string): string {
   const t = (v ?? "").trim();
   return t.length >= 2 && t.startsWith('"') && t.endsWith('"') ? t.slice(1, -1).replace(/\\"/g, '"') : t;
@@ -745,7 +807,7 @@ export default function Editor() {
       return;
     }
     const named = (start?.inputs ?? []).filter(([k]) => k.trim());
-    if (named.length) setAskInputs(named.map(([k, v]) => [k.trim(), unquote(v)]));
+    if (named.length) setAskInputs(named.map(([k, v]) => [k.trim(), unquote(splitChoices(v)[0])]));
     else startRun({});
   };
 
@@ -1016,6 +1078,7 @@ export default function Editor() {
               onDelete={() => remove(selected.id)}
               onClose={deselect}
               code={result?.code ?? ""}
+              picks={result?.check?.picks ?? []}
               line={(result?.lineNodes ?? []).indexOf(selected.id) + 1}
               bloc={name}
             />
@@ -1063,13 +1126,15 @@ export default function Editor() {
           <DialogContent>
             <Stack spacing={2} sx={{ pt: 1 }}>
               {(askInputs ?? []).map(([k, v], i) => (
-                <TextField
+                <InputField
                   key={k}
-                  label={k}
+                  name={k}
                   value={v}
-                  autoFocus={i === 0}
-                  slotProps={{ htmlInput: { dir: "auto" } }}
-                  onChange={(e) => setAskInputs((all) => (all ?? []).map((p, j) => (j === i ? [p[0], e.target.value] : p)))}
+                  first={i === 0}
+                  code={result?.code ?? ""}
+                  pick={(result?.check?.picks ?? []).includes(k)}
+                  strict={!!splitChoices((start?.inputs ?? []).find(([n]) => n.trim() === k)?.[1] ?? "")[1]}
+                  onChange={(nv) => setAskInputs((all) => (all ?? []).map((p, j) => (j === i ? [p[0], nv] : p)))}
                 />
               ))}
             </Stack>
@@ -1081,7 +1146,7 @@ export default function Editor() {
               startIcon={<PlayArrowRounded />}
               onClick={() => {
                 // only the values you changed: the others keep their own defaults (numbers stay numbers)
-                const defaults = new Map((start?.inputs ?? []).map(([k, d]) => [k.trim(), unquote(d)]));
+                const defaults = new Map((start?.inputs ?? []).map(([k, d]) => [k.trim(), unquote(splitChoices(d)[0])]));
                 startRun(Object.fromEntries((askInputs ?? []).filter(([k, v]) => defaults.get(k) !== v)));
               }}
             >

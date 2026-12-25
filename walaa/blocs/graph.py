@@ -175,7 +175,8 @@ def graph_of(text: str) -> dict:
                 elif kind == "when":
                     f["when"] = m.group(1).strip()
                 else:
-                    f["inputs"].append([m.group(1), (m.group(2) or "").strip()])
+                    rest = text[m.end(1) :].strip()  # the default, and its "one of" choices when it has them
+                    f["inputs"].append([m.group(1), rest[1:].strip() if rest.startswith("=") else rest])
                 continue
             if kind == "agent":
                 fields, more = agent_fields(text, children, notes)
@@ -231,7 +232,10 @@ def header_lines(f: dict) -> list:
         if not re.fullmatch(VAR, name):
             raise GraphError("start", f"an input name is one word, like price_limit (not “{name}”)")
         default = str(default or "").strip()
-        out.append(f"input {name} = {default}" if default else f"input {name}")
+        if re.match(r"one\s+of\s", default, re.IGNORECASE):  # no default: the first choice
+            out.append(f"input {name} {default}")
+        else:
+            out.append(f"input {name} = {default}" if default else f"input {name}")
     when = " ".join(str(f.get("when") or "").split())
     if when:
         out.append(f"when {when}")

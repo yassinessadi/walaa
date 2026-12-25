@@ -184,7 +184,7 @@ def test_the_store_and_its_weather_plugin(monkeypatch):
     w = store["weather_report"]
     assert not w["installed"] and w["reach"]["hosts"] == ["api.open-meteo.com"] and "error" not in w
     plugins.install_from_gallery("weather_report")
-    assert plugins.gallery()[0]["installed"]
+    assert {p["name"]: p for p in plugins.gallery()}["weather_report"]["installed"]
     seen = {}
 
     def call_api(spec, action, values):
@@ -208,7 +208,7 @@ def test_plugins_on_the_page(env, tmp_path):
     assert c.post("/plugins", json=body).json()["name"] == "my_shop"
     assert c.post("/plugins", json=body).status_code == 400
     listed = c.get("/plugins").json()
-    assert [p["name"] for p in listed["installed"]] == ["my_shop"] and listed["store"][0]["name"] == "weather_report"
+    assert [p["name"] for p in listed["installed"]] == ["my_shop"] and "weather_report" in [p["name"] for p in listed["store"]]
     assert c.put("/plugins/my_shop/on", json={"on": False}).json()["on"] is False
     got = c.get("/plugins/my_shop/download")
     assert got.headers["content-type"] == "application/zip" and plugins.read_files(got.content)["plugin.json"]
@@ -217,3 +217,63 @@ def test_plugins_on_the_page(env, tmp_path):
     assert c.delete("/plugins/my_shop").json()["name"] == "my_shop"
     assert c.post("/plugins/store/weather_report").json()["name"] == "weather_report"
     assert c.post("/plugins", json={"file": base64.b64encode(b"nope-nope-nope").decode()}).status_code == 400
+
+
+def test_the_store_s_picture_plugin_finds_describes_keeps_and_sends_the_picture(tmp_path, monkeypatch):
+    from tests.test_pictures import _tiny_png
+    from tests.test_remote import FakeAPI
+    from walaa.channels import telegram
+    from walaa.tools import files, pictures
+
+    root = tmp_path / "Pictures"
+    root.mkdir()
+    (root / "my-cat.png").write_bytes(_tiny_png())
+    (root / "dog.png").write_bytes(_tiny_png())
+    files.add_folder("pictures", str(root))
+    monkeypatch.setattr(pictures, "vision_models", lambda http=None: ["qwen3.5:4b", "llava"])
+    asked = []
+
+    def look(p, task, schema, model="", http=None, max_tokens=700):
+        asked.append((p.name, model, task.split("\n")[0]))
+        return {"summary": "A grey cat on a sofa.", "things": ["cat", "sofa"], "text": ""}
+
+    monkeypatch.setattr(pictures, "ask_picture", look)
+    store = {p["name"]: p for p in plugins.gallery()}["picture_describe"]
+    assert "error" not in store and store["reach"]["hosts"] == []  # nothing leaves this computer
+    plugins.install_from_gallery("picture_describe")
+
+    seen = toolkit.call("picture_describe", "describe", {"name": "cat", "folder": "pictures", "model": "llava"})
+    assert seen["picture"] == "pictures/my-cat.png" and seen["summary"] == "A grey cat on a sofa." and not seen["saved"]
+    assert [(n, m) for n, m, _ in asked] == [("my-cat.png", "llava")] and asked[0][2].startswith("Describe this picture")
+
+    toolkit.call("picture_describe", "describe", {"name": "cat", "folder": "pictures", "save": "List", "save_in": "pets"})
+    assert [i["title"] for i in toolkit.call("lists", "read", {"list": "pets"})] == ["my-cat.png"]
+    toolkit.call("picture_describe", "describe", {"name": "cat", "folder": "pictures", "save": "sheet", "save_in": "pets"})
+    assert toolkit.call("sheet", "read", {"sheet": "pets"})[0]["summary"] == "A grey cat on a sofa."
+    for bad, says in (
+        ({"name": "cat", "folder": "pictures", "save": "email"}, "save is one of no, list, note, sheet"),
+        ({"name": "zebra", "folder": "pictures"}, "No picture with “zebra”"),
+        ({"name": "cat", "folder": "pictures", "model": "gpt-4"}, "isn't a local model"),
+        ({"name": "cat", "folder": "secret"}, "isn't one of your folders"),
+    ):
+        with pytest.raises(toolkit.ToolError, match=says):
+            toolkit.call("picture_describe", "describe", bad)
+
+    api = FakeAPI()  # from Telegram: the answer, then the picture itself
+    bot = telegram.Bot(api=api)
+    monkeypatch.setattr(bot, "chat_id", lambda: 7)
+    bot._tool("picture_describe", "describe", {"name": "cat", "folder": "pictures"})
+    photo = [p for m, p in api.calls if m == "sendPhoto"][-1]
+    assert photo["_files"]["photo"][0] == "my-cat.png" and photo["caption"] == "A grey cat on a sofa."
+    assert "A grey cat on a sofa." in api.last()
+    assert toolkit.aliases()["see"] == "picture_describe.describe"
+    # its values have the lists of its bloc's inputs: the words of "one of", and the tools' own lists
+    assert set(toolkit.choice_params(toolkit.TOOLS["picture_describe"], toolkit.get("picture_describe", "describe"))) == {
+        "folder",
+        "model",
+        "save",
+        "save_in",
+    }
+    pick = lambda param: [c["value"] for c in toolkit.choices("picture_describe", "describe", param, {})["choices"]]  # noqa: E731
+    assert pick("save") == ["no", "list", "note", "sheet"] and pick("model") == ["qwen3.5:4b", "llava"]
+    assert pick("folder")[0] == "pictures" and "pets" in pick("save_in")

@@ -411,7 +411,7 @@ def users(name: str) -> dict:
     from walaa.tools.registry import TOOLS
 
     out: dict[str, list] = {}
-    for t in TOOLS.values():
+    for t in list(TOOLS.values()):  # a copy: installing a plugin changes it meanwhile
         if t.account and t.account[0] == name:
             for s in t.account[1]:
                 out.setdefault(s, []).append({"name": t.name, "title": t.title})

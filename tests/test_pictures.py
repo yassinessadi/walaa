@@ -239,3 +239,36 @@ def test_clip_words_works_with_tokenizers_0_and_1(tmp_path, monkeypatch):
         pictures._MODELS.pop("clip-tokenizer", None)
         assert pictures.clip_words("a red ball").tolist() == pytest.approx([0.6, 0.8])
     pictures._MODELS.pop("clip-tokenizer", None)
+
+
+def test_the_web_search_by_picture_can_use_onnx_and_no_local_model(pics, monkeypatch):
+    import walaa.find.websearch as ws
+    from walaa.find import bypicture
+
+    monkeypatch.setattr(pictures, "engine_ready", lambda n, http=None: (n == "onnx", ""))
+    monkeypatch.setattr(pictures, "ask_picture", lambda *a, **k: pytest.fail("ONNX needs no local model"))
+    monkeypatch.setattr(
+        pictures,
+        "onnx_detect",
+        lambda p, threshold=0.35: [{"label": "cat", "confidence": 0.9}, {"label": "couch", "confidence": 0.5}],
+    )
+    monkeypatch.setattr(bypicture, "PICS", pics.parent / "finds")
+    monkeypatch.setattr(bypicture, "_searxng", lambda: False)
+    monkeypatch.setattr(bypicture, "_vectors", lambda engine: ("onnx", None))
+    searched = []
+    monkeypatch.setattr(
+        ws,
+        "engine_results",
+        lambda q, http=None, category="", limit=8: searched.append(q) or [{"title": f"{q} page", "url": "https://x.test/1"}],
+    )
+    (pics / "cat.png").write_bytes(_tiny_png())
+    web = toolkit.call("pictures", "web", {"path": "pictures/cat.png", "hint": "orange", "engine": "onnx"})
+    assert web["query"] == "orange cat couch" and web["summary"] == "ONNX sees: cat, couch"
+    assert web["results"][0]["title"] == "orange cat couch page" and searched
+    pictures.choose("onnx")  # chosen in Tools: a bloc without engine = … uses it too
+    assert toolkit.call("pictures", "web", {"path": "pictures/cat.png"})["query"] == "cat couch"
+    monkeypatch.setattr(pictures, "onnx_detect", lambda p, threshold=0.35: [{"label": "person", "confidence": 0.9}])
+    before = len(searched)
+    with pytest.raises(toolkit.ToolError, match="doesn't look for people"):  # no people search, words or not
+        toolkit.call("pictures", "web", {"path": "pictures/cat.png", "hint": "who is this", "engine": "onnx"})
+    assert len(searched) == before

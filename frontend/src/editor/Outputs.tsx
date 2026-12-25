@@ -46,23 +46,53 @@ const ICON: Record<string, string> = {
   gsheet: "🟩",
 };
 
+/** The same place once: a loop that adds 50 rows to one sheet is one line, "× 50", with the last detail. */
+export function grouped(outputs: RunOutput[]): (RunOutput & { times?: number })[] {
+  const seen = new Map<string, RunOutput & { times?: number }>();
+  for (const o of outputs) {
+    const key = `${o.kind}|${o.label}|${o.link}`;
+    const had = seen.get(key);
+    seen.delete(key); // the newest goes last
+    seen.set(key, { ...o, times: (had?.times ?? 0) + 1 });
+  }
+  return [...seen.values()];
+}
+
 /** One place an output went, as a link when there is something to open. */
-export function OutputLink({ o }: { o: RunOutput }) {
-  const label = `${ICON[o.kind] ?? "📤"} ${o.label}${o.detail ? ` · ${o.detail}` : ""}${o.exported ? ` (${o.exported})` : ""}`;
+export function OutputLink({ o }: { o: RunOutput & { times?: number } }) {
+  const detail = (o.detail ?? "").length > 60 ? `${(o.detail ?? "").slice(0, 60)}…` : (o.detail ?? "");
+  const label = `${ICON[o.kind] ?? "📤"} ${o.label}${o.times && o.times > 1 ? ` × ${o.times}` : ""}${detail ? ` · ${detail}` : ""}${o.exported ? ` (${o.exported})` : ""}`;
   if (o.link.startsWith("/app/"))
     return (
-      <Link component={RouterLink} to={o.link.slice(4)} underline="hover" dir="auto">
+      <Link
+        component={RouterLink}
+        to={o.link.slice(4)}
+        underline="hover"
+        dir="auto"
+        title={o.detail}
+        noWrap
+        sx={{ display: "block" }}
+      >
         {label}
       </Link>
     );
   if (o.link)
     return (
-      <Link href={o.link} target="_blank" rel="noopener" underline="hover" dir="auto">
+      <Link
+        href={o.link}
+        target="_blank"
+        rel="noopener"
+        underline="hover"
+        dir="auto"
+        title={o.detail}
+        noWrap
+        sx={{ display: "block" }}
+      >
         {label} <OpenInNewRounded sx={{ fontSize: 13, verticalAlign: "middle" }} />
       </Link>
     );
   return (
-    <Typography component="span" variant="body2" dir="auto">
+    <Typography variant="body2" dir="auto" noWrap title={o.detail}>
       {label}
     </Typography>
   );
@@ -76,8 +106,8 @@ export function WhereItWent({ outputs }: { outputs: RunOutput[] }) {
       <Typography variant="overline" color="text.secondary">
         Where it went
       </Typography>
-      <Stack spacing={0.25}>
-        {outputs.map((o, i) => (
+      <Stack spacing={0.25} sx={{ maxHeight: 160, overflow: "auto" }}>
+        {grouped(outputs).map((o, i) => (
           <OutputLink key={i} o={o} />
         ))}
       </Stack>
@@ -95,7 +125,15 @@ export function rowsOf(v: unknown): Record<string, unknown>[] {
   return [{ value: v }];
 }
 
-const show = (v: unknown) => (v === null || v === undefined ? "" : typeof v === "object" ? JSON.stringify(v) : String(v));
+/** A cell as short text: a list of words joined, a record by its size, never a wall of JSON. */
+export const show = (v: unknown): string => {
+  if (v === null || v === undefined) return "";
+  if (Array.isArray(v))
+    return v.every((x) => x === null || typeof x !== "object") ? v.join(", ") : `${v.length} item${v.length === 1 ? "" : "s"}`;
+  if (typeof v === "object") return `${Object.keys(v).length} fields`;
+  return String(v);
+};
+const full = (v: unknown) => (v !== null && typeof v === "object" ? JSON.stringify(v, null, 2) : show(v));
 
 const SEND: [ExportTo, string, string][] = [
   ["sheet", "A sheet (CSV, opens in Excel)", "Its rows go in data/sheets/"],
@@ -132,6 +170,7 @@ export function Values({ run, onOutput }: { run: RunState; onOutput: (o: RunOutp
   const name = picked && names.includes(picked) ? picked : names[names.length - 1];
   const rows = rowsOf(data[name]);
   const columns = [...new Set(rows.flatMap((r) => Object.keys(r)))].slice(0, 12);
+  const one = rows.length === 1 && columns.length > 1 ? rows[0] : null; // one record: a name and its value per line
   const ask = (to: ExportTo) => {
     setMenu(null);
     setTarget(to === "telegram" || to === "gsheet" || to === "webhook" ? "" : (run.bloc ?? name));
@@ -183,35 +222,54 @@ export function Values({ run, onOutput }: { run: RunState; onOutput: (o: RunOutp
           Send to…
         </Button>
       </Stack>
-      <Box sx={{ maxHeight: 260, overflow: "auto", border: 1, borderColor: "divider", borderRadius: 1, mt: 0.5 }}>
-        <Table size="small" stickyHeader>
-          <TableHead>
-            <TableRow>
-              {columns.map((c) => (
-                <TableCell key={c} sx={{ fontWeight: 600 }}>
-                  {c}
-                </TableCell>
+      {one ? (
+        <Box sx={{ maxHeight: 260, overflow: "auto", border: 1, borderColor: "divider", borderRadius: 1, mt: 0.5 }}>
+          <Table size="small">
+            <TableBody>
+              {Object.entries(one).map(([k, v]) => (
+                <TableRow key={k}>
+                  <TableCell sx={{ fontWeight: 600, width: 140, verticalAlign: "top" }} className="mono">
+                    {k}
+                  </TableCell>
+                  <TableCell dir="auto" sx={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
+                    <Box sx={{ maxHeight: 96, overflow: "auto" }}>{full(v)}</Box>
+                  </TableCell>
+                </TableRow>
               ))}
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {rows.slice(0, 100).map((r, i) => (
-              <TableRow key={i}>
+            </TableBody>
+          </Table>
+        </Box>
+      ) : (
+        <Box sx={{ maxHeight: 260, overflow: "auto", border: 1, borderColor: "divider", borderRadius: 1, mt: 0.5 }}>
+          <Table size="small" stickyHeader>
+            <TableHead>
+              <TableRow>
                 {columns.map((c) => (
-                  <TableCell
-                    key={c}
-                    dir="auto"
-                    sx={{ maxWidth: 280, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
-                    title={show(r[c])}
-                  >
-                    {show(r[c])}
+                  <TableCell key={c} sx={{ fontWeight: 600 }}>
+                    {c}
                   </TableCell>
                 ))}
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </Box>
+            </TableHead>
+            <TableBody>
+              {rows.slice(0, 100).map((r, i) => (
+                <TableRow key={i}>
+                  {columns.map((c) => (
+                    <TableCell
+                      key={c}
+                      dir="auto"
+                      sx={{ maxWidth: 280, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                      title={full(r[c])}
+                    >
+                      {show(r[c])}
+                    </TableCell>
+                  ))}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </Box>
+      )}
       {rows.length > 100 && (
         <Typography variant="caption" color="text.secondary">
           The first 100 of {rows.length} rows: the download has them all.

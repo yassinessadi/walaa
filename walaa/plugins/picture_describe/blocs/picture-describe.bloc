@@ -1,0 +1,30 @@
+bloc "Describe a picture"
+about "Finds a picture by its name in a folder, describes it with the model you pick, and keeps the answer if you ask: the logic of picture_describe.describe"
+input name = "cat"
+input folder = "pictures"
+input question = ""
+input model = ""
+input save = "no" one of "no", "list", "note", "sheet"
+input save_in = "pictures"
+
+# 1. the picture: the first one whose file name has the words
+use tool files.find with folder = folder, name = "*{name}*", kind = "image" -> found
+expect len(found) > 0 else "No picture with “{name}” in its name in {folder}"
+set pic = found[1]
+if len(found) > 1:
+  tell me "{len(found)} pictures have “{name}” in their name: I'm describing {pic.name}"
+
+# 2. what the model sees
+use tool pictures.describe with path = pic.path, question = question, model = model -> seen
+set things = join(seen.things, ", ")
+
+# 3. keep it, where you asked
+if save is "list":
+  use tool lists.add with list = save_in, items = [{title: pic.name, about: seen.summary, picture: pic.path}]
+else if save is "note":
+  use tool notes.write with note = save_in, text = "{pic.name}: {seen.summary}"
+else if save is "sheet":
+  use tool sheet.add_row with sheet = save_in, picture = pic.path, summary = seen.summary, things = things, text = seen.text
+
+# 4. the answer (Telegram sends the picture with it)
+return {picture: pic.path, name: pic.name, summary: seen.summary, things: things, text: seen.text, saved: save in ["list", "note", "sheet"]}

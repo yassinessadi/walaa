@@ -26,6 +26,8 @@ interface Props {
   code: string;
   line: number;
   bloc: string | null;
+  /** The inputs with a ▾ list (from the bloc's check). */
+  picks?: string[];
 }
 
 const WHEN = ["", "daily at 09:00", "every 30 minutes", "every hour", "weekdays at 08:00", "mondays at 10:00"];
@@ -86,7 +88,14 @@ function Pairs(props: {
   );
 }
 
-function StartForm({ f, onChange }: { f: StartFields; onChange: (f: StartFields) => void }) {
+/** "\"no\" one of \"no\", \"list\"" -> ["\"no\"", " one of \"no\", \"list\""]: an input's default and its choices. */
+export function splitChoices(raw: string): [string, string] {
+  const m = /^(.*?)(\s*\bone\s+of\s.*)$/is.exec(raw ?? "");
+  return m ? [m[1].trim(), m[2]] : [(raw ?? "").trim(), ""];
+}
+
+function StartForm(props: { f: StartFields; onChange: (f: StartFields) => void; code: string; picks: string[] }) {
+  const { f, onChange } = props;
   return (
     <>
       <Field label="Name">
@@ -107,7 +116,22 @@ function StartForm({ f, onChange }: { f: StartFields; onChange: (f: StartFields)
         </datalist>
       </Field>
       <Field label="Inputs" hint='Values you give when you run it. Text goes in "quotes".'>
-        <Pairs pairs={f.inputs} onChange={(inputs) => onChange({ ...f, inputs })} keyHint="name" valueHint='"default"' />
+        <Pairs
+          pairs={f.inputs}
+          onChange={(inputs) => onChange({ ...f, inputs })}
+          keyHint="name"
+          valueHint='"default"'
+          pick={(key, pairs, setValue) =>
+            props.picks.includes(key) ? (
+              <ChoiceButton
+                param={key}
+                values={[]}
+                fetch={() => api.inputChoices(props.code, key)}
+                onPick={(v) => setValue(v + splitChoices(pairs.find(([k]) => k === key)?.[1] ?? "")[1])}
+              />
+            ) : null
+          }
+        />
       </Field>
     </>
   );
@@ -327,7 +351,14 @@ export default function Inspector(props: Props) {
           </div>
         )}
         {d.kind !== "start" && <DragValues code={props.code} line={props.line} values={values} />}
-        {d.kind === "start" && <StartForm f={d.fields as StartFields} onChange={(fields) => onChange({ fields })} />}
+        {d.kind === "start" && (
+          <StartForm
+            f={d.fields as StartFields}
+            onChange={(fields) => onChange({ fields })}
+            code={props.code ?? ""}
+            picks={props.picks ?? []}
+          />
+        )}
         {d.kind === "use tool" && d.fields && (
           <ToolForm f={d.fields as ToolFields} tools={tools} onChange={(fields) => onChange({ fields })} />
         )}

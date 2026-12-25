@@ -118,6 +118,11 @@ def private_settings(tmp_path, monkeypatch):
     from walaa.core import plugins
 
     monkeypatch.setattr(plugins, "PLUGINS", tmp_path / "plugins")  # never your real plugins
+    from walaa.channels import tgflags
+    from walaa.tools import sheets as sheet_tool
+
+    monkeypatch.setattr(sheet_tool, "SHEETS", tmp_path / "sheets")  # never your real sheets
+    monkeypatch.setattr(tgflags, "MINE", tmp_path / "tool-aliases.json")  # never your short names
     connections.reload()
     plugins.reload()  # only the test's own connectors and plugins are tools
     yield

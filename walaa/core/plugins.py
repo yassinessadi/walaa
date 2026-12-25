@@ -555,6 +555,27 @@ def _bloc_action(plugin: str, tool: str, a: dict):
     return run
 
 
+def _bloc_lists(actions: list) -> tuple:
+    """A plugin tool's ▾ lists: each value takes its bloc input's list ("one of" words, or what the
+    tools it is given to list). (choices(param, values), the values that have one)."""
+    from walaa.blocs import lang as bloc
+
+    programs = {}
+    for a in actions:
+        try:
+            program = bloc.parse(bloc.load_text(a["bloc"]) or "")
+        except Exception:  # noqa: BLE001 - a bloc that doesn't read has no lists; its check says why
+            continue
+        for param in a["params"]:
+            if param in bloc.picks_of(program):  # only values that have a list
+                programs.setdefault(param, program)
+
+    def choices(param: str, values: dict) -> dict:
+        return bloc.input_choices(programs[param], param, values) if param in programs else {"choices": []}
+
+    return choices, tuple(programs)
+
+
 def reload():
     """Put the installed plugins' tools in the tool list again, and their connectors."""
     from walaa.tools import connectors
@@ -570,7 +591,15 @@ def reload():
         for t in rec.get("tools", []):
             if t["name"] in TOOLS:
                 continue  # never over a tool that is there already
-            tool = Tool(t["name"], t["title"], t["about"] or f"From the plugin {rec['title']}", lambda: (True, ""))
+            lists = _bloc_lists(t["actions"])
+            tool = Tool(
+                t["name"],
+                t["title"],
+                t["about"] or f"From the plugin {rec['title']}",
+                lambda: (True, ""),
+                choices=lists[0],
+                choice_params=lists[1],
+            )
             icon = rec.get("icon", "")
             tool.icon = icon if re.fullmatch(r"[a-z0-9]{1,40}", icon or "") else ""
             for a in t["actions"]:

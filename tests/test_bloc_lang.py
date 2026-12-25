@@ -258,3 +258,33 @@ def test_commas_inside_calls_and_lists_stay_in_one_value():
     values = program["body"][1]["with"]
     assert list(values) == ["note", "text"]
     assert not errors('use tool sheet.add_row with sheet = "s", tags = ["a", "b"], n = max(1, 2)')
+
+
+def test_an_input_can_be_one_of_some_words(tmp_path):
+    from walaa.blocs import graph
+    from walaa.tools import files
+
+    text = (
+        'input save = "no" one of "no", "list", note, sheet\n'
+        "input kind one of image, text\n"
+        'input folder = "pics"\n'
+        "use tool files.find with folder = folder, kind = kind -> found\n"
+        'tell me "{save} {kind} {len(found)}"'
+    )
+    got = bloc.check(text)
+    assert got["choices"] == {"save": ["no", "list", "note", "sheet"], "kind": ["image", "text"]}
+    assert got["inputs"]["kind"] == "image" and set(got["picks"]) == {"save", "kind", "folder"}
+    (tmp_path / "pics").mkdir()
+    files.add_folder("pics", str(tmp_path / "pics"))
+    program = bloc.parse(text)
+    assert [c["value"] for c in bloc.input_choices(program, "folder")["choices"]][0] == "pics"  # the tool's own list
+    assert [c["value"] for c in bloc.input_choices(program, "save")["choices"]] == ["no", "list", "note", "sheet"]
+    r = bloc.Run(text, "t", {"save": "List"}, stop_event=None)
+    told = []
+    r.tools.tell = told.append
+    assert r.start()[0] == "done" and told == ["list image 0"]  # written in any case, kept as the choice is
+    with pytest.raises(bloc.BlocError, match="save is one of no, list, note, sheet"):
+        bloc.Run(text, "t", {"save": "email"}, stop_event=None)
+    assert "starts as one of its choices" in bloc.check('input save = "x" one of a, b')["errors"][0]["message"]
+    nodes = graph.graph_of(text + "\n")  # the editor keeps the choices, both ways
+    assert graph.code_of(nodes).startswith('input save = "no" one of "no", "list", note, sheet\ninput kind one of image')

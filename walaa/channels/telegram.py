@@ -16,6 +16,7 @@ What Telegram's servers see: the messages exchanged with the bot. That includes
 step descriptions and the values a step will use (never secret fields: Walaa
 doesn't store them). The token is kept in the vault, never in a message or log."""
 
+import json
 import logging
 import re
 import secrets
@@ -127,8 +128,20 @@ def said(buttons):
 
 def call(token: str, method: str, **params):
     """One Bot API call. Errors never include the URL, which contains the token."""
+    upload = params.pop("_files", None)  # a picture of your folders: sent as the file itself
     try:
-        r = httpx.post(f"{address('telegram.api')}/bot{token}/{method}", json=params, timeout=httpx.Timeout(40.0, connect=10.0))
+        if upload:
+            form = {k: (v if isinstance(v, str) else json.dumps(v)) for k, v in params.items()}
+            r = httpx.post(
+                f"{address('telegram.api')}/bot{token}/{method}",
+                data=form,
+                files=upload,
+                timeout=httpx.Timeout(60.0, connect=10.0),
+            )
+        else:
+            r = httpx.post(
+                f"{address('telegram.api')}/bot{token}/{method}", json=params, timeout=httpx.Timeout(40.0, connect=10.0)
+            )
     except httpx.HTTPError:
         raise TelegramError("couldn't reach Telegram (no internet?)") from None
     try:
@@ -1633,6 +1646,24 @@ class Bot:
         except toolkit.ToolError as err:
             return self.send(f"I couldn't: {err}")
         self.send(tool_text(f"{tool}.{act}", result))
+        if isinstance(result, dict) and result.get("picture"):  # a tool that gives a picture back: it comes too
+            self.send_file_picture(result["picture"], str(result.get("summary") or "")[:1000])
+
+    def send_file_picture(self, path: str, caption: str = "") -> bool:
+        """A picture of your folders (only those: files.resolve checks), as a photo. False when it can't."""
+        from walaa.tools import pictures
+        from walaa.tools.registry import ToolError
+
+        try:
+            p = pictures.picture({"path": path})
+            data = p.read_bytes()
+        except (ToolError, OSError, ValueError):
+            return False
+        try:
+            self.api("sendPhoto", chat_id=self.chat_id(), caption=say(caption)[:1000], _files={"photo": (p.name, data)})
+            return True
+        except TelegramError:
+            return False
 
     def cmd_top(self, rest):
         got = self.options("top", rest)

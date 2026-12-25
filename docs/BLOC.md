@@ -141,6 +141,11 @@ These are Walaa's own steps (the Blocs editor's "How to write" tab lists them al
 - **Making things**: `make page`, `make extension`, `make file "x.md" from ai "…"` and `make bloc "…"`, which you
   review before anything is used.
 - **The bloc itself**: `bloc "Title"`, `about "…"`, `input item = "PS5"` and `when weekdays at 09:00`.
+  An input can be one of some words: `input save = "no" one of "no", "list", "note", "sheet"` (without `=`, the
+  first one is its start). When you run the bloc, or use it as a plugin's tool, you pick it from a ▾ list, and
+  any other value stops the run before it starts ("List" is taken as `list`). An input given as it is to a tool
+  value (`use tool files.find with folder = folder`) gets that value's list too: your folders, your lists, the
+  models that see pictures.
 
 ## The library
 

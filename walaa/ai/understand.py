@@ -54,7 +54,7 @@ UNDERSTAND_SCHEMA = {
 
 
 def tool_names() -> str:
-    return ", ".join(sorted({t.title for t in toolkit.TOOLS.values()}))
+    return ", ".join(sorted({t.title for t in list(toolkit.TOOLS.values())}))
 
 
 def understand(request: str, skills: list, ask=None) -> dict:

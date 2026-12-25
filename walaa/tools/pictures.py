@@ -56,7 +56,7 @@ ENGINES = {
             ("models.clip_text", "clip-text.onnx"),
             ("models.clip_tokenizer", "clip-tokenizer.json"),
         ],
-        "can": ["detect", "find", "similar"],
+        "can": ["detect", "find", "similar", "web"],  # web: YOLO's names are the search, CLIP sorts by look
         "license": "YOLOv10: AGPL-3.0; CLIP: MIT",
     },
     "ultralytics": {
@@ -390,7 +390,12 @@ def _describe(values: dict) -> dict:
         "Describe this picture in two or three sentences (summary), list the main things in it (things), "
         "and copy any text you can read in it exactly (text, empty if none)."
     )
-    return {**row(p), **ask_picture(p, task, schema)}
+    model = str(values.get("model") or "").strip()
+    if model:  # one of the models Ollama says can see pictures, never just any name
+        have = vision_models()
+        if model not in have:
+            raise ToolError(f"{model} isn't a local model that sees pictures (there are: {', '.join(have) or 'none'})")
+    return {**row(p), **ask_picture(p, task, schema, model=model)}
 
 
 def _read(values: dict) -> dict:
@@ -561,13 +566,21 @@ def _web(values: dict) -> dict:
     picture(values)  # one of your folders' pictures, and a picture
     hint = str(values.get("hint") or "").strip()[:300]
     count = number(values.get("count"), 10, 1, 30)
+    try:
+        engine = pick_engine(values, "web")
+    except ToolError:
+        if values.get("engine"):
+            raise
+        engine = ""  # nothing ready: the hint alone is searched
+    onnx = engine == "onnx"  # no local model: ONNX names the things, nothing is too long for it
     given = bypicture.take(path=str(values["path"]))
     found = bypicture.search(
         given["id"],
         {
             "words": hint,
             "web": True,
-            "deep": _yes(values.get("deep"), True),
+            "deep": _yes(values.get("deep"), True) and not onnx,
+            **({"namer": "onnx", "engine": "onnx"} if onnx else {}),
             "rounds": 2,
             "read": _yes(values.get("read"), False),
             "readCount": 6,
@@ -580,7 +593,11 @@ def _web(values: dict) -> dict:
         {"rank": i, **{k: r[k] for k in keep if r.get(k) not in (None, "")}, "snippet": r.get("description", "")}
         for i, r in enumerate((r for r in found["results"] if r.get("url")), 1)
     ][:count]
+    if onnx and found.get("summary") == "A person is in this picture":
+        raise ToolError("there's a person in this picture: Walaa doesn't look for people on the web by their picture")
     if not found["query"] and not results:
+        if onnx:
+            raise ToolError('ONNX didn\'t recognise anything in it: add a hint = "a few words"')
         raise ToolError("nothing to search for: add a hint, or get a local vision model in Ollama")
     return {
         "summary": found.get("summary") or "",
@@ -809,7 +826,9 @@ def ready() -> tuple[bool, str]:
 
 
 def _choices(param: str, values: dict) -> dict:
-    """The editor's list of engines: the ready ones (folders and pictures come from walaa/tools/choices.py)."""
+    """The editor's list of engines (the ready ones) or of the local models that see pictures."""
+    if param == "model":
+        return {"choices": [{"value": m, "label": m} for m in vision_models()]}
     ready_ones = [{"value": n, "label": e["title"]} for n, e in ENGINES.items() if engine_ready(n)[0]]
     return {"choices": [{"value": "auto", "label": "auto (the one chosen in Tools)"}, *ready_ones]}
 
@@ -822,13 +841,17 @@ register(
         "See, read, find, detect and compare pictures with free local models: no API key, nothing leaves this PC.",
         ready,
         choices=_choices,
-        choice_params=("engine",),
+        choice_params=("engine", "model"),
     )
     .add(
         Action(
             "describe",
             "say what's in a picture and read its text (local model)",
-            {"path": "a picture of your folders, like pictures/cat.png", "question": "what you want to know about it (optional)"},
+            {
+                "path": "a picture of your folders, like pictures/cat.png",
+                "question": "what you want to know about it (optional)",
+                "model": "a local model that sees pictures, like qwen3.5:4b (optional: the one chosen in Tools)",
+            },
             _describe,
             required=("path",),
         )
@@ -906,6 +929,7 @@ register(
                 "deep": "yes: search in rounds, learning from the closest (yes)",
                 "read": "yes: open the closest pages for the real photo, price and stock (no)",
                 "everything": "yes: one search for each thing in the picture (no)",
+                "engine": "auto, ollama (the local model names it) or onnx (YOLO names it, CLIP sorts: no model)",
             },
             _web,
             required=("path",),

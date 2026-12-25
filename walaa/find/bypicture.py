@@ -307,6 +307,27 @@ def _name_it(p: Path, words: str) -> tuple[str, str]:
     return str(a.get("query") or "").strip()[:200], str(a.get("summary") or "").strip()[:300]
 
 
+def _onnx_words(p: Path, words: str) -> tuple[str, str, bool]:
+    """The search from ONNX alone: your words and the names of what YOLO sees (no model, no prompt).
+    The third value is True when a person is in it: then nothing is searched (no people search)."""
+    from walaa.tools import pictures
+
+    _step("ONNX looks at it (YOLO)")
+    try:
+        found = sorted(pictures.onnx_detect(p), key=lambda o: -(o.get("confidence") or 0))
+    except Exception as e:  # noqa: BLE001 - your words still work
+        _step(f"ONNX couldn't read it ({type(e).__name__})")
+        found = []
+    seen = list(dict.fromkeys(o["label"] for o in found))[:3]
+    if any(o["label"] == "person" for o in found):
+        return "", "A person is in this picture", True
+    if seen:
+        _step(f"ONNX sees: {', '.join(seen)}")
+    have = words.lower()
+    query = " ".join([words, *(x for x in seen if x.lower() not in have)]).strip()[:200]
+    return query, (f"ONNX sees: {', '.join(seen)}" if seen else ""), False
+
+
 def _thumb_vectors(rows: list[dict], vector, http=None, each=None) -> None:
     """Fetch each result's picture (in memory, 8 at a time) and put its vector on the row; `each(row)`
     is called as soon as one is ready, so the page can re-sort while the others still come."""
@@ -971,19 +992,24 @@ def search(pid: str, req: dict, http=None) -> dict:
         things = _things(pid, req, vector, rows, seen, hosts, publish, count, http)
     if things:
         query = things[0]["query"]
-    elif req.get("web") and req.get("deep"):
+    elif req.get("web") and req.get("deep") and req.get("namer") != "onnx":
         publish.keep["rounds"] = rounds
         query, summary, seen_thing = _deep(p, words, q, vector, words_v, rows, seen, hosts, rounds, req, publish, http)
     elif req.get("web"):
-        if engines()["naming"]:
+        person = False
+        if req.get("namer") == "onnx":
+            query, summary, person = _onnx_words(p, words)
+        elif engines()["naming"]:
             _step("The local model looks at it and writes the search")
             try:
                 query, summary = _name_it(p, words)
             except Exception as e:  # noqa: BLE001 - the model is off or slow: the words still work
                 _step(f"The local model didn't answer ({type(e).__name__})")
-        if not query and words:
+        if not query and words and not person:
             query = words
-        if query:
+        if person:
+            _step("There's a person in it: Walaa doesn't look for people on the web by their picture")
+        elif query:
             _step(f"Searching the web for “{query}”")
             _web_round([query], rows, seen, hosts, 0, count, http)  # 0: not a deep search, no rounds
             publish(rows, query=query)

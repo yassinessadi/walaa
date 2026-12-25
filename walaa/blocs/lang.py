@@ -224,6 +224,62 @@ def format_text(text: str) -> str:
     return tidy if same else light
 
 
+def input_lists(program: dict) -> dict:
+    """Where each input's ▾ list comes from: its own "one of" choices ({"words": […]}), else the tool
+    values it is given to as it is ({"from": [(tool, action, value)…]}: folder = folder → your folders)."""
+    out: dict = {k: {"words": list(v)} for k, v in (program.get("choices") or {}).items()}
+    for s in iter_statements(program.get("body") or []):
+        if s.get("kind") != "use tool":
+            continue
+        for param, v in (s.get("with") or {}).items():
+            name = v[1] if isinstance(v, tuple) and v[0] in ("word", "ref") else None
+            if name in program["inputs"] and "words" not in out.get(name, {}):
+                where = out.setdefault(name, {"from": []})["from"]
+                if (s["tool"], s["action"], param) not in where:
+                    where.append((s["tool"], s["action"], param))
+    return out
+
+
+def input_choices(program: dict, name: str, values: dict | None = None) -> dict:
+    """The ▾ list of one input: its words, or what the tools it's given to list (merged, each once)."""
+    from walaa.tools import registry
+
+    got = input_lists(program).get(name) or {}
+    if "words" in got:
+        return {"choices": [{"value": w} for w in got["words"]]}
+    seen, out, hint = set(), [], ""
+    for tool, action, param in got.get("from", []):
+        try:
+            r = registry.choices(tool, action, param, values or {})
+        except registry.ToolError:
+            continue
+        hint = hint or r.get("hint", "")
+        for c in r.get("choices") or []:
+            if c.get("value") not in seen:
+                seen.add(c.get("value"))
+                out.append(c)
+    return {"choices": out[:300], **({"hint": hint} if hint and not out else {})}
+
+
+def input_word(v) -> str:
+    return ("yes" if v[1] else "no") if v[0] == "bool" else str(v[1])
+
+
+def input_options(src: str, n: int) -> list[str]:
+    """ "no", "list", note: an input's choices, as texts (at most 50)."""
+    out = []
+    for part in split_outside(src, ","):
+        v = value(part, n)
+        if v[0] not in ("text", "num", "bool") or not str(v[1]).strip():
+            raise BlocError(n, 'its choices are words, like: one of "no", "list", "note"')
+        word = input_word(v)
+        if word not in out:
+            out.append(word)
+    if not out or len(out) > 50:
+        raise BlocError(n, "an input has 1 to 50 choices")
+    return out
+
+
 def split_outside(text: str, sep: str) -> list[str]:
     """Split on `sep` (a regex) only where it isn't inside quotes, {braces}, (brackets) or [lists]:
     `with text = join(names, ", "), sheet = "x"` is two values."""
@@ -387,7 +443,7 @@ PATTERNS = [
     ("bloc", r"bloc\s+(.+)"),
     ("about", r"about\s+(.+)"),
     ("when", r"when\s+(.+)"),
-    ("input", r"input\s+(" + VAR + r")(?:\s*=\s*(.+))?"),
+    ("input", r"input\s+(" + VAR + r")(?:\s*=\s*(.+?))?(?:\s+one\s+of\s+(.+))?"),  # one of: its ▾ choices
     ("set", r"set\s+(" + VAR + r")((?:\s*(?:\.\s*\w+|\[[^\]]*\]))*)\s*=\s*(.+)"),
     ("fail", r"fail\s+(.+)"),
     ("import", r"import\s+(\"[^\"]+\"|[\w-]+)(?:\s+as\s+(" + VAR + r"))?"),
@@ -551,6 +607,12 @@ def build(kind, n, g):
         s["text"] = g[0].strip()
     elif kind == "input":
         s["var"], s["value"] = g[0], value(g[1], n) if g[1] else ("text", "")
+        if g[2]:  # input save = "no" one of "no", "list", "note", "sheet"
+            s["options"] = input_options(g[2], n)
+            if not g[1]:
+                s["value"] = ("text", s["options"][0])
+            elif s["value"][0] == "ref" or input_word(s["value"]).lower() not in [o.lower() for o in s["options"]]:
+                raise BlocError(n, f"{s['var']} starts as one of its choices: {', '.join(s['options'])}")
     elif kind == "set":
         s["var"], s["value"] = g[0], expression(g[2], n)
         if g[1].strip():
@@ -865,6 +927,7 @@ def parse(text: str) -> dict:
         "cron": None,
         "when": None,
         "inputs": {},
+        "choices": {},  # an input's "one of" choices
         "body": [],
         "functions": functions,
         "imports": imports,
@@ -878,6 +941,8 @@ def parse(text: str) -> dict:
             program["cron"], program["when"] = s["cron"], s["text"]
         elif s["kind"] == "input":
             program["inputs"][s["var"]] = s["value"]
+            if s.get("options"):
+                program["choices"][s["var"]] = s["options"]
         elif s["kind"] not in ("define", "import"):
             program["body"].append(s)
     return program
@@ -939,7 +1004,24 @@ def check(text: str) -> dict:
         "when": p["when"],
         "cron": p["cron"],
         "inputs": {k: v[1] if v[0] != "ref" else "" for k, v in p["inputs"].items()},
+        "choices": p.get("choices") or {},
+        "picks": picks_of(p),  # the inputs with a ▾ list (their own words, or a tool's list)
     }
+
+
+def picks_of(program: dict) -> list:
+    from walaa.tools import registry
+
+    out = []
+    for name, got in input_lists(program).items():
+        has = "words" in got
+        for tool, action, param in got.get("from", []):
+            t = registry.TOOLS.get(tool)
+            a = t.actions.get(action) if t else None
+            has = has or bool(a and registry._list_of(t, a, param) is not None)
+        if has:
+            out.append(name)
+    return out
 
 
 QUOTED_KINDS = ("tell me", "ask ai", "ask me", "find")  # what they say or ask goes in quotes
@@ -1455,6 +1537,12 @@ class Run:
         for k, v in (inputs or {}).items():
             if k not in self.program["inputs"]:
                 raise BlocError(0, f"{k} isn't an input of this bloc (it has: {', '.join(self.program['inputs']) or 'none'})")
+            options = (self.program.get("choices") or {}).get(k)
+            if options:  # one of its choices, written in any case ("List" is list)
+                same = next((o for o in options if o.lower() == str(v).strip().lower()), None)
+                if same is None:
+                    raise BlocError(0, f"{k} is one of {', '.join(options)} (not “{str(v)[:40]}”)")
+                v = same
             self.vars[k] = v
 
     # ---- helpers
@@ -2960,7 +3048,7 @@ def tools_reference() -> str:
 
     lines = ["", "Tools for “use tool” (each returns a value, lists can go in for each):"]
     stopped = toolkit.off()
-    for t in toolkit.TOOLS.values():
+    for t in list(toolkit.TOOLS.values()):
         for a in t.actions.values():
             if f"{t.name}.{a.name}" in stopped:
                 continue  # switched off in Tools: the AI doesn't offer it

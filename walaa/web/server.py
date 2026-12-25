@@ -1731,6 +1731,24 @@ def tool_choices(tool: str, action: str, body: ChoicesBody):
         raise HTTPException(404, str(err)) from None
 
 
+class InputChoicesBody(BaseModel):
+    text: str = Field(max_length=200_000)
+    input: str = Field(max_length=60)
+    values: dict = {}
+
+
+@app.post("/blocs/input-choices")
+def bloc_input_choices(body: InputChoicesBody):
+    """The ▾ list of a bloc's input: its "one of" words, or what the tools it's given to list (only looks)."""
+    from walaa.blocs import lang as bloc
+
+    try:
+        program = bloc.parse(body.text)
+    except bloc.BlocError:
+        return {"choices": []}
+    return bloc.input_choices(program, body.input, {str(k): v for k, v in (body.values or {}).items()})
+
+
 @app.post("/tools/{tool}/{action}/preview")
 def preview_tool(tool: str, action: str, body: UseTool):
     """What an action would do with these values (the address it would use), without doing it."""

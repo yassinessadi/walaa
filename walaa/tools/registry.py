@@ -165,7 +165,7 @@ def aliases() -> dict:
     """The short names tools give their actions: {"wiki": "wikipedia.summary"} (switched off ones left out)."""
     gone = off()
     out = {}
-    for t in TOOLS.values():
+    for t in list(TOOLS.values()):  # a copy: installing a plugin changes it meanwhile
         for a in t.actions.values():
             if a.alias and f"{t.name}.{a.name}" not in gone:
                 out.setdefault(a.alias, f"{t.name}.{a.name}")
@@ -260,7 +260,7 @@ def describe() -> list:
     """For the dashboard, Telegram and the AI: every tool, whether it's ready, and its actions."""
     out = []
     stopped = off()
-    for t in TOOLS.values():
+    for t in list(TOOLS.values()):  # a copy: installing a plugin changes it meanwhile
         ready, why = t.status()
         out.append(
             {

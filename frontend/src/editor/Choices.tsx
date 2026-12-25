@@ -8,11 +8,13 @@ const plain = (v: string) => (/^".*"$/.test(v.trim()) ? v.trim().slice(1, -1) : 
 
 /** ▾ beside a value: pick it from a list (the apps you allowed, the buttons of the open window…) instead of guessing. */
 export default function ChoiceButton(props: {
-  tool: string;
-  action: string;
+  tool?: string;
+  action?: string;
   param: string;
   values: Pair[];
   onPick: (v: string) => void;
+  /** Where the list comes from, when it isn't a tool's value (a bloc's input). */
+  fetch?: (values: Record<string, string>) => Promise<ToolChoices>;
 }) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [got, setGot] = useState<ToolChoices | null>(null);
@@ -21,7 +23,11 @@ export default function ChoiceButton(props: {
   const load = async () => {
     setBusy(true);
     try {
-      setGot(await api.toolChoices(props.tool, props.action, props.param, values()));
+      setGot(
+        await (props.fetch
+          ? props.fetch(values())
+          : api.toolChoices(props.tool ?? "", props.action ?? "", props.param, values())),
+      );
     } catch {
       setGot({ choices: [], hint: "couldn't get the list" });
     } finally {

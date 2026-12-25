@@ -371,6 +371,8 @@ export interface CheckResult {
   errors: { line: number; message: string }[];
   /** Skills, blocs and saved agents the bloc uses that don't exist yet (it still checks fine). */
   missing?: Missing[];
+  /** The inputs with a ▾ list: their own "one of" words, or the list of the tool value they're given to. */
+  picks?: string[];
 }
 
 export interface Missing {
@@ -1932,6 +1934,8 @@ export const api = {
   removeToolKey: (tool: string) => call<unknown>("DELETE", `/tools/${encodeURIComponent(tool)}/key`),
   toolChoices: (tool: string, action: string, param: string, values: Record<string, string>) =>
     call<ToolChoices>("POST", `/tools/${encodeURIComponent(tool)}/${encodeURIComponent(action)}/choices`, { param, values }),
+  inputChoices: (text: string, input: string, values: Record<string, string> = {}) =>
+    call<ToolChoices>("POST", "/blocs/input-choices", { text, input, values }),
   tryTool: (tool: string, action: string, values: Record<string, string>) =>
     call<{ result: unknown }>("POST", `/tools/${encodeURIComponent(tool)}/${encodeURIComponent(action)}`, { values }),
   previewTool: (tool: string, action: string, values: Record<string, string>) =>

@@ -18,7 +18,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { Link as RouterLink } from "react-router";
 import { api, type RunNow } from "../api";
-import { OutputLink } from "../editor/Outputs";
+import { grouped, OutputLink } from "../editor/Outputs";
 import { t as tr } from "../i18n";
 
 const SEEN = "walaa:runs-seen"; // runs whose end you were told about (so a reload doesn't tell you again)
@@ -145,7 +145,7 @@ export default function RunTray() {
               </Typography>
             )}
             <Stack spacing={0.25} sx={{ mt: 0.5 }}>
-              {r.outputs.map((o, i) => (
+              {grouped(r.outputs).map((o, i) => (
                 <OutputLink key={i} o={o} />
               ))}
             </Stack>
@@ -174,7 +174,7 @@ export default function RunTray() {
               </Typography>
             )}
             <Stack spacing={0.25}>
-              {r.outputs.map((o, i) => (
+              {grouped(r.outputs).map((o, i) => (
                 <OutputLink key={i} o={o} />
               ))}
             </Stack>
@@ -214,9 +214,11 @@ export default function RunTray() {
               )}
               {t.outputs.length > 0 && (
                 <Stack spacing={0.25} sx={{ mt: 0.5 }}>
-                  {t.outputs.slice(-4).map((o, i) => (
-                    <OutputLink key={i} o={o} />
-                  ))}
+                  {grouped(t.outputs)
+                    .slice(-4)
+                    .map((o, i) => (
+                      <OutputLink key={i} o={o} />
+                    ))}
                 </Stack>
               )}
             </Alert>
