@@ -73,7 +73,6 @@
   "/history – the last runs": "/history – آخر التشغيلات",
   "/teach <describe a task> – plan a new task to show me on your computer": "/teach <صف مهمة> – خطّط مهمة جديدة لتريني إياها على حاسوبك",
   "/blocs – your lang-bloc scripts · /bloc <name> [name=value …] – run one": "/blocs – سكربتات lang-bloc الخاصة بك · /bloc <name> [name=value …] – شغّل واحداً",
-  "/make <describe a job> – I write a new bloc for it; you Save it with one tap": "/make <صف عملاً> – أكتب له Bloc جديداً؛ وتحفظه بلمسة واحدة",
   "/open <site> [what] – open it on your computer: /open youtube lofi, /open maps café, /open https://…": "/open <موقع> [ماذا] – افتحه على حاسوبك: /open youtube lofi، /open maps café، /open https://…",
   "/stop – stop the skill or blocs running now": "/stop – أوقف المهارة أو الـBlocs العاملة الآن",
   "/approvals – the steps waiting for your OK": "/approvals – الخطوات التي تنتظر موافقتك",
@@ -333,5 +332,19 @@
   "These results have no pictures.": "هذه النتائج بلا صور.",
   "That search is gone. Search again.": "هذا البحث لم يعد موجودًا. ابحث مرة أخرى.",
   "Telegram couldn't open {n} of the {m} pictures (the site may block it).": "لم يستطع تيليجرام فتح {n} من {m} صور (قد يمنعه الموقع).",
-  "/find desk lamp --images": "/find مصباح مكتب ‎--images"
+  "/find desk lamp --images": "/find مصباح مكتب ‎--images",
+  "/make <describe a job> – I ask what I need, write a bloc, try it reading only; you Save it with one tap": "/make <صف مهمة> – أسأل عمّا أحتاجه، وأكتب Bloc وأجرّبه بالقراءة فقط؛ ثم تحفظه بلمسة",
+  "🛠 Reading what you want…": "🛠 أقرأ ما تريده…",
+  "I understood: {goal}": "فهمت: {goal}",
+  "To do it right, tell me:": "لأقوم بها كما يجب، أخبرني:",
+  "Answer in one message, one line per question. Or send /skip and I'll make them inputs you fill in later.": "أجب في رسالة واحدة، سطر لكل سؤال. أو أرسل ‎/skip وسأجعلها مدخلات تملؤها لاحقًا.",
+  "🛠 Writing the steps, then trying them (reading only)…": "🛠 أكتب الخطوات ثم أجرّبها (بالقراءة فقط)…",
+  "🧪 The try (reading only: nothing was sent or changed):": "🧪 التجربة (بالقراءة فقط: لم يُرسل أو يتغير شيء):",
+  "✓ Read for real: {x}": "✓ قُرئ فعليًا: {x}",
+  "💬 It would tell you: {x}": "💬 ستخبرك: {x}",
+  "❓ It would ask you: {x}": "❓ ستسألك: {x}",
+  "⏸ Not done in a try: {x}": "⏸ لم يُنفَّذ في التجربة: {x}",
+  "🧪 Before I can try it, change: {x} (they still show an example).": "🧪 قبل أن أجرّبها، غيّر: {x} (ما زالت تعرض قيمة مثال).",
+  "⚠ The try stopped: {x}": "⚠ توقفت التجربة: {x}",
+  "The try went to the end.": "وصلت التجربة إلى النهاية."
 }

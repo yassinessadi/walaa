@@ -3853,6 +3853,76 @@ def write_bloc(body: BlocWish):
         raise HTTPException(503, f"The AI couldn't help: {err}")
 
 
+class PlanAsk(BaseModel):
+    request: str = Field(min_length=3, max_length=3000)
+
+
+class Answer(BaseModel):
+    ask: str = Field("", max_length=300)
+    answer: str = Field("", max_length=1000)
+
+
+class PlanWish(PlanAsk):
+    answers: list[Answer] = Field(default_factory=list, max_length=5)
+    inputs: dict[str, str] = Field(default_factory=dict, max_length=30)
+
+
+class TryText(BaseModel):
+    text: str = Field(max_length=100_000)
+    inputs: dict[str, str] = Field(default_factory=dict, max_length=30)
+
+
+@app.post("/plans/understand")
+def understand_wish(body: PlanAsk):
+    """Step 1 of the understanding loop: the goal in one sentence, and what Walaa needs to ask you."""
+    from walaa.ai import understand
+    from walaa.ai.core import AIUnavailable
+
+    try:
+        return understand.understand(body.request, list_skills())
+    except AIUnavailable as err:
+        raise HTTPException(503, f"The AI couldn't help: {err}")
+
+
+@app.post("/plans/write")
+def plan_wish(body: PlanWish):
+    """Steps 2 and 3: write the bloc from your words and answers, then try it reading only. Nothing is saved."""
+    from walaa.ai import understand
+    from walaa.ai.core import AIUnavailable
+
+    try:
+        return understand.plan(body.request, [a.model_dump() for a in body.answers], list_skills(), inputs=body.inputs)
+    except AIUnavailable as err:
+        raise HTTPException(503, f"The AI couldn't help: {err}")
+
+
+@app.post("/blocs/new")
+def new_bloc(body: BlocText):
+    """Save a new bloc under a free name (never over one you have): {"name", "check"}."""
+    from walaa.blocs import lang as bloc
+
+    info = bloc.check(body.text)
+    if not info["ok"]:
+        e = info["errors"][0]
+        raise HTTPException(400, f"Fix line {e['line']} first: {e['message']}")
+    name = bloc.free_name(info.get("name") or "new bloc")
+    try:
+        result = bloc.save_text(name, body.text)
+    except bloc.BlocError as err:
+        raise bloc_error(err)
+    if STATE["scheduler"]:
+        STATE["scheduler"].sync()
+    return {"name": name, "check": result}
+
+
+@app.post("/blocs/try")
+def try_bloc(body: TryText):
+    """Run a bloc once reading only: real reads, and a list of what it would send or change (nothing is)."""
+    from walaa.ai import understand
+
+    return understand.try_bloc(body.text, body.inputs)
+
+
 @app.get("/blocs/{name}")
 def get_bloc(name: str):
     from walaa.blocs import lang as bloc

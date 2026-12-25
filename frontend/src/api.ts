@@ -958,6 +958,44 @@ export interface Insight {
 }
 
 /** What "Ask Walaa" proposes for a wish. Nothing runs until you press its button. */
+/** The understanding loop (walaa/ai/understand.py): what Walaa understood and needs to ask. */
+export interface PlanQuestions {
+  goal: string;
+  questions: { ask: string; example: string }[];
+}
+
+/** One step of a try: read for real, would do (not done), asks you, tells you. */
+export interface TryStep {
+  line: number;
+  what: string;
+  did: "read" | "would" | "asks" | "tells";
+  about: string;
+}
+
+export interface TryResult {
+  status: string; // done, failed, stopped, needs inputs
+  result?: string;
+  error?: string;
+  line?: number | null;
+  stopped?: string;
+  placeholders?: string[];
+  steps: TryStep[];
+}
+
+export interface PlanWritten {
+  text: string;
+  note?: string;
+  check: {
+    ok: boolean;
+    errors: { line: number; message: string }[];
+    warnings?: { line: number; message: string }[];
+    inputs?: Record<string, string>;
+    when?: string | null;
+    name?: string;
+  };
+  try: TryResult | null;
+}
+
 export interface Proposal {
   action: "run_skill" | "run_bloc" | "schedule_skill" | "write_bloc" | "find" | "open" | "teach" | "answer" | "unclear" | string;
   say: string;
@@ -1672,6 +1710,11 @@ export const api = {
     call<{ started: boolean; id: string }>("POST", `/blocs/${encodeURIComponent(name)}/run`, { inputs }),
   addScheduleCron: (skill: string, cron: string, values: Record<string, string>) =>
     call<Schedule>("POST", "/schedules", { skill, cron, values }),
+  planUnderstand: (request: string) => call<PlanQuestions>("POST", "/plans/understand", { request }),
+  planWrite: (request: string, answers: { ask: string; answer: string }[], inputs: Record<string, string> = {}) =>
+    call<PlanWritten>("POST", "/plans/write", { request, answers, inputs }),
+  tryBloc: (text: string, inputs: Record<string, string>) => call<TryResult>("POST", "/blocs/try", { text, inputs }),
+  newBloc: (text: string) => call<{ name: string }>("POST", "/blocs/new", { text }),
   writeBloc: (description: string, current?: string) =>
     call<{ text: string; note?: string; check?: { ok: boolean } }>("POST", "/blocs/write", { description, current }),
   recordings: () => call<Recording[]>("GET", "/recordings"),

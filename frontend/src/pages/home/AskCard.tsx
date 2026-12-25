@@ -7,6 +7,7 @@ import { messageOf, useNotify } from "../../notify";
 import { useStored } from "../../useStored";
 import { friendlyError } from "../../words";
 import { t } from "../../i18n";
+import PlanFlow from "./PlanFlow";
 
 const VERB: Record<string, string> = {
   open: "Open it",
@@ -39,6 +40,7 @@ export default function AskCard({
   const [asked, setAsked] = useStored("ask.asked", "");
   const [values, setValues] = useStored<Record<string, string>>("ask.values", {});
   const [show, setShow] = useState(true);
+  const [planning, setPlanning] = useState(""); // the understanding loop for this wish (PlanFlow)
   const local = health?.provider === "local";
 
   if (!health?.aiReady)
@@ -62,6 +64,7 @@ export default function AskCard({
     setBusy(true);
     setText(wish);
     setProposal(null);
+    setPlanning("");
     try {
       const p = await api.ask(full.slice(0, 1500));
       setProposal(p);
@@ -76,6 +79,12 @@ export default function AskCard({
   }
 
   async function act(p: Proposal) {
+    if (p.action === "write_bloc") {
+      // ask what's missing, write it, try it reading only, then you decide (PlanFlow)
+      setPlanning((p.text ?? p.wish ?? asked ?? "").slice(0, 3000));
+      setProposal(null);
+      return;
+    }
     setBusy(true);
     try {
       if (p.action === "run_skill") {
@@ -87,14 +96,6 @@ export default function AskCard({
       } else if (p.action === "schedule_skill") {
         await api.addScheduleCron(p.name!, p.cron!, values);
         say(t("“{title}” will run {when}.", { title: p.title, when: p.when }));
-      } else if (p.action === "write_bloc") {
-        const r = await api.writeBloc((p.text ?? p.wish ?? "").slice(0, 3000));
-        say(
-          r.check?.ok
-            ? t("Here's your bloc. Read it, then Save or ▶ Run.")
-            : t("Here's a first try: fix the marked step, then Save."),
-        );
-        navigate("/editor", { state: { draft: r.text } });
       } else if (p.action === "find") {
         navigate("/find", { state: { query: p.text, location: p.place ?? "" } });
       } else if (p.action === "open") {
@@ -221,7 +222,9 @@ export default function AskCard({
           )}
           {p.action === "write_bloc" && (
             <Typography variant="body2" color="text.secondary">
-              {t("Walaa writes a bloc for this and opens it in the editor. Nothing is saved or run until you say so.")}
+              {t(
+                "Walaa asks what it needs, writes the steps and tries them reading only. Nothing is saved, sent or run until you say so.",
+              )}
             </Typography>
           )}
           {p.action === "find" && (
@@ -266,6 +269,16 @@ export default function AskCard({
             </Stack>
           )}
         </Alert>
+      )}
+      {planning && (
+        <PlanFlow
+          key={planning}
+          request={planning}
+          onDone={() => {
+            setPlanning("");
+            setAsked("");
+          }}
+        />
       )}
       <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 1.5 }}>
         {local

@@ -157,11 +157,15 @@ def test_unclear_offers_to_build_it(now, monkeypatch):
 def test_make_writes_a_bloc_and_saves_on_tap(now, monkeypatch):
     monkeypatch.setattr(settings, "ai_ready", lambda: True)
     script = 'bloc "Morning hello"\nwhen daily at 08:00\ntell me "good morning"'
+    from walaa.ai import understand
+
+    monkeypatch.setattr(understand, "understand", lambda r, skills: {"goal": "Say good morning", "questions": []})
     monkeypatch.setattr(
-        bloc, "write_for_me", lambda d, skills: {"text": script, "note": "Says hi.", "check": bloc.writer_check(script)}
+        bloc, "write_for_me", lambda d, skills, **kw: {"text": script, "note": "Says hi.", "check": bloc.writer_check(script)}
     )
     now.handle(msg("/make say good morning every day at 8"))
     assert "Morning hello" in now.api.last() and "runs on its own" in now.api.last()
+    assert "💬 It would tell you: good morning" in now.api.last() and "nothing was sent" in now.api.last()
     save, run, no = keys(now)
     assert save.endswith(":save") and run.endswith(":run") and len(save.encode()) <= 64
     assert bloc.load_text("morning-hello") is None  # nothing saved before the tap
@@ -234,3 +238,30 @@ def test_stop_answers_the_runs_question_and_ends_it_only_if_stuck(monkeypatch):
         time.sleep(0.05)
     assert Proc.stopped  # still busy after the grace time: ended
     monkeypatch.setitem(schedules.RUNNING, "stopped", False)
+
+
+def test_make_asks_what_it_needs_first(now, monkeypatch):
+    """/make asks what's missing; the next message is the answers, and /skip writes it anyway."""
+    from walaa.ai import understand
+
+    monkeypatch.setattr(settings, "ai_ready", lambda: True)
+    asks = [{"ask": "Which sheet has your stock?", "example": "stock"}, {"ask": "Your supplier's email?", "example": "a@b.ma"}]
+    monkeypatch.setattr(understand, "understand", lambda r, skills: {"goal": "Email the supplier what is low", "questions": asks})
+    seen = []
+    script = 'bloc "Low stock"\ntell me "ok"'
+
+    def write(d, skills, **kw):
+        seen.append(d)
+        return {"text": script, "note": "", "check": bloc.writer_check(script)}
+
+    monkeypatch.setattr(bloc, "write_for_me", write)
+    now.handle(msg("/make email my supplier what is low"))
+    last = now.api.last()
+    assert "I understood: Email the supplier what is low" in last and "1. Which sheet has your stock? (e.g. stock)" in last
+    assert seen == []  # nothing written before the answers
+    now.handle(msg("stock 2026\ncases@supplier.example", mid=3))
+    assert "- Which sheet has your stock? stock 2026" in seen[0] and "- Your supplier's email? cases@supplier.example" in seen[0]
+    assert "Low stock" in now.api.last()
+    now.handle(msg("/make email my supplier what is low", mid=4))
+    now.handle(msg("/skip", mid=5))
+    assert len(seen) == 2 and "They answered" not in seen[1]

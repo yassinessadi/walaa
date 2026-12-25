@@ -258,6 +258,17 @@ The bloc checker gives **errors** (a bloc that can't run: an unknown tool, actio
 
 Settings → **Your country** (two letters, e.g. `ma`) makes Maps look there first when you don't name a country; `countrycodes = all` looks worldwide.
 
+### Say what you want: Walaa asks, writes, tries, then you decide
+
+On Home, **Ask Walaa**: when the best answer is a new bloc, Walaa goes through four steps (`walaa/ai/understand.py`), and the same in Telegram with `/make`:
+
+1. **Understand.** It says the job in one sentence ("I understood: email the supplier what is low") and asks only what it can't do without: which sheet, whose address, which page. At most 3 questions, in your language. Answer them, or press **Write it anyway** (`/skip` in Telegram): what's missing becomes an input you fill in later, never an invented address or link.
+2. **Write.** The bloc writer gets your words and your answers.
+3. **Try, reading only.** The bloc runs once with your real data: it reads your sheet, the pages, a search. Every step that sends, posts, pays, deletes, moves, opens or runs something (a skill, the desktop, SSH) is **not done**: it is listed with the very question Walaa would ask you ("Send this email from your Gmail? To: …"). An input still showing its example value is asked for first.
+4. **You decide.** **Save**, **Save and run**, or **Change it in the editor**. Saving never takes the name of a bloc you have.
+
+Claude Desktop can do the same with `try_bloc` (read-only). Endpoints: `POST /plans/understand`, `POST /plans/write`, `POST /blocs/try`, `POST /blocs/new`.
+
 ### Blocs (lang-bloc): your own little programs, in plain words
 
 The **Blocs** page lets you extend Walaa without writing Python. A bloc is a text file (`data/blocs/<name>.bloc`) in the **Bloc** language, one statement per line. It is a real language when you need one: records (`{title: "PS5", price: 300}`), changing one part (`set offer.price = 250`), small functions (`filter(offers, o => o.price < 300)`, `offers.map(o => o.title)`), your own errors (`fail "…"`, caught by `try`) and libraries (`import money`, then `money.total(cart)`). The whole language is in [docs/BLOC.md](BLOC.md); `bloc run file.bloc` (`bloc.bat` on Windows) runs one from a terminal, and finds the blocs it imports next to it. See `examples/bloc/`.

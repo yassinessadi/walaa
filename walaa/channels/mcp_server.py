@@ -406,6 +406,13 @@ def run_bloc(name: str, inputs: dict[str, str] | None = None) -> dict:
     return api("POST", f"/blocs/{name}/run", json={"inputs": inputs or {}, "source": "claude-desktop"})
 
 
+def try_bloc(text: str, inputs: dict[str, str] | None = None) -> dict:
+    """Try a lang-bloc script once before saving or running it: steps that only read (a sheet, a page, a search)
+    run for real; every step that sends, posts, pays, deletes or changes something is NOT done, and is listed with the
+    question Walaa would ask the person. Returns status, steps (did: read, tells, asks, would), error and line."""
+    return api("POST", "/blocs/try", json={"text": text, "inputs": inputs or {}})
+
+
 READ_ONLY = [
     walaa_status,
     list_skills,
@@ -420,6 +427,7 @@ READ_ONLY = [
     list_blocs,
     get_bloc,
     list_tools,
+    try_bloc,
 ]
 ACTIONS = [
     use_tool,

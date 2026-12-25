@@ -70,7 +70,7 @@ HELP = """Here's what I can do:
 /find <what you want> – search the web and list offers (add --images to get their pictures too)
 /teach <describe a task> – plan a new task to show me on your computer
 /blocs – your lang-bloc scripts · /bloc <name> [name=value …] – run one
-/make <describe a job> – I write a new bloc for it; you Save it with one tap
+/make <describe a job> – I ask what I need, write a bloc, try it reading only; you Save it with one tap
 /open <site> [what] – open it on your computer: /open youtube lofi, /open maps café, /open https://…
 /stop – stop the skill or blocs running now
 /approvals – the steps waiting for your OK
@@ -400,6 +400,34 @@ def find_pictures(f: dict) -> list[dict]:
     return out
 
 
+TRY_SAYS = {
+    "read": "✓ Read for real",
+    "tells": "💬 It would tell you",
+    "asks": "❓ It would ask you",
+    "would": "⏸ Not done in a try",
+}
+
+
+def try_text(tried: dict | None) -> str:
+    """A bloc's try (walaa/ai/understand.py) in a few lines: what it read, and what it would do."""
+    if not tried:
+        return ""
+    if tried.get("status") == "needs inputs":
+        return f"🧪 Before I can try it, change: {', '.join(tried.get('placeholders') or [])} (they still show an example)."
+    lines = ["🧪 The try (reading only: nothing was sent or changed):"]
+    for s in (tried.get("steps") or [])[:12]:
+        about = " ".join(str(s.get("about") or "").split())[:200]
+        what = f"{s['what']}: " if s.get("did") == "read" else ""
+        lines.append(f"{TRY_SAYS.get(s.get('did'), '•')}: {what}{about}")
+    if tried.get("stopped"):
+        lines.append(f"■ {tried['stopped']}")
+    if tried.get("status") == "failed":
+        lines.append(f"⚠ The try stopped: {tried.get('error') or ''}")
+    elif tried.get("status") == "done":
+        lines.append("The try went to the end.")
+    return "\n".join(lines)
+
+
 def parse_values(parts):
     values, rest = {}, []
     for p in parts:
@@ -422,6 +450,7 @@ class Bot:
         self.texts = {}  # message id -> free text waiting for "Find it" / "Teach me"
         self.proposals = {}  # short id -> what Ask Walaa proposed, waiting for "Do it"
         self.drafts = {}  # short id -> a bloc the AI wrote, waiting for "Save"
+        self.planning = None  # /make waiting for your answers: {"request", "questions", "until"}
         state = read_json(STATE_FILE, None)
         self.sent = dict((state or {}).get("sent") or {})  # approval id -> message id
         self.lock = threading.Lock()
@@ -523,6 +552,17 @@ class Bot:
         }
         if cmd in handlers:
             return handlers[cmd](rest.strip())
+        waiting = self.planning if self.planning and now() < self.planning["until"] else None
+        if cmd == "/skip" and waiting:
+            self.planning = None
+            return self.write_plan(waiting["request"], [])
+        if waiting and not text.startswith("/"):  # the answers to /make's questions, one per line
+            self.planning = None
+            lines = [x.strip(" -•") for x in text.splitlines() if x.strip()]
+            if len(waiting["questions"]) == 1:
+                lines = [" ".join(lines)]
+            answers = [{"ask": q["ask"], "answer": a} for q, a in zip(waiting["questions"], lines)]
+            return self.write_plan(waiting["request"], answers)
         if text.startswith("/"):
             return self.send(f"I don't know {cmd}.\n\n{HELP}")
         from walaa.tools import opener
@@ -968,14 +1008,37 @@ class Bot:
             )
         if not settings.ai_ready():
             return self.send("Writing a bloc needs an AI: on your computer, Walaa → Settings → AI.")
-        self.send("🛠 Writing a bloc for that…")
+        self.planning = None
+        self.send("🛠 Reading what you want…")
         self.background(self._make, rest[:3000])
 
     def _make(self, description):
-        from walaa.blocs import lang as bloc
+        """The understanding loop: ask what's missing first, then write and try it (walaa/ai/understand.py)."""
+        from walaa.ai import understand
         from walaa.web import server
 
-        made = bloc.write_for_me(description, server.list_skills())
+        u = understand.understand(description, server.list_skills())
+        if not u["questions"]:
+            return self._write_plan(description, [], u["goal"])
+        self.planning = {"request": description, "questions": u["questions"], "until": now() + timedelta(minutes=30)}
+        asks = [f"{i}. {q['ask']}" + (f" (e.g. {q['example']})" if q["example"] else "") for i, q in enumerate(u["questions"], 1)]
+        self.send(
+            f"I understood: {u['goal']}\n\nTo do it right, tell me:\n"
+            + "\n".join(asks)
+            + "\n\nAnswer in one message, one line per question. Or send /skip and I'll make them inputs you fill in later."
+        )
+
+    def write_plan(self, request, answers):
+        self.send("🛠 Writing the steps, then trying them (reading only)…")
+        self.background(self._write_plan, request, answers)
+
+    def _write_plan(self, request, answers, goal=""):
+        from walaa.ai import understand
+        from walaa.web import server
+
+        if goal:
+            self.send(f"I understood: {goal}\n🛠 Writing the steps, then trying them (reading only)…")
+        made = understand.plan(request, answers, server.list_skills())
         info = made["check"]
         if not info["ok"]:
             e = info["errors"][0]
@@ -985,8 +1048,9 @@ class Bot:
             )
         key = self.keep(self.drafts, made["text"])
         when = f"\n⏰ It runs on its own: {info['when']}" if info.get("when") else ""
+        tried = try_text(made.get("try"))
         self.send(
-            f"📜 {info.get('name') or 'New bloc'}\n{made.get('note') or ''}{when}\n\n{made['text'][:3000]}",
+            f"📜 {info.get('name') or 'New bloc'}\n{made.get('note') or ''}{when}\n\n{tried}\n\n{made['text'][:2000]}"[:3900],
             buttons=[
                 [
                     {"text": "💾 Save", "callback_data": f"mk:{key}:save"},
