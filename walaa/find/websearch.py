@@ -2,8 +2,8 @@
 
 A local model can't browse, so Walaa does it: it asks a search engine that offers
 programmatic access (your own SearXNG, or the Brave Search API with your key), then
-reads the first few result pages in a hidden Chromium (Playwright, which Walaa already
-uses to run skills). The model gets those results as data and writes the answer, using
+reads the first few result pages: with plain HTTP first, and in a hidden browser (the
+background engine, see engines.py) only for a page that gives no text that way. The model gets those results as data and writes the answer, using
 only links found here.
 
 Privacy: this is off until you turn it on in Settings. When on, your search words go to
@@ -125,27 +125,32 @@ def search(query: str, read: int = PAGES_TO_READ, http=None, reader=None) -> lis
     return results
 
 
-def read_pages(results: list[dict]):
-    """Open each page in a fresh hidden browser and keep its visible text. A page that fails keeps its snippet."""
-    from playwright.sync_api import Error as PlaywrightError
-    from playwright.sync_api import sync_playwright
+def read_pages(results: list[dict], http=None, browser=None):
+    """Keep each page's visible text: plain HTTP first, then one fresh hidden browser (no cookies,
+    no sign-ins) for the pages that gave no text that way. A page that fails keeps its snippet."""
+    from walaa import engines
 
-    with sync_playwright() as pw:
-        browser = pw.chromium.launch(headless=True)
-        try:
-            context = browser.new_context()  # a fresh, empty profile: no cookies, no sign-ins
-            # Pages are only read: skip images, video and fonts so it's quick on a laptop.
-            context.route(re.compile(r".*\.(png|jpe?g|gif|webp|svg|mp4|webm|woff2?|ttf)(\?.*)?$"), lambda route: route.abort())
-            page = context.new_page()
-            for r in results:
-                try:
-                    page.goto(r["url"], wait_until="domcontentloaded", timeout=PAGE_TIMEOUT_MS)
-                    page.wait_for_timeout(600)  # let a little script-made text appear
-                    r["text"] = tidy(page.evaluate("document.body ? document.body.innerText : ''"), PAGE_CHARS)
-                except PlaywrightError:
-                    r["text"] = ""
-        finally:
-            browser.close()
+    missing = []
+    for r in results:
+        url = public_url(r["url"])
+        got = None
+        if url:
+            try:
+                got = engines.read_http(url, public_url, http=http)
+            except engines.EngineError:
+                url = None  # it sends you to this computer or the home network: not read at all
+        if got:
+            r["text"] = tidy(got[1], PAGE_CHARS)
+        else:
+            r["text"] = ""
+            if url:
+                missing.append((r, url))
+    if not missing:
+        return
+    reader = browser or engines.page_reader()
+    for (r, _), got in zip(missing, reader.read_many([u for _, u in missing], PAGE_TIMEOUT_MS), strict=True):
+        if got and public_url(got[2]):
+            r["text"] = tidy(got[1], PAGE_CHARS)
 
 
 READ_CHARS = 20_000  # "read page" in a bloc keeps more: you asked for that one page
@@ -174,35 +179,29 @@ def public_url(url: str) -> str | None:
     return url
 
 
-def read_page(url: str, opener=None) -> str:
-    """One page's title, address and visible text, read in a fresh hidden browser (no cookies, no sign-ins)."""
+def read_page(url: str, opener=None, http=None, browser=None) -> str:
+    """One page's title, address and visible text: plain HTTP first, a fresh hidden browser (no
+    cookies, no sign-ins) only when that gives no text. opener(url) -> (title, text) replaces both."""
+    from walaa import engines
+
     clean = public_url(url)
     if not clean:
         raise SearchError(
             f"“{(url or '')[:80]}” isn't a public web address (it must start with https:// and not be this computer or your home network)"
         )
-    if opener:
+    if opener and http is None:
         title, text = opener(clean)
     else:
-        from playwright.sync_api import Error as PlaywrightError
-        from playwright.sync_api import sync_playwright
-
-        with sync_playwright() as pw:
-            browser = pw.chromium.launch(headless=True)
-            try:
-                context = browser.new_context()
-                context.route(
-                    re.compile(r".*\.(png|jpe?g|gif|webp|svg|mp4|webm|woff2?|ttf)(\?.*)?$"), lambda route: route.abort()
-                )
-                page = context.new_page()
-                try:
-                    page.goto(clean, wait_until="domcontentloaded", timeout=PAGE_TIMEOUT_MS * 2)
-                    page.wait_for_timeout(1200)
-                    if not public_url(page.url):
+        try:
+            got = engines.read_http(clean, public_url, http=http)
+            if not got:
+                if opener:
+                    got = (*opener(clean), clean)
+                else:
+                    got = (browser or engines.page_reader()).read(clean, PAGE_TIMEOUT_MS * 2)
+                    if not public_url(got[2]):
                         raise SearchError("the page sent me to an address on this computer or your home network")
-                    title, text = page.title(), page.evaluate("document.body ? document.body.innerText : ''")
-                except PlaywrightError as err:
-                    raise SearchError(f"the page didn't open: {str(err).splitlines()[0][:120]}") from err
-            finally:
-                browser.close()
+        except engines.EngineError as err:
+            raise SearchError(str(err)) from err
+        title, text = got[0], got[1]
     return f"{(title or '').strip()}\n{clean}\n\n{tidy(text or '', READ_CHARS)}"

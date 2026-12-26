@@ -463,26 +463,14 @@ def main(argv=None):
         make_skill(args.recordings, args.name, use_ai=not args.no_ai)
     elif args.command == "run":
         overrides = parse_vars(parser, args.var)
-        if args.in_chrome:
-            from walaa.skills.chrome import run_in_chrome
+        from walaa import engines
 
-            status = run_in_chrome(
-                args.name,
-                overrides,
-                wait_approvals_s=args.wait_approvals * 60,
-                source=args.source,
-                log_id=args.log_id,
-                teach_after=args.teach_after,
-            )
-            sys.exit(EXIT_CODES.get(status, 2))
-        from walaa.skills.runner import run_skill
-
-        status = run_skill(
+        status = engines.for_run(args.in_chrome).run_skill(
             args.name,
             overrides,
-            args.headless,
-            args.dry_run,
-            args.chromium,
+            headless=args.headless,
+            dry_run=args.dry_run,
+            use_chromium=args.chromium,
             wait_approvals_s=args.wait_approvals * 60,
             source=args.source,
             log_id=args.log_id,

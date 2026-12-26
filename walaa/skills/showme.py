@@ -177,6 +177,19 @@ def folder(skill: str):
     return SKILLS / skill / "lessons"
 
 
+_last = [datetime.min.replace(tzinfo=UTC)]
+
+
+def _now() -> datetime:
+    """Now, always later than the last lesson's time: Windows' clock moves in ~15 ms steps, and two
+    lessons saved together must keep their order."""
+    from datetime import timedelta
+
+    now = max(datetime.now(UTC), _last[0] + timedelta(microseconds=1))
+    _last[0] = now
+    return now
+
+
 def save(skill: str, kind: str, step: int, steps: list, run: str, about: str, elsewhere: int = 0, heal=None) -> dict:
     assert kind in KINDS
     lesson = {
@@ -188,7 +201,7 @@ def save(skill: str, kind: str, step: int, steps: list, run: str, about: str, el
         "steps": steps,
         "run": run,
         "elsewhere": elsewhere,
-        "createdAt": datetime.now(UTC).isoformat(timespec="microseconds"),
+        "createdAt": _now().isoformat(timespec="microseconds"),
     }
     if heal:
         lesson["heal"] = heal  # {"was", "now", "how"}: where it was, where Walaa found it, and how
