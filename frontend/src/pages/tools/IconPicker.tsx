@@ -17,6 +17,7 @@ import {
 import SearchRounded from "@mui/icons-material/SearchRounded";
 import { useEffect, useRef, useState } from "react";
 import { api, type BrandIcon, type Icon } from "../../api";
+import { readAsBase64 } from "../../files";
 import { messageOf } from "../../notify";
 import { ToolIcon } from "./parts";
 
@@ -24,13 +25,8 @@ const MAX_BYTES = 256 * 1024;
 
 /** The file as base64 (what the server wants), or an error to show. */
 function readFile(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    if (file.size > MAX_BYTES) return reject(new Error("That picture is too big: at most 256 KB (64 KB for an SVG)."));
-    const r = new FileReader();
-    r.onload = () => resolve(String(r.result).split(",", 2)[1] ?? "");
-    r.onerror = () => reject(new Error("Couldn't read that file."));
-    r.readAsDataURL(file);
-  });
+  if (file.size > MAX_BYTES) return Promise.reject(new Error("That picture is too big: at most 256 KB (64 KB for an SVG)."));
+  return readAsBase64(file, "Couldn't read that file.");
 }
 
 /**

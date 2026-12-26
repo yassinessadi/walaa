@@ -1,28 +1,14 @@
 import AddRounded from "@mui/icons-material/AddRounded";
-import ContentCopyOutlined from "@mui/icons-material/ContentCopyOutlined";
 import DownloadOutlined from "@mui/icons-material/DownloadOutlined";
 import FiberManualRecord from "@mui/icons-material/FiberManualRecord";
 import LockOutlined from "@mui/icons-material/LockOutlined";
-import {
-  Alert,
-  Box,
-  Button,
-  Chip,
-  Divider,
-  FormControlLabel,
-  IconButton,
-  Paper,
-  Stack,
-  Switch,
-  TextField,
-  Tooltip,
-  Typography,
-} from "@mui/material";
+import { Alert, Box, Button, Chip, Divider, FormControlLabel, Paper, Stack, Switch, TextField, Typography } from "@mui/material";
 import { useCallback, useEffect, useState } from "react";
 import { api, type ExtensionPolicy, type ExtensionState } from "../../api";
 import { messageOf, useNotify } from "../../notify";
 import { when } from "../../words";
 import { t } from "../../i18n";
+import CopyButton from "../../components/CopyButton";
 
 const STEPS: [string, string?][] = [
   ["Download it and unzip the file: you get a folder called walaa-extension."],
@@ -167,14 +153,13 @@ export default function ExtensionCard() {
                       <Typography variant="body2" className="mono" sx={{ color: "primary.main" }}>
                         {copy}
                       </Typography>
-                      <Tooltip title={t("Copy: Chrome opens it only when you paste it in the address bar")}>
-                        <IconButton
-                          size="small"
-                          onClick={() => navigator.clipboard.writeText(copy).then(() => say(t("Copied: paste it in Chrome")))}
-                        >
-                          <ContentCopyOutlined sx={{ fontSize: 15 }} />
-                        </IconButton>
-                      </Tooltip>
+                      <CopyButton
+                        small
+                        text={copy}
+                        title={t("Copy: Chrome opens it only when you paste it in the address bar")}
+                        done={t("Copied: paste it in Chrome")}
+                        onDone={say}
+                      />
                     </Stack>
                   )}
                 </Box>

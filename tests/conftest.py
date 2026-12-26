@@ -118,6 +118,9 @@ def private_settings(tmp_path, monkeypatch):
     from walaa.core import plugins
 
     monkeypatch.setattr(plugins, "PLUGINS", tmp_path / "plugins")  # never your real plugins
+    from walaa.blocs import services
+
+    monkeypatch.setattr(services, "SERVICES", tmp_path / "services")  # never your real services
     from walaa.channels import tgflags
     from walaa.tools import sheets as sheet_tool
 

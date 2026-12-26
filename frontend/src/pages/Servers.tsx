@@ -1,5 +1,4 @@
 import AddOutlined from "@mui/icons-material/AddOutlined";
-import ContentCopyOutlined from "@mui/icons-material/ContentCopyOutlined";
 import DnsOutlined from "@mui/icons-material/DnsOutlined";
 import PlayArrowOutlined from "@mui/icons-material/PlayArrowOutlined";
 import VerifiedUserOutlined from "@mui/icons-material/VerifiedUserOutlined";
@@ -14,7 +13,6 @@ import {
   DialogContent,
   DialogTitle,
   FormControlLabel,
-  IconButton,
   Paper,
   Radio,
   RadioGroup,
@@ -31,6 +29,7 @@ import { useRole } from "../auth";
 import { useConfirm } from "../components/Confirm";
 import { messageOf, useNotify } from "../notify";
 import { when } from "../words";
+import CopyButton from "../components/CopyButton";
 
 const mono = { fontFamily: "'JetBrains Mono', monospace", fontSize: 13 };
 
@@ -458,14 +457,7 @@ export default function Servers() {
                   >
                     {keyLine}
                   </Box>
-                  <Tooltip title="Copy">
-                    <IconButton
-                      aria-label="Copy Walaa's public key"
-                      onClick={() => navigator.clipboard?.writeText(keyLine).then(() => say("Copied."))}
-                    >
-                      <ContentCopyOutlined />
-                    </IconButton>
-                  </Tooltip>
+                  <CopyButton text={keyLine} label="Copy Walaa's public key" onDone={say} />
                 </Stack>
                 <Typography variant="body2" sx={{ mt: 1.5 }}>
                   On each server, as the user Walaa signs in as:
@@ -486,16 +478,13 @@ export default function Servers() {
                   >
                     {addKeyLine}
                   </Box>
-                  <Tooltip title="Copy the command">
-                    <IconButton
-                      aria-label="Copy the command that adds Walaa's key"
-                      onClick={() =>
-                        navigator.clipboard?.writeText(addKeyLine).then(() => say("Copied: paste it on the server."))
-                      }
-                    >
-                      <ContentCopyOutlined />
-                    </IconButton>
-                  </Tooltip>
+                  <CopyButton
+                    text={addKeyLine}
+                    title="Copy the command"
+                    label="Copy the command that adds Walaa's key"
+                    done="Copied: paste it on the server."
+                    onDone={say}
+                  />
                 </Stack>
                 <Typography variant="caption" color="text.secondary">
                   A user with only the rights Walaa needs (not root) is safer: then even an approved command can't do more.

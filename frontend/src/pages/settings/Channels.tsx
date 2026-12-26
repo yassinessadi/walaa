@@ -1,39 +1,15 @@
 // Settings: Telegram and Claude Desktop.
 import ExpandMoreOutlined from "@mui/icons-material/ExpandMoreOutlined";
-import {
-  Accordion,
-  AccordionDetails,
-  AccordionSummary,
-  Alert,
-  Box,
-  Button,
-  Chip,
-  Link,
-  Paper,
-  Stack,
-  Typography,
-} from "@mui/material";
-import type { ReactNode } from "react";
+import { Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, Chip, Link, Stack, Typography } from "@mui/material";
 import { api, type DesktopStatus, type TelegramStatus } from "../../api";
 import { useConfirm } from "../../components/Confirm";
 import { messageOf, useNotify } from "../../notify";
 import { hhmm } from "../../words";
 import { Code, KeyForm } from "./AiCard";
 import { t } from "../../i18n";
+import Card from "../../components/SectionCard";
 
 type Run = (job: () => Promise<unknown>, ok?: string) => Promise<void>;
-
-function Card({ title, chip, children }: { title: string; chip?: ReactNode; children: ReactNode }) {
-  return (
-    <Paper variant="outlined" sx={{ p: 2.5 }}>
-      <Stack direction="row" sx={{ justifyContent: "space-between", alignItems: "center", mb: 1.5 }}>
-        <Typography variant="h6">{title}</Typography>
-        {chip}
-      </Stack>
-      <Stack spacing={1.5}>{children}</Stack>
-    </Paper>
-  );
-}
 
 /** Why messages may not arrive: another service holds the bot through a webhook, or another program polls it. */
 function Problem({ tg, run }: { tg: TelegramStatus; run: Run }) {
@@ -101,7 +77,7 @@ export function TelegramCard({ tg, run }: { tg: TelegramStatus; run: Run }) {
 
   if (!tg.connected)
     return (
-      <Card title={t("Telegram")}>
+      <Card spaced title={t("Telegram")}>
         <Typography variant="body2" color="text.secondary">
           {t("Run skills, approve steps and find things from your phone, with your own private bot.")}
         </Typography>
@@ -132,7 +108,7 @@ export function TelegramCard({ tg, run }: { tg: TelegramStatus; run: Run }) {
 
   if (!tg.paired)
     return (
-      <Card title={t("Telegram")} chip={chip}>
+      <Card spaced title={t("Telegram")} action={chip}>
         <Problem tg={tg} run={run} />
         <Typography>
           {t("Bot @{botName} is connected. Now pair your phone (only that Telegram account will be able to use it):", {
@@ -180,7 +156,7 @@ export function TelegramCard({ tg, run }: { tg: TelegramStatus; run: Run }) {
     );
 
   return (
-    <Card title={t("Telegram")} chip={chip}>
+    <Card spaced title={t("Telegram")} action={chip}>
       <Problem tg={tg} run={run} />
       <Typography>{t("Talk to @{botName} in Telegram. Try:", { botName: tg.botName })}</Typography>
       <Box component="ul" sx={{ m: 0, pl: 2.5, fontSize: 14, "& li": { mb: 0.5 } }}>
@@ -233,7 +209,11 @@ export function TelegramCard({ tg, run }: { tg: TelegramStatus; run: Run }) {
 export function DesktopCard({ cd, run }: { cd: DesktopStatus; run: Run }) {
   const say = useNotify();
   return (
-    <Card title={t("Claude Desktop")} chip={cd.connected ? <Chip size="small" color="success" label={t("Connected")} /> : null}>
+    <Card
+      spaced
+      title={t("Claude Desktop")}
+      action={cd.connected ? <Chip size="small" color="success" label={t("Connected")} /> : null}
+    >
       <Typography variant="body2" color="text.secondary">
         {t(
           "Chat with Claude Desktop to manage Walaa on your Claude plan, no API key: “run find-anime with naruto”, “what's waiting for me?”, “find a used PS5 in Rabat and save it to Walaa”. Claude can run and schedule skills, but it can never approve a step: only you can, here or in Telegram.",

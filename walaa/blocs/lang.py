@@ -279,6 +279,8 @@ def parse_input(var: str, rest: str, n: int) -> dict:
         )
     else:
         out["value"] = value(start, n)
+        if re.fullmatch(VAR + r"\.\w+", start.strip()):  # shop.folder: the service's value, once we know shop is one
+            out["service_ref"] = start.strip()
     v = out["value"]
     if kind == "one of" and (v[0] == "ref" or input_word(v).lower() not in [o.lower() for o in out["options"]]):
         raise BlocError(n, f"{var} starts as one of its choices: {', '.join(out['options'])}")
@@ -381,7 +383,7 @@ def input_choices(program: dict, name: str, values: dict | None = None) -> dict:
     inside = (program.get("insides") or {}).get(name)
     if inside:  # what's in the folder chosen above (its value now, else where it starts)
         start = program["inputs"].get(inside)
-        folder = values.get(inside) or (input_word(start) if start and start[0] != "ref" else "")
+        folder = values.get(inside) or (input_word(start) if start and start[0] != "ref" else _service_value(start, program))
         values = {"folder": folder, "inside": True} if folder else values
     for tool, action, param in got.get("from", []):
         try:
@@ -394,6 +396,18 @@ def input_choices(program: dict, name: str, values: dict | None = None) -> dict:
                 seen.add(c.get("value"))
                 out.append(c)
     return {"choices": out[:300], **({"hint": hint} if hint and not out else {})}
+
+
+def _service_value(v, program: dict) -> str:
+    """An input that starts as pictures.folder: the value the service has now ("" if none)."""
+    if not v or v[0] != "ref" or "." not in v[1]:
+        return ""
+    name, _, key = v[1].partition(".")
+    if name not in (program.get("services") or []):
+        return ""
+    from walaa.blocs import services
+
+    return str((services.values_of(name) or {}).get(key, ""))
 
 
 def input_word(v) -> str:
@@ -589,6 +603,7 @@ PATTERNS = [
     ("ask ai", r"ask\s+ai\s+(.+?)" + ARROW),
     ("find", r"find\s+(.+?)" + ARROW),
     ("run skill", r"run\s+skill\s+([\w-]+)(?:\s+with\s+(.+?))?" + ARROW),
+    ("use service", r"use\s+service\s+(" + VAR + r")"),  # values set once, shared (walaa/blocs/services.py)
     ("use bloc", r"use\s+bloc\s+(\"[^\"]+\"|[\w-]+)(?:\s+with\s+(.+?))?" + ARROW),
     ("use tool", r"use\s+tool\s+(\w+)\.(\w+)(?:\s+with\s+(.+?))?" + ARROW),
     ("ask agent", r"ask\s+agent\s+([\w-]+)\s+(.+?)" + ARROW),
@@ -749,6 +764,8 @@ def build(kind, n, g):
             s["path"] = set_path(g[1], n)
     elif kind == "fail":
         s["value"] = expression(g[0], n)
+    elif kind == "use service":
+        s["name"] = g[0]
     elif kind == "import":
         s["bloc"] = slug(g[0].strip('"'))
         s["as"] = g[1] or s["bloc"].replace("-", "_")
@@ -1039,9 +1056,9 @@ def parse(text: str) -> dict:
             if s["name"] in functions:
                 raise BlocError(s["line"], f"{s['name']} is defined twice")
             functions[s["name"]] = s
-    nested = [st for st in iter_statements(body) if st["kind"] in ("define", "import") and st not in body]
+    nested = [st for st in iter_statements(body) if st["kind"] in ("define", "import", "use service") and st not in body]
     if nested:
-        what = "define a function" if nested[0]["kind"] == "define" else "import a bloc"
+        what = {"define": "define a function", "import": "import a bloc"}.get(nested[0]["kind"], "use a service")
         raise BlocError(nested[0]["line"], f"{what} at the top level of the bloc, not inside another block")
     imports = {}
     for s in body:
@@ -1049,7 +1066,13 @@ def parse(text: str) -> dict:
             if s["as"] in imports or s["as"] in functions:
                 raise BlocError(s["line"], f"{s['as']} is used twice: import it as another name")
             imports[s["as"]] = s
-    known_names(body, inputs=imports, functions=functions)
+    services = []
+    for s in body:
+        if s["kind"] == "use service":
+            if s["name"] in imports or s["name"] in functions or s["name"] in services:
+                raise BlocError(s["line"], f"{s['name']} is used twice: one service, one name")
+            services.append(s["name"])
+    known_names(body, inputs=[*imports, *services], functions=functions)
     check_calls(body, functions)
     program = {
         "name": None,
@@ -1065,6 +1088,7 @@ def parse(text: str) -> dict:
         "body": [],
         "functions": functions,
         "imports": imports,
+        "services": services,  # use service pictures -> pictures.folder
     }
     for s in body:
         if s["kind"] == "bloc":
@@ -1074,7 +1098,8 @@ def parse(text: str) -> dict:
         elif s["kind"] == "when":
             program["cron"], program["when"] = s["cron"], s["text"]
         elif s["kind"] == "input":
-            program["inputs"][s["var"]] = s["value"]
+            ref = s.get("service_ref", "")
+            program["inputs"][s["var"]] = ("ref", ref) if ref.split(".")[0] in services else s["value"]
             if s.get("options"):
                 program["choices"][s["var"]] = s["options"]
             program["types"][s["var"]] = s.get("type", "text")
@@ -1084,10 +1109,12 @@ def parse(text: str) -> dict:
                 program["insides"][s["var"]] = s["inside"]
             if s.get("shown"):
                 program["shows"][s["var"]] = s["shown"]
+            if s["var"] in services:
+                raise BlocError(s.get("line", 0), f"{s['var']} is a service's name: give the input another name")
             for other in (s.get("inside"), (s.get("shown") or {}).get("input")):
                 if other and other not in program["inputs"]:
                     raise BlocError(s.get("line", 0), f"{s['var']} uses {other}: write input {other} above it")
-        elif s["kind"] not in ("define", "import"):
+        elif s["kind"] not in ("define", "import", "use service"):
             program["body"].append(s)
     return program
 
@@ -1147,13 +1174,14 @@ def check(text: str) -> dict:
         "about": p["about"],
         "when": p["when"],
         "cron": p["cron"],
-        "inputs": {k: v[1] if v[0] != "ref" else "" for k, v in p["inputs"].items()},
+        "inputs": {k: v[1] if v[0] != "ref" else _service_value(v, p) for k, v in p["inputs"].items()},
         "choices": p.get("choices") or {},
         "types": p.get("types") or {},
         "abouts": p.get("abouts") or {},
         "insides": p.get("insides") or {},
         "shows": p.get("shows") or {},
         "picks": picks_of(p),  # the inputs with a ▾ list (their own words, or a tool's list)
+        "services": p.get("services") or [],
     }
 
 
@@ -1197,6 +1225,21 @@ def warnings_of(text: str, program: dict) -> list:
             out.append({"line": line, "message": message})
 
     raw = text.replace("\r\n", "\n").split("\n")
+    if program.get("services"):
+        from walaa.blocs import services as svc
+
+        for name in program["services"]:
+            s = svc.get(name)
+            n = next((i for i, x in enumerate(raw, 1) if re.match(r"\s*use\s+service\s+" + re.escape(name) + r"\b", x)), 0)
+            if s is None:
+                warn(n, f"There's no service “{name}” on this computer yet: make it in the Blocs editor → Services.")
+                continue
+            keys = {f["key"] for f in s["fields"]}
+            for i, x in enumerate(raw, 1):
+                line = re.sub(r"\buse\s+tool\s+\w+\.\w+", "", strip_comment(x), flags=re.IGNORECASE)  # pictures.describe: a tool
+                for key in re.findall(r"(?<![\w.])" + re.escape(name) + r"\.(\w+)", line):
+                    if key not in keys:
+                        warn(i, f"The service {name} has no {key} (it has: {', '.join(sorted(keys)) or 'nothing yet'}).")
     for m in missing(text):
         if m.get("via") == "agent":
             continue
@@ -1680,6 +1723,13 @@ class Run:
         self.applied = 0
         self.modules = self.load_modules(self.program.get("imports") or {}, (), [0])
         self.vars = {}
+        for k in self.program.get("services") or []:
+            from walaa.blocs import services
+
+            found = services.values_of(k)
+            if found is None:
+                raise BlocError(0, f"there's no service “{k}”: make it in the Blocs editor → Services")
+            self.vars[k] = found
         for k, v in self.program["inputs"].items():
             self.vars[k] = self.eval(v)
         for k, v in (inputs or {}).items():

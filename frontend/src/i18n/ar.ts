@@ -29,6 +29,12 @@ const ar: Dict = {
   "Runs older than 30 days": "التشغيلات الأقدم من 30 يوماً",
   "Every bloc run": "كل تشغيلات الـBlocs",
   Cancel: "إلغاء",
+  Leave: "مغادرة",
+  "Leave without saving?": "المغادرة بدون حفظ؟",
+  "Your changes to this agent aren't saved.": "تغييراتك على هذا الوكيل غير محفوظة.",
+  "Move to the trash": "نقل إلى سلة المحذوفات",
+  "You can bring it back from Settings → Trash.": "يمكنك استرجاعه من الإعدادات ← سلة المحذوفات.",
+  "You can bring them back from Settings → Trash.": "يمكنك استرجاعها من الإعدادات ← سلة المحذوفات.",
   Runs: "التشغيلات",
   "What is running": "ما يعمل الآن",
   Open: "فتح",
@@ -1562,6 +1568,17 @@ const ar: Dict = {
   "It opens {site}. Nothing to install; your sign-ins in Walaa's browser stay.":
     "يفتح {site}. لا شيء لتثبيته، وتبقى تسجيلات دخولك في متصفح ولاء.",
   "Or with the Chrome extension:": "أو بإضافة Chrome:",
+  // the Blocs editor: a bloc changed outside the editor, and the Text tab
+  "This bloc changed outside the editor": "تغيّر هذا الـ Bloc خارج المحرر",
+  "Reload opens the new version. Keep mine keeps your changes: Save then replaces it.":
+    "«إعادة التحميل» تفتح النسخة الجديدة. «أبقِ تعديلاتي» تحتفظ بتعديلاتك، ثم يستبدلها «حفظ» بها.",
+  Reload: "إعادة التحميل",
+  "Keep mine": "أبقِ تعديلاتي",
+  "This bloc changed outside the editor: the new version is open": "تغيّر هذا الـ Bloc خارج المحرر: النسخة الجديدة مفتوحة الآن",
+  "Not saved: this bloc changed outside the editor": "لم يُحفظ: تغيّر هذا الـ Bloc خارج المحرر",
+  "Your changes are kept: Save replaces the saved version with them": "تعديلاتك باقية: «حفظ» يستبدل بها النسخة المحفوظة",
+  "line {line}: {message}": "السطر {line}: {message}",
+  "The steps show the last text that had no mistake": "الخطوات تعرض آخر نص بلا خطأ",
 };
 
 export default ar;

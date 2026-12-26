@@ -9,8 +9,11 @@ import NoteAddOutlined from "@mui/icons-material/NoteAddOutlined";
 import PlayArrowRounded from "@mui/icons-material/PlayArrowRounded";
 import SaveOutlined from "@mui/icons-material/SaveOutlined";
 import SmartToyOutlined from "@mui/icons-material/SmartToyOutlined";
+import Inventory2Outlined from "@mui/icons-material/Inventory2Outlined";
+import ServicesDialog from "./ServicesDialog";
 import ViewSidebarOutlined from "@mui/icons-material/ViewSidebarOutlined";
 import {
+  Alert,
   Autocomplete,
   Box,
   FormControlLabel,
@@ -63,11 +66,13 @@ import {
   type Models,
   type RunState,
   type SavedAgent,
+  type Service,
   type StartFields,
   type Tool,
   type ToolFields,
 } from "../api";
 import { useNotify } from "../notify";
+import { t } from "../i18n";
 import { ActionsContext, type EditorActions } from "./actions";
 import AgentsDialog from "./AgentsDialog";
 import BottomPanel, { type PanelTab } from "./BottomPanel";
@@ -82,6 +87,7 @@ import { thenLines } from "./thenLines";
 import StepNode, { type StepData, type StepNodeType } from "./StepNode";
 import { colorOf, handlesOf } from "./steps";
 import { itemsOf, type Item, type Template } from "./templates";
+import { useAsk } from "../components/Confirm";
 
 const nodeTypes = { step: StepNode };
 const edgeTypes = { step: StepEdge, then: ThenEdge };
@@ -128,7 +134,7 @@ function toFlow(graph: Graph): { nodes: StepNodeType[]; edges: Edge[] } {
     type: "step",
     position: n.position ?? auto[n.id] ?? { x: 0, y: 0 },
     deletable: n.id !== "start",
-    data: { kind: n.kind, text: n.text, note: n.note ?? [], fields: n.fields },
+    data: { kind: n.kind, text: n.text, note: n.note ?? [], after: n.after, before: n.before, fields: n.fields },
   }));
   return { nodes, edges: graph.edges.map(edgeOf) };
 }
@@ -143,6 +149,8 @@ interface Session {
   runId: string | null;
   runLines: Record<string, string>;
   at: number;
+  /** The saved file's version (hash) these changes started from: if it changed since, you are asked. */
+  base?: string;
 }
 
 function loadSession(): Session | null {
@@ -161,6 +169,8 @@ function toGraph(nodes: StepNodeType[], edges: Edge[], endNote: string[]): Graph
       kind: n.data.kind,
       text: n.data.text,
       note: n.data.note,
+      ...(n.data.after ? { after: n.data.after } : {}),
+      ...(n.data.before ? { before: n.data.before } : {}),
       fields: n.data.fields,
       position: { x: Math.round(n.position.x), y: Math.round(n.position.y) },
     })),
@@ -311,6 +321,14 @@ export default function Editor() {
   const [agents, setAgents] = useState<SavedAgent[]>([]);
   const [models, setModels] = useState<Models | null>(null);
   const [showAgents, setShowAgents] = useState(false);
+  const base = useRef(""); // the version of the saved file that is open (see Session.base)
+  const saving = useRef(false);
+  /** The file's version when it changed outside the editor while you have unsaved changes. */
+  const [outside, setOutside] = useState<string | null>(null);
+  /** The steps before "Edit as code" changed them, for Cancel. */
+  const beforeCode = useRef<{ graph: Graph; dirty: boolean } | null>(null);
+  const [services, setServices] = useState<Service[]>([]);
+  const [showServices, setShowServices] = useState(false);
   const [result, setResult] = useState<CodeResult | null>(null);
   const [dirty, setDirty] = useState(false);
   const [status, setStatus] = useState("");
@@ -321,9 +339,7 @@ export default function Editor() {
   const [paste, setPaste] = useState<string | null>(null);
   const [more, setMore] = useState<HTMLElement | null>(null);
   const [quick, setQuick] = useState<{ anchor: HTMLElement; source: string; handle: string; before?: string } | null>(null);
-  const [asking, setAsking] = useState<null | { title: string; text: string; label: string; resolve: (ok: boolean) => void }>(
-    null,
-  );
+  const [ask, asking] = useAsk();
   // line number in the saved bloc -> its node: what a run of the saved bloc is on
   const [savedLines, setSavedLines] = useState<Record<string, string>>({});
   const [runId, setRunId] = useState<string | null>(null);
@@ -338,13 +354,9 @@ export default function Editor() {
 
   /** "Are you sure?" as a promise: true when you press the button. */
   const confirm = useCallback(
-    (title: string, text: string, label: string) => new Promise<boolean>((resolve) => setAsking({ title, text, label, resolve })),
-    [],
+    (title: string, text: string, label: string) => ask({ title, text, label, danger: label === "Delete" }),
+    [ask],
   );
-  const answerAsk = (ok: boolean) => {
-    asking?.resolve(ok);
-    setAsking(null);
-  };
   const leaveOk = useCallback(
     async () => !dirty || confirm("Leave without saving?", "Your changes to this bloc aren't saved.", "Leave"),
     [dirty, confirm],
@@ -359,6 +371,13 @@ export default function Editor() {
     } catch (err) {
       setStatus(String((err as Error).message));
     }
+  }, []);
+
+  const refreshServices = useCallback(() => {
+    api
+      .services()
+      .then(setServices)
+      .catch(() => setServices([]));
   }, []);
 
   const refreshAgents = useCallback(() => {
@@ -379,30 +398,23 @@ export default function Editor() {
       .then((s) => setSkills((Array.isArray(s) ? s : s.skills).map((x) => x.name)))
       .catch(() => setSkills([]));
     refreshAgents();
+    refreshServices();
     api
       .models()
       .then(setModels)
       .catch(() => setModels(null));
-  }, [refreshLists, refreshAgents]);
+  }, [refreshLists, refreshAgents, refreshServices]);
 
   const canvas = useRef<HTMLDivElement>(null);
-  /** The whole bloc on screen; a long one starts at the top, big enough to read. */
-  const fit = useCallback(
-    () =>
-      setTimeout(async () => {
-        await flow.fitView({ padding: 0.25, maxZoom: 1 });
-        const s = flow.getNode("start");
-        const width = canvas.current?.clientWidth ?? 800;
-        if (s && flow.getZoom() < 0.6) {
-          const zoom = 0.8;
-          flow.setViewport({ x: width / 2 - (s.position.x + 130) * zoom, y: 40 - s.position.y * zoom, zoom }, { duration: 200 });
-        }
-      }, 60),
-    [flow],
-  );
+  /** The whole bloc on screen, every step of it, even a long one: again a moment later, once the
+   * steps have their size and the panels theirs. */
+  const fit = useCallback(() => {
+    for (const ms of [60, 400]) setTimeout(() => flow.fitView({ padding: 0.12, maxZoom: 1, minZoom: 0.2 }), ms);
+  }, [flow]);
 
+  /** Opens a graph; `keepView` keeps the zoom and where you are (a small change, not a new bloc). */
   const show = useCallback(
-    (graph: Graph, as: string | null) => {
+    (graph: Graph, as: string | null, keepView = false) => {
       const f = toFlow(graph);
       setNodes(f.nodes);
       setEdges(f.edges);
@@ -415,17 +427,21 @@ export default function Editor() {
       setRunId(null);
       setRun(null);
       remember(as);
-      fit();
+      beforeCode.current = null;
+      if (!keepView) fit();
     },
     [setNodes, setEdges, fit, remember],
   );
 
+  /** Opens the saved bloc, always as the server has it now (never an older copy kept in this browser). */
   const open = useCallback(
-    async (bloc: string, ask = true) => {
+    async (bloc: string, ask = true, keepView = false) => {
       if (ask && !(await leaveOk())) return;
       try {
-        const { graph } = await api.graphOf(bloc);
-        show(graph, bloc);
+        const { graph, hash } = await api.graphOf(bloc);
+        base.current = hash;
+        setOutside(null);
+        show(graph, bloc, keepView);
         setStatus("");
       } catch (err) {
         setStatus((err as Error).message);
@@ -434,12 +450,13 @@ export default function Editor() {
     [leaveOk, show],
   );
 
-  /** Bloc text (pasted, written by you or by the AI) opens as steps, not saved yet. */
+  /** Bloc text (pasted, written by you or by the AI) opens as steps, not saved yet;
+   * `keep`: it is this bloc's text (from "Edit as code"), so the name and the view stay. */
   const openText = useCallback(
     async (text: string, keep: boolean): Promise<boolean> => {
       try {
         const { graph } = await api.graphOfText(text);
-        show(graph, keep ? name : null);
+        show(graph, keep ? name : null, keep);
         setDirty(true);
         return true;
       } catch (err) {
@@ -448,6 +465,38 @@ export default function Editor() {
       }
     },
     [show, name, notify],
+  );
+
+  /** "Edit as code" while you type: the steps follow the text (only text that checks; else the last
+   * good steps stay). null: Cancel, the steps go back to how they were before. */
+  const liveText = useCallback(
+    async (text: string | null): Promise<string | null> => {
+      if (text === null) {
+        const was = beforeCode.current;
+        beforeCode.current = null;
+        if (was) {
+          const f = toFlow(was.graph);
+          setNodes(f.nodes);
+          setEdges(f.edges);
+          setEndNote(was.graph.endNote ?? []);
+          setDirty(was.dirty);
+        }
+        return null;
+      }
+      try {
+        const { graph } = await api.graphOfText(text);
+        if (!beforeCode.current) beforeCode.current = { graph: toGraph(nodes, edges, endNote), dirty };
+        const f = toFlow(graph);
+        setNodes(f.nodes);
+        setEdges(f.edges);
+        setEndNote(graph.endNote ?? []);
+        setDirty(true);
+        return null;
+      } catch (err) {
+        return (err as Error).message;
+      }
+    },
+    [nodes, edges, endNote, dirty, setNodes, setEdges],
   );
 
   const location = useLocation();
@@ -473,15 +522,23 @@ export default function Editor() {
     } else {
       const kept = loadSession();
       if (kept && (!wanted || kept.name === wanted)) {
-        show(kept.graph, kept.name);
-        setDirty(kept.dirty);
-        if (kept.runId) {
+        const follow = () => {
+          if (!kept.runId) return;
           setRunLines(kept.runLines ?? {});
           setRunId(kept.runId); // follows the run again (it may be waiting for you, or done)
           setPanelTab("output");
           setPanelOpen(true);
+        };
+        if (kept.name && !kept.dirty) {
+          open(kept.name, false).then(follow); // nothing unsaved: the saved file, as it is now
+        } else {
+          show(kept.graph, kept.name);
+          setDirty(kept.dirty);
+          follow();
+          if (kept.dirty) setStatus("Your unsaved changes are back");
+          // the file's version they started from: if it changed since, you're asked (see below)
+          base.current = kept.base ?? "";
         }
-        if (kept.dirty) setStatus("Your unsaved changes are back");
       } else if (wanted && NAME_RE.test(wanted)) open(wanted, false);
       else show(blank(), null);
     }
@@ -510,7 +567,15 @@ export default function Editor() {
   useEffect(() => {
     if (!nodes.length) return;
     const timer = setTimeout(() => {
-      const kept: Session = { graph: toGraph(nodes, edges, endNote), name, dirty, runId, runLines, at: Date.now() };
+      const kept: Session = {
+        graph: toGraph(nodes, edges, endNote),
+        name,
+        dirty,
+        runId,
+        runLines,
+        at: Date.now(),
+        base: base.current,
+      };
       try {
         localStorage.setItem(SESSION, JSON.stringify(kept));
       } catch {
@@ -762,8 +827,13 @@ export default function Editor() {
       setNodes((all) => all.map((n) => ({ ...n, selected: n.id === "start" })));
       return null;
     }
+    saving.current = true;
     try {
-      const r = await api.save(target, toGraph(nodes, edges, endNote));
+      // the version opened: the server refuses if the file changed since (you are asked, never overwritten)
+      const r = await api.save(target, toGraph(nodes, edges, endNote), name === target ? base.current || undefined : undefined);
+      base.current = r.hash;
+      setOutside(null);
+      beforeCode.current = null;
       const lines: Record<string, string> = {};
       r.lineNodes.forEach((id, i) => {
         if (id) lines[String(i + 1)] = id;
@@ -777,12 +847,69 @@ export default function Editor() {
       refreshLists();
       return r.check.ok ? lines : null;
     } catch (err) {
-      const e = err as Error & { node?: string };
+      const e = err as Error & { node?: string; changed?: string };
+      if (e.changed) {
+        setOutside(e.changed);
+        setStatus(t("Not saved: this bloc changed outside the editor"));
+        return null;
+      }
       setStatus(e.message);
       if (e.node) setNodes((all) => all.map((n) => ({ ...n, selected: n.id === e.node })));
       return null;
+    } finally {
+      saving.current = false;
     }
   }, [target, name, nodes, edges, endNote, refreshLists, setNodes, remember, notify]);
+
+  // Changed outside the editor (VS Code, save_bloc, an AI, another window): look every few seconds
+  // and when you come back to this window. Nothing unsaved: the new version opens, the view stays.
+  // Unsaved changes: you choose (Reload / Keep mine). Nothing is ever overwritten without asking.
+  useEffect(() => {
+    if (!name) return;
+    let alive = true;
+    const look = async () => {
+      if (saving.current) return;
+      try {
+        const { hash } = await api.blocHash(name);
+        if (!alive || saving.current || !hash || hash === base.current) return;
+        if (dirty) setOutside(hash);
+        else {
+          await open(name, false, true);
+          setStatus(t("This bloc changed outside the editor: the new version is open"));
+        }
+      } catch {
+        // the server is away for a moment: looked at again soon
+      }
+    };
+    look();
+    const timer = setInterval(look, 3000);
+    window.addEventListener("focus", look);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+      window.removeEventListener("focus", look);
+    };
+  }, [name, dirty, open]);
+
+  const reloadOutside = () => {
+    // your changes are kept aside in this browser, never lost
+    localStorage.setItem(`${SESSION}-older`, JSON.stringify({ graph: toGraph(nodes, edges, endNote), name, at: Date.now() }));
+    if (name) open(name, false, true);
+  };
+  const keepMine = () => {
+    base.current = outside ?? base.current; // Save may now replace the new version with yours
+    setOutside(null);
+    setStatus(t("Your changes are kept: Save replaces the saved version with them"));
+  };
+
+  /** A line of the Text tab clicked: its step is picked and comes to the middle of the screen. */
+  const showLine = (line: number) => {
+    const id = result?.lineNodes?.[line - 1];
+    const node = id ? flow.getNode(id) : undefined;
+    if (!id || !node) return;
+    setNodes((all) => all.map((n) => (n.selected === (n.id === id) ? n : { ...n, selected: n.id === id })));
+    flow.setCenter(node.position.x + 130, node.position.y + 40, { zoom: Math.max(flow.getZoom(), 0.8), duration: 300 });
+  };
 
   const newBloc = async () => {
     if (await leaveOk()) show(blank(), null);
@@ -835,6 +962,14 @@ export default function Editor() {
     if (result?.node) setNodes((all) => all.map((n) => ({ ...n, selected: n.id === result.node })));
   };
 
+  /** Where an input starts in the Run window: shop.folder is the value the service has now. */
+  const shownStart = (raw: string) => {
+    const v = startOf(raw);
+    const m = /^([A-Za-z_]\w*)\.(\w+)$/.exec(v);
+    if (!m || !(start?.services ?? []).includes(m[1])) return v;
+    return services.find((s) => s.name === m[1])?.fields.find((f) => f.key === m[2])?.value ?? "";
+  };
+
   const runIt = () => {
     if (result && !result.ok) {
       setStatus("Fix the step marked in red first.");
@@ -842,7 +977,7 @@ export default function Editor() {
       return;
     }
     const named = (start?.inputs ?? []).filter(([k]) => k.trim());
-    if (named.length) setAskInputs(named.map(([k, v]) => [k.trim(), startOf(v)]));
+    if (named.length) setAskInputs(named.map(([k, v]) => [k.trim(), shownStart(v)]));
     else startRun({});
   };
 
@@ -989,6 +1124,11 @@ export default function Editor() {
               <FitScreenOutlined fontSize="small" />
             </IconButton>
           </Tooltip>
+          <Tooltip title="Services: values set once (a folder, a model) that many blocs use">
+            <IconButton size="small" onClick={() => setShowServices(true)}>
+              <Inventory2Outlined fontSize="small" />
+            </IconButton>
+          </Tooltip>
           <Tooltip title="Saved agents: a job, their own model, the tools they may use">
             <IconButton size="small" onClick={() => setShowAgents(true)}>
               <SmartToyOutlined fontSize="small" />
@@ -1057,6 +1197,27 @@ export default function Editor() {
           )}
 
           <div className="canvas" ref={canvas} onDrop={onDrop} onDragOver={(e) => e.preventDefault()}>
+            {outside && (
+              <Alert
+                severity="warning"
+                className="outside-change"
+                dir="auto"
+                action={
+                  <Stack direction="row" spacing={0.5}>
+                    <Button color="inherit" size="small" onClick={reloadOutside}>
+                      {t("Reload")}
+                    </Button>
+                    <Button color="inherit" size="small" onClick={keepMine}>
+                      {t("Keep mine")}
+                    </Button>
+                  </Stack>
+                }
+              >
+                <b>{t("This bloc changed outside the editor")}</b>
+                <br />
+                {t("Reload opens the new version. Keep mine keeps your changes: Save then replaces it.")}
+              </Alert>
+            )}
             <ReactFlow
               forceColorMode={dark ? "dark" : "light"}
               nodes={shown}
@@ -1110,6 +1271,8 @@ export default function Editor() {
               blocs={blocs}
               agents={agents}
               models={models}
+              services={services}
+              onServices={() => setShowServices(true)}
               onChange={(patch) => change(selected.id, patch)}
               onDelete={() => remove(selected.id)}
               onClose={deselect}
@@ -1137,9 +1300,26 @@ export default function Editor() {
           onShowError={showError}
           bloc={name}
           onText={openText}
+          onLive={liveText}
+          lineNodes={result?.lineNodes ?? []}
+          picked={selected?.id ?? null}
+          onLine={showLine}
         />
 
         <QuickAdd anchor={quick?.anchor ?? null} items={items} onPick={pickQuick} onClose={() => setQuick(null)} />
+
+        {showServices && (
+          <ServicesDialog
+            services={services}
+            onClose={() => setShowServices(false)}
+            onChanged={refreshServices}
+            onUse={(svc) => {
+              setShowServices(false);
+              if (start && !(start.services ?? []).includes(svc))
+                change("start", { fields: { ...start, services: [...(start.services ?? []), svc] } });
+            }}
+          />
+        )}
 
         {showAgents && (
           <AgentsDialog
@@ -1188,7 +1368,7 @@ export default function Editor() {
               startIcon={<PlayArrowRounded />}
               onClick={() => {
                 // only the values you changed: the others keep their own defaults (numbers stay numbers)
-                const defaults = new Map((start?.inputs ?? []).map(([k, d]) => [k.trim(), startOf(d)]));
+                const defaults = new Map((start?.inputs ?? []).map(([k, d]) => [k.trim(), shownStart(d)]));
                 startRun(Object.fromEntries((askInputs ?? []).filter(([k, v]) => defaults.get(k) !== v)));
               }}
             >
@@ -1227,23 +1407,7 @@ export default function Editor() {
           </DialogActions>
         </Dialog>
 
-        <Dialog open={!!asking} onClose={() => answerAsk(false)}>
-          <DialogTitle>{asking?.title}</DialogTitle>
-          <DialogContent>
-            <DialogContentText>{asking?.text}</DialogContentText>
-          </DialogContent>
-          <DialogActions>
-            <Button onClick={() => answerAsk(false)}>Cancel</Button>
-            <Button
-              variant="contained"
-              color={asking?.label === "Delete" ? "error" : "primary"}
-              onClick={() => answerAsk(true)}
-              autoFocus
-            >
-              {asking?.label}
-            </Button>
-          </DialogActions>
-        </Dialog>
+        {asking}
       </div>
     </ActionsContext.Provider>
   );

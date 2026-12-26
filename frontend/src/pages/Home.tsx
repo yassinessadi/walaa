@@ -27,25 +27,14 @@ import { usePendingContext } from "../Shell";
 import { useAdvanced } from "../mode";
 import { RUN_STATUS, cronText, duration, hhmm, nextText, plural, sourceText, when } from "../words";
 import AskCard from "./home/AskCard";
-import { StatusChip } from "./History";
+import Card from "../components/SectionCard";
+import StatusChip from "../components/StatusChip";
 import { skillStatus } from "./Skills";
 import { Question } from "./Waiting";
 import { locale, t } from "../i18n";
 
 const SKILLS_SHOWN = 6;
 const TODAY_SHOWN = 6;
-
-function Card({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
-  return (
-    <Paper variant="outlined" sx={{ p: 2.5 }}>
-      <Stack direction="row" sx={{ justifyContent: "space-between", alignItems: "center", mb: 1.5 }}>
-        <Typography variant="h6">{title}</Typography>
-        {action}
-      </Stack>
-      {children}
-    </Paper>
-  );
-}
 
 function Count({ n, label }: { n: number; label: string }) {
   return (

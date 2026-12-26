@@ -4,7 +4,6 @@ import {
   Box,
   Button,
   Checkbox,
-  Chip,
   FormControlLabel,
   LinearProgress,
   Link,
@@ -22,6 +21,8 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, batchReportUrl, type Batch, type BatchSummary, type BatchTable, type Skill } from "../../api";
 import { DRIVE_VERSION, atLeast, toExtension } from "../../extension";
+import StatusChip, { type StatusWords } from "../../components/StatusChip";
+import { readAsBase64 } from "../../files";
 import { t } from "../../i18n";
 import { messageOf, useNotify } from "../../notify";
 import { when } from "../../words";
@@ -29,28 +30,14 @@ import { when } from "../../words";
 const MAX_FILE = 5 * 1024 * 1024;
 const SHOWN_ROWS = 50;
 
-const STATUS: Record<string, { label: string; color: "default" | "info" | "success" | "warning" | "error" }> = {
-  waiting: { label: "Waiting", color: "default" },
-  running: { label: "Running", color: "info" },
-  done: { label: "Done", color: "success" },
-  stopped: { label: "Stopped", color: "warning" },
-  expired: { label: "No answer in time", color: "warning" },
-  failed: { label: "Failed", color: "error" },
+const STATUS: StatusWords = {
+  waiting: ["Waiting", "default"],
+  running: ["Running", "info"],
+  done: ["Done", "success"],
+  stopped: ["Stopped", "warning"],
+  expired: ["No answer in time", "warning"],
+  failed: ["Failed", "error"],
 };
-
-function StatusChip({ status }: { status: string }) {
-  const s = STATUS[status] ?? { label: status, color: "default" as const };
-  return <Chip size="small" color={s.color} variant={status === "waiting" ? "outlined" : "filled"} label={t(s.label)} />;
-}
-
-function readFile(f: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const r = new FileReader();
-    r.onload = () => resolve(String(r.result).split(",", 2)[1] ?? "");
-    r.onerror = () => reject(new Error("I couldn't read that file."));
-    r.readAsDataURL(f);
-  });
-}
 
 /** Repeat the skill for each row of a table: one run per row, one after another. */
 export function BatchCard({ skill }: { skill: Skill }) {
@@ -122,7 +109,7 @@ export function BatchCard({ skill }: { skill: Skill }) {
       return;
     }
     try {
-      await read({ source: "file", name: f.name, content: await readFile(f) }, f.name);
+      await read({ source: "file", name: f.name, content: await readAsBase64(f, "I couldn't read that file.") }, f.name);
     } catch (err) {
       setError(t(messageOf(err)));
     }
@@ -348,7 +335,7 @@ export function BatchCard({ skill }: { skill: Skill }) {
               </Typography>
               {list.slice(1, 6).map((b) => (
                 <Stack key={b.id} direction="row" spacing={1} sx={{ alignItems: "center" }}>
-                  <StatusChip status={b.status} />
+                  <StatusChip status={b.status} words={STATUS} />
                   <Typography variant="body2">
                     {t("{done} of {n} done", { done: b.counts.done ?? 0, n: b.rows })} · {when(b.createdAt)}
                   </Typography>

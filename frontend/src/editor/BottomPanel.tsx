@@ -21,15 +21,16 @@ import {
   Tooltip,
   Typography,
 } from "@mui/material";
-import { Suspense, lazy, useCallback, useEffect, useState, type ReactNode } from "react";
+import { Suspense, lazy, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link as RouterLink } from "react-router";
 import { api, type BlocRun, type CheckResult, type Made, type RunState, type Tool } from "../api";
 import { makeUrl, type PartKind, type ValueShape } from "./code/blocLang";
 import { useConfirm } from "../components/Confirm";
 import { useNotify } from "../notify";
-import { StatusChip } from "../pages/History";
+import StatusChip from "../components/StatusChip";
 import { sourceText, when } from "../words";
 import RunPanel from "./RunPanel";
+import { t } from "../i18n";
 
 const BlocCode = lazy(() => import("./code/BlocCode"));
 
@@ -52,18 +53,46 @@ interface Props {
   bloc: string | null;
   /** New bloc text (written by you or by the AI): it opens as steps, not saved yet; `keep` keeps the bloc's name. */
   onText: (text: string, keep: boolean) => Promise<boolean>;
+  /** "Edit as code" as you type: the steps follow the text (null: Cancel). Gives an error, or null. */
+  onLive: (text: string | null) => Promise<string | null>;
+  /** The step that wrote each line of `code` (line n is lineNodes[n - 1]). */
+  lineNodes: (string | null)[];
+  /** The step picked on the canvas: its lines are lit. */
+  picked: string | null;
+  /** A line clicked: its step is picked on the canvas. */
+  onLine: (line: number) => void;
 }
 
-/** Lines with their numbers; lines with a mistake are marked. */
-function Lines({ text, bad }: { text: string; bad: Set<number> }) {
+/** Lines with their numbers; lines with a mistake are marked, the picked step's lines are lit,
+ * and a click on a line picks its step. */
+function Lines({
+  text,
+  bad,
+  lineNodes = [],
+  picked = null,
+  onLine,
+}: {
+  text: string;
+  bad: Set<number>;
+  lineNodes?: (string | null)[];
+  picked?: string | null;
+  onLine?: (line: number) => void;
+}) {
+  const box = useRef<HTMLPreElement>(null);
+  useEffect(() => {
+    box.current?.querySelector(".picked-line")?.scrollIntoView({ block: "nearest" });
+  }, [picked]);
   return (
-    <Box component="pre" className="lines" dir="ltr">
-      {text.split("\n").map((l, i) => (
-        <div key={i} className={bad.has(i + 1) ? "bad-line" : undefined}>
-          <span className="ln">{i + 1}</span>
-          <span dir="auto">{l || " "}</span>
-        </div>
-      ))}
+    <Box component="pre" className={onLine ? "lines clickable" : "lines"} dir="ltr" ref={box}>
+      {text.split("\n").map((l, i) => {
+        const marks = [bad.has(i + 1) && "bad-line", picked && lineNodes[i] === picked && "picked-line"].filter(Boolean);
+        return (
+          <div key={i} className={marks.join(" ") || undefined} onClick={onLine ? () => onLine(i + 1) : undefined}>
+            <span className="ln">{i + 1}</span>
+            <span dir="auto">{l || " "}</span>
+          </div>
+        );
+      })}
     </Box>
   );
 }
@@ -101,24 +130,45 @@ function TextTab({
   errors,
   bloc,
   onText,
+  onLive,
+  lineNodes,
+  picked,
+  onLine,
 }: {
   code: string;
   errors: Props["errors"];
   bloc: string | null;
   onText: Props["onText"];
+  onLive: Props["onLive"];
+  lineNodes: Props["lineNodes"];
+  picked: Props["picked"];
+  onLine: Props["onLine"];
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const [check, setCheck] = useState<CheckResult | null>(null);
+  const [liveError, setLiveError] = useState<string | null>(null);
+  const sent = useRef(""); // the text the steps show now
   const { tools, values, parts } = useBlocSources(bloc);
   useEffect(() => {
     if (draft === null) return;
-    const t = setTimeout(() => {
-      api
-        .checkBloc(draft)
-        .then(setCheck)
-        .catch(() => setCheck(null));
+    let alive = true;
+    const timer = setTimeout(async () => {
+      const r = await api.checkBloc(draft).catch(() => null);
+      if (!alive) return;
+      setCheck(r);
+      // only text that checks changes the steps: with a mistake, the last good steps stay
+      if (r?.ok && draft !== sent.current) {
+        sent.current = draft;
+        const error = await onLive(draft);
+        if (alive) setLiveError(error);
+      }
     }, 500);
-    return () => clearTimeout(t);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+    // onLive changes with each step change: only the text starts this
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft]);
   if (draft === null)
     return (
@@ -126,12 +176,17 @@ function TextTab({
         <Button
           size="small"
           startIcon={<EditOutlined />}
-          onClick={() => (setDraft(code), setCheck(null))}
+          onClick={() => {
+            sent.current = code;
+            setDraft(code);
+            setCheck(null);
+            setLiveError(null);
+          }}
           sx={{ position: "absolute", right: 12, top: 8, zIndex: 1 }}
         >
           Edit as code
         </Button>
-        <Lines text={code} bad={new Set(errors.map((e) => e.line))} />
+        <Lines text={code} bad={new Set(errors.map((e) => e.line))} lineNodes={lineNodes} picked={picked} onLine={onLine} />
       </Box>
     );
   return (
@@ -159,18 +214,35 @@ function TextTab({
         >
           Use this text
         </Button>
-        <Button size="small" onClick={() => setDraft(null)}>
+        <Button
+          size="small"
+          onClick={() => {
+            onLive(null); // the steps go back to how they were
+            setDraft(null);
+          }}
+        >
           Cancel
         </Button>
+        {liveError && <Chip size="small" color="error" variant="outlined" label={liveError} />}
         {check &&
           (check.ok ? (
             <Chip size="small" color="success" variant="outlined" label="Looks right" />
           ) : (
-            check.errors
-              .slice(0, 3)
-              .map((e, i) => (
-                <Chip key={i} size="small" color="error" variant="outlined" label={`line ${e.line}: ${e.message}`} />
-              ))
+            <>
+              {check.errors.slice(0, 3).map((e, i) => (
+                <Chip
+                  key={i}
+                  size="small"
+                  color="error"
+                  variant="outlined"
+                  dir="auto"
+                  label={t("line {line}: {message}", { line: e.line, message: e.message })}
+                />
+              ))}
+              <Typography variant="caption" color="text.secondary" dir="auto">
+                {t("The steps show the last text that had no mistake")}
+              </Typography>
+            </>
           ))}
         <Typography variant="caption" color="text.secondary" sx={{ ml: "auto" }}>
           Ctrl+Space: what you can write here · type {"{"} for a value from an earlier step
@@ -493,7 +565,18 @@ export default function BottomPanel(props: Props) {
           {tab === "output" && (
             <RunPanel run={run} onStop={props.onStop} onAnswer={props.onAnswer} onShowStep={props.onShowStep} />
           )}
-          {tab === "text" && <TextTab code={props.code} errors={props.errors} bloc={props.bloc} onText={props.onText} />}
+          {tab === "text" && (
+            <TextTab
+              code={props.code}
+              errors={props.errors}
+              bloc={props.bloc}
+              onText={props.onText}
+              onLive={props.onLive}
+              lineNodes={props.lineNodes}
+              picked={props.picked}
+              onLine={props.onLine}
+            />
+          )}
           {tab === "write" && <WriteTab code={props.code} bloc={props.bloc} onText={props.onText} />}
           {tab === "help" && <HelpTab />}
           {tab === "runs" && <RunsTab bloc={props.bloc} run={run} />}

@@ -12,7 +12,8 @@ The graph:
   an if / for each / try…), "else" (the else if / else of an if), "fails" (if it fails);
 - "define" nodes (functions) start chains of their own; "agent" nodes carry their goal,
   tools and steps as fields;
-- comments are kept as notes on the node below them.
+- comments are kept as notes on the node below them, blank lines as "" notes, and a comment
+  at the end of a line as the node's "after", so the text written back has the same lines.
 """
 
 import hashlib
@@ -34,7 +35,7 @@ from walaa.blocs.lang import (
 )
 
 INDENT = "  "
-HEADER = ("bloc", "about", "when", "input")
+HEADER = ("bloc", "about", "when", "input", "use service")
 # Which handles each kind of node has (besides "next", which every node has but these).
 BODY = {"if", "else if", "else", "for each", "repeat", "while", "try", "if it fails", "define"}
 NO_NEXT = {"else if", "else", "if it fails", "define"}  # where the line after comes from the head
@@ -73,22 +74,25 @@ def quote(text: str) -> str:
 
 
 def read_lines(text: str):
-    """Code lines as nest() wants them, and the comments above (or after) each one."""
-    items, notes, pending = [], {}, []
-    for n, raw in enumerate(text.replace("\r\n", "\n").split("\n"), 1):
+    """Code lines as nest() wants them, the comments and blank lines above each one ("" is a
+    blank line), and the comment at the end of a line."""
+    items, notes, pending, after = [], {}, [], {}
+    lines = text.replace("\r\n", "\n").split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()  # the newline that ends the last line
+    for n, raw in enumerate(lines, 1):
         raw = raw.replace("\t", "    ")
         code = strip_comment(raw).rstrip()
         comment = raw[len(code) :].strip()
         if not code.strip():
-            if comment:
-                pending.append(comment)
+            pending.append(comment)
             continue
         if comment:
-            pending.append(comment)
+            after[n] = raw[len(code) :].rstrip()  # with the spaces before it
         if pending:
             notes[n], pending = pending, []
         items.append((n, len(code) - len(code.lstrip(" ")), code.strip()))
-    return items, notes, pending
+    return items, notes, pending, after
 
 
 def tool_fields(text: str) -> dict | None:
@@ -115,13 +119,16 @@ def agent_fields(text: str, children, notes) -> dict:
         "max": "",
         "model": "",
     }
-    extra = []
+    extra, order = [], []
     for cn, ctext, _ in children:
         extra += notes.get(cn, [])
         for kind, pattern in AGENT_LINES:
             g = re.fullmatch(pattern, ctext, re.IGNORECASE)
             if not g:
                 continue
+            key = "max" if kind == "max steps" else kind  # its name in the fields
+            if key not in order:
+                order.append(key)
             if kind == "goal":
                 fields["goal"] = unquote(g.group(1))
             elif kind == "can":
@@ -133,16 +140,27 @@ def agent_fields(text: str, children, notes) -> dict:
             break
         else:
             fields.setdefault("lines", []).append(ctext)  # kept as written; the check explains it
+    if order != [k for k in AGENT_ORDER if k in order]:
+        fields["order"] = order  # not the usual order: written back as it was
     return fields, extra
+
+
+AGENT_ORDER = ("goal", "can", "model", "max")
+HEADER_ORDER = ("bloc", "about", "use service", "input", "when")
 
 
 def graph_of(text: str) -> dict:
     """Bloc text -> {"nodes", "edges"}. Raises BlocError only when the indentation is broken."""
-    items, notes, tail = read_lines(text)
+    items, notes, tail, after = read_lines(text)
     tree, _ = nest(items)
     nodes, edges = [], []
     owner = {}  # line number in this text -> the node it became (to follow a run of this text)
-    start = {"id": "start", "kind": "start", "fields": {"name": "", "about": "", "when": "", "inputs": []}, "note": []}
+    start = {
+        "id": "start",
+        "kind": "start",
+        "fields": {"name": "", "about": "", "when": "", "inputs": []},
+        "note": [],
+    }
     nodes.append(start)
 
     def add(kind, text, note, fields=None):
@@ -157,6 +175,9 @@ def graph_of(text: str) -> dict:
     def link(source, handle, target):
         edges.append({"id": f"e{len(edges)}", "source": source["id"], "sourceHandle": handle, "target": target["id"]})
 
+    header = []  # the start lines' kinds, in the file's order
+    functions = []  # functions (define) still waiting for the line after them
+
     def chain(branch, top=False):
         """A list of lines -> the first node of its chain (and links the rest)."""
         first = prev = head = None  # head: the if / try whose else / if it fails comes next
@@ -165,8 +186,10 @@ def graph_of(text: str) -> dict:
             note = notes.get(n, [])
             if top and kind in HEADER:
                 owner[n] = "start"
+                if kind not in header:
+                    header.append(kind)
                 f = start["fields"]
-                start["note"] += note
+                start["note"] += note + ([after[n]] if n in after else [])
                 m = re.fullmatch(dict(PATTERNS)[kind], text, re.IGNORECASE)
                 if kind == "bloc":
                     f["name"] = unquote(m.group(1))
@@ -174,12 +197,15 @@ def graph_of(text: str) -> dict:
                     f["about"] = unquote(m.group(1))
                 elif kind == "when":
                     f["when"] = m.group(1).strip()
+                elif kind == "use service":
+                    f.setdefault("services", []).append(m.group(1))
                 else:
                     rest = text[m.end(1) :].strip()  # the default, and its "one of" choices when it has them
                     f["inputs"].append([m.group(1), rest[1:].strip() if rest.startswith("=") else rest])
                 continue
             if kind == "agent":
                 fields, more = agent_fields(text, children, notes)
+                more += [after[cn] for cn, _, _ in children if cn in after]
                 node = add("agent", text, note + more, fields)
                 owner.update({cn: node["id"] for cn, _, _ in children})
                 children = []
@@ -187,6 +213,12 @@ def graph_of(text: str) -> dict:
                 fields = tool_fields(text) if kind == "use tool" else None
                 node = add(kind, text, note, fields)
             owner[n] = node["id"]
+            if n in after:
+                node["after"] = after[n]
+            if top and kind != "define":
+                for fn in functions:
+                    fn["before"] = node["id"]  # written back above this line, where it was
+                functions.clear()
             if children:
                 link(node, "body", chain(children))
             if kind in ("else if", "else") and head is not None and head["kind"] in ("if", "else if"):
@@ -199,6 +231,7 @@ def graph_of(text: str) -> dict:
                 continue
             if kind == "define":
                 if top:
+                    functions.append(node)
                     head = None
                     continue  # a chain of its own
             if prev is not None:
@@ -212,6 +245,10 @@ def graph_of(text: str) -> dict:
     first = chain(tree, top=True)
     if first is not None:
         link(start, "next", first)
+    if header != [k for k in HEADER_ORDER if k in header]:
+        start["fields"]["order"] = header  # not the usual order: written back as it was
+    if header and len(items) > len(header) and not any(not c for v in notes.values() for c in v):
+        start["fields"]["spacing"] = "none"  # no blank line anywhere: none is added either
     return {"version": 1, "nodes": nodes, "edges": edges, "endNote": tail, "lineNodes": {str(k): v for k, v in owner.items()}}
 
 
@@ -219,11 +256,17 @@ def graph_of(text: str) -> dict:
 
 
 def header_lines(f: dict) -> list:
-    out = []
+    out = {k: [] for k in HEADER_ORDER}
     if (f.get("name") or "").strip():
-        out.append(f"bloc {quote(f['name'])}")
+        out["bloc"].append(f"bloc {quote(f['name'])}")
     if (f.get("about") or "").strip():
-        out.append(f"about {quote(f['about'])}")
+        out["about"].append(f"about {quote(f['about'])}")
+    for name in f.get("services") or []:
+        name = str(name or "").strip()
+        if name:
+            if not re.fullmatch(VAR, name):
+                raise GraphError("start", f"a service's name is one word, like pictures (not “{name}”)")
+            out["use service"].append(f"use service {name}")
     for pair in f.get("inputs") or []:
         name, default = (list(pair) + ["", ""])[:2]
         name = str(name or "").strip()
@@ -233,15 +276,16 @@ def header_lines(f: dict) -> list:
             raise GraphError("start", f"an input name is one word, like price_limit (not “{name}”)")
         default = str(default or "").strip()
         if default.startswith(":"):  # a kind: input save: yes/no = no
-            out.append(f"input {name}{default}")
+            out["input"].append(f"input {name}{default}")
         elif re.match(r"(one\s+of|about)\s", default, re.IGNORECASE):  # no default: the first choice
-            out.append(f"input {name} {default}")
+            out["input"].append(f"input {name} {default}")
         else:
-            out.append(f"input {name} = {default}" if default else f"input {name}")
+            out["input"].append(f"input {name} = {default}" if default else f"input {name}")
     when = " ".join(str(f.get("when") or "").split())
     if when:
-        out.append(f"when {when}")
-    return out
+        out["when"].append(f"when {when}")
+    kept = [k for k in f.get("order") or [] if k in out]  # the file's order, when it had its own
+    return [line for k in dict.fromkeys(kept + list(HEADER_ORDER)) for line in out[k]]
 
 
 def line_of(node: dict) -> str:
@@ -268,7 +312,8 @@ def line_of(node: dict) -> str:
                 raise GraphError(node["id"], f"“{into}” isn't a name for the result: one word, like videos")
             line += f" -> {into}"
         return line
-    text = " ".join(str(node.get("text") or "").split())
+    # one line; the spaces inside it stay (a message's "  {r.about}" is the user's)
+    text = re.sub(r"\s*\n\s*", " ", str(node.get("text") or "")).strip()
     if not text:
         raise GraphError(node["id"], "this node is empty: write what it does, or delete it")
     return text
@@ -283,21 +328,41 @@ def agent_lines(node: dict) -> list:
     if into and not re.fullmatch(VAR, into):
         raise GraphError(node["id"], f"“{into}” isn't a name for the answer: one word, like answer")
     head = f"agent {quote(name)}" + (f" -> {into}" if into else "") + ":"
-    body = []
+    part = {}
     if (f.get("goal") or "").strip():
-        body.append(f"goal {quote(f['goal'])}")
+        part["goal"] = f"goal {quote(f['goal'])}"
     can = [" ".join(str(t).lower().split()) for t in f.get("can") or [] if str(t).strip()]
     if can:
-        body.append("can " + ", ".join(dict.fromkeys(can)))
+        part["can"] = "can " + ", ".join(dict.fromkeys(can))
     model = " ".join(str(f.get("model") or "").split())
     if model:
-        body.append(f"model {model}")
+        part["model"] = f"model {model}"
     if str(f.get("max") or "").strip():
-        body.append(f"max steps {int(f['max']) if str(f['max']).strip().isdigit() else f['max']}")
+        part["max"] = f"max steps {int(f['max']) if str(f['max']).strip().isdigit() else f['max']}"
+    kept = [k for k in f.get("order") or [] if k in AGENT_ORDER]  # the file's order, when it had its own
+    body = [part[k] for k in dict.fromkeys(kept + list(AGENT_ORDER)) if k in part]
     body += [str(x) for x in f.get("lines") or []]
     if not body:
         raise GraphError(node["id"], "the agent needs a goal and the tools it can use")
     return [head] + [INDENT + b for b in body]
+
+
+def note_line(c) -> str:
+    """A note as the line it writes: "" stays a blank line, anything else is a comment."""
+    c = str(c or "").rstrip()
+    if not c.strip():
+        return ""
+    return c if c.lstrip().startswith("#") else "# " + c
+
+
+def with_after(line: str, node: dict) -> str:
+    after = str(node.get("after") or "").rstrip()
+    if not after.strip():
+        return line
+    if after[0] in " \t" and after.lstrip().startswith("#"):
+        return line + after  # as it was written
+    after = after.strip()
+    return f"{line}  {after if after.startswith('#') else '# ' + after}"
 
 
 def code_of(graph: dict, line_nodes: list | None = None) -> str:
@@ -360,18 +425,30 @@ def code_of(graph: dict, line_nodes: list | None = None) -> str:
             raise GraphError(t, "a function (define) starts on its own: nothing connects into it")
 
     seen = set()
+    # A graph read from text keeps its blank lines; one made in the editor gets the usual ones.
+    spaced = not any(not str(c or "").strip() for n in nodes for c in n.get("note") or [])
+    spaced = spaced and (start or {}).get("fields", {}).get("spacing") != "none"
 
-    def walk(node_id, depth):
+    above = {}  # line -> the functions written above it (where they were in the file)
+    for n in nodes:
+        if n.get("kind") == "define" and n.get("before") in by_id:
+            above.setdefault(n["before"], []).append(n["id"])
+
+    def walk(node_id, depth, main=False):
         lines = []
         while node_id is not None:
+            for fn in above.pop(node_id, []) if main else []:
+                if fn not in seen:
+                    lines += walk(fn, 0)
             if node_id in seen:
                 raise GraphError(node_id, "these steps go round in a circle: use repeat, while or for each to loop")
             seen.add(node_id)
             node = by_id[node_id]
             pad = INDENT * depth
-            mine = [c if c.startswith("#") else "# " + c for c in node.get("note") or []]
-            mine += agent_lines(node) if node.get("kind") == "agent" else [line_of(node)]
-            lines += [(pad + x, node_id) for x in mine]
+            mine = [note_line(c) for c in node.get("note") or []]
+            code = agent_lines(node) if node.get("kind") == "agent" else [line_of(node)]
+            mine += [with_after(code[0], node)] + code[1:]
+            lines += [(pad + x if x else "", node_id) for x in mine]
             body = out_of.get((node_id, "body"))
             if node.get("kind") in BODY:
                 if body is None:
@@ -385,21 +462,21 @@ def code_of(graph: dict, line_nodes: list | None = None) -> str:
             node_id = out_of.get((node_id, "next"))
         return lines
 
-    text = [(c if c.startswith("#") else "# " + c, "start") for c in start.get("note") or []]
+    text = [(note_line(c), "start") for c in start.get("note") or []]
     text += [(x, "start") for x in header_lines(start.get("fields") or {})]
     first = out_of.get(("start", "next"))
-    body = walk(first, 0) if first else []
+    body = walk(first, 0, main=True) if first else []
     seen.add("start")
     for n in nodes:  # functions: chains of their own, after the main steps
         if n.get("kind") == "define" and n["id"] not in seen:
-            body += [("", None)] + walk(n["id"], 0)
+            body += ([("", None)] if spaced else []) + walk(n["id"], 0)
     left = [n["id"] for n in nodes if n["id"] not in seen]
     if left:
         raise GraphError(left[0], "this step isn't connected: join it to the steps above, or delete it")
-    if text and body:
+    if text and body and spaced:
         text.append(("", None))
     text += body
-    text += [(c if c.startswith("#") else "# " + c, None) for c in graph.get("endNote") or []]
+    text += [(note_line(c), None) for c in graph.get("endNote") or []]
     while text and not text[-1][0]:
         text.pop()
     if line_nodes is not None:

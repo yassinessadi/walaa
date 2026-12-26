@@ -16,7 +16,9 @@ import { drawnOf, logoColor, ToolGlyph } from "../pages/tools/parts";
 export interface StepData extends Record<string, unknown> {
   kind: string;
   text?: string;
-  note: string[];
+  note: string[]; // "" is a blank line above the step, kept so the text keeps its lines
+  after?: string; // the comment at the end of its line
+  before?: string; // a function: the step it is written above
   fields?: StartFields | ToolFields | AgentFields;
   error?: string;
   risky?: boolean;
@@ -55,6 +57,7 @@ const HANDLE_AT: Record<string, { position: Position; style: CSSProperties }> = 
 
 function StepNode({ id, data, selected }: NodeProps<StepNodeType>) {
   const actions = useActions();
+  const comments = [...data.note, data.after ?? ""].filter((c) => c.trim());
   const tool = data.kind === "use tool" ? ((data.fields as { tool?: string } | undefined)?.tool ?? "") : "";
   const logo = tool ? actions?.iconOf?.(tool) : null;
   const Drawn = tool && !logo ? drawnOf(tool) : undefined;
@@ -112,7 +115,7 @@ function StepNode({ id, data, selected }: NodeProps<StepNodeType>) {
         {data.run === "now" && <CircularProgress size={14} thickness={6} />}
         {data.run === "done" && <CheckCircleRounded className="ok" fontSize="small" titleAccess="Done" />}
         {data.error && <ErrorRounded className="bad" fontSize="small" titleAccess="Something to fix" />}
-        {data.note.length > 0 && <ModeCommentOutlined fontSize="small" titleAccess={data.note.join("\n")} />}
+        {comments.length > 0 && <ModeCommentOutlined fontSize="small" titleAccess={comments.join("\n")} />}
       </div>
       {handles.map((h) => (
         <Handle key={h} id={h} type="source" position={HANDLE_AT[h].position} style={HANDLE_AT[h].style} className={`h-${h}`}>

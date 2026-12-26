@@ -33,6 +33,7 @@ import Abilities from "./Abilities";
 import Knowledge from "./Knowledge";
 import { AgentAvatar, LineList, ModelSelect, RULE_IDEAS, Section } from "./parts";
 import TryPanel from "./TryPanel";
+import { useAsk } from "../../components/Confirm";
 
 const EMPTY: AgentForm = {
   title: "",
@@ -64,6 +65,7 @@ tell me "{answer}"
 
 /** Make or change one agent: who it is, how it works (role and rules), what it knows, what it can use, its team. */
 export default function Builder({ name }: { name: string | null }) {
+  const [ask, asking] = useAsk();
   const navigate = useNavigate();
   const say = useNotify();
   const [form, setForm] = useState<AgentForm>(EMPTY);
@@ -222,7 +224,16 @@ export default function Builder({ name }: { name: string | null }) {
     }
   };
   const remove = async () => {
-    if (!name || !window.confirm(`Move ${form.title || name} and its notes to the trash?`)) return;
+    if (
+      !name ||
+      !(await ask({
+        title: `Move ${form.title || name} and its notes to the trash?`,
+        text: "You can bring them back from Settings → Trash.",
+        label: "Move to the trash",
+        danger: true,
+      }))
+    )
+      return;
     try {
       await api.deleteAgent(name);
       setDirty(false);
@@ -245,13 +256,18 @@ export default function Builder({ name }: { name: string | null }) {
       setReading(false);
     }
   };
-  const back = () => {
-    if (!dirty || window.confirm("Leave without saving?")) navigate("/agents");
+  const back = async () => {
+    if (
+      !dirty ||
+      (await ask({ title: "Leave without saving?", text: "Your changes to this agent aren't saved.", label: "Leave" }))
+    )
+      navigate("/agents");
   };
 
   if (!loaded) return <CircularProgress />;
   return (
     <Stack spacing={2.5} sx={{ maxWidth: 1320 }}>
+      {asking}
       <Stack direction="row" spacing={1.5} sx={{ alignItems: "center", flexWrap: "wrap", rowGap: 1 }}>
         <IconButton onClick={back} aria-label="Back to agents">
           <ArrowBackRounded />

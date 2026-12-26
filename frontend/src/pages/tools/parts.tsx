@@ -1,6 +1,5 @@
 import ApiOutlined from "@mui/icons-material/ApiOutlined";
 import DesktopWindowsOutlined from "@mui/icons-material/DesktopWindowsOutlined";
-import ContentCopyOutlined from "@mui/icons-material/ContentCopyOutlined";
 import LinkOutlined from "@mui/icons-material/LinkOutlined";
 import LanguageOutlined from "@mui/icons-material/LanguageOutlined";
 import MovieOutlined from "@mui/icons-material/MovieOutlined";
@@ -24,12 +23,10 @@ import {
   Chip,
   CircularProgress,
   FormControlLabel,
-  IconButton,
   Link,
   Stack,
   Switch,
   TextField,
-  Tooltip,
   Typography,
 } from "@mui/material";
 import { useCallback, useEffect, useRef, useState, type ComponentType } from "react";
@@ -37,6 +34,7 @@ import { api, type Icon, type ToolAction } from "../../api";
 import { messageOf, useNotify } from "../../notify";
 import ChoiceButton from "../../editor/Choices";
 import { t } from "../../i18n";
+import CopyButton from "../../components/CopyButton";
 
 const ICONS: Record<string, ComponentType<{ sx?: object }>> = {
   youtube: YouTube,
@@ -171,14 +169,7 @@ export function CopyLine({ text }: { text: string }) {
       >
         {text}
       </Box>
-      <Tooltip title={t("Copy")}>
-        <IconButton
-          size="small"
-          onClick={() => navigator.clipboard?.writeText(text).then(() => say(t("Copied: paste it in a bloc.")))}
-        >
-          <ContentCopyOutlined sx={{ fontSize: 16 }} />
-        </IconButton>
-      </Tooltip>
+      <CopyButton small text={text} done={t("Copied: paste it in a bloc.")} onDone={say} />
     </Stack>
   );
 }

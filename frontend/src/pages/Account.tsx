@@ -1,4 +1,3 @@
-import ContentCopyOutlined from "@mui/icons-material/ContentCopyOutlined";
 import DeleteOutlineOutlined from "@mui/icons-material/DeleteOutlineOutlined";
 import KeyOutlined from "@mui/icons-material/KeyOutlined";
 import {
@@ -25,6 +24,7 @@ import { useConfirm } from "../components/Confirm";
 import { messageOf, useNotify } from "../notify";
 import { when } from "../words";
 import { t as tr } from "../i18n";
+import CopyButton from "../components/CopyButton";
 
 export const ROLE_TEXT: Record<Role, string> = {
   owner: "Owner: everything, with people, keys and settings",
@@ -196,14 +196,7 @@ export function Tokens({ everyone = false }: { everyone?: boolean }) {
               value={made ?? ""}
               slotProps={{ htmlInput: { readOnly: true, style: { fontFamily: "monospace" } } }}
             />
-            <Tooltip title={tr("Copy")}>
-              <IconButton
-                aria-label={tr("Copy the token")}
-                onClick={() => navigator.clipboard?.writeText(made ?? "").then(() => say(tr("Copied.")))}
-              >
-                <ContentCopyOutlined />
-              </IconButton>
-            </Tooltip>
+            <CopyButton text={made ?? ""} label={tr("Copy the token")} onDone={say} />
           </Stack>
           <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
             {tr("In the Walaa extension: open its popup → Connection → paste it. In a program: send it as the header")}{" "}

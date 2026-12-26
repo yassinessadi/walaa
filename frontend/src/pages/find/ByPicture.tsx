@@ -41,6 +41,7 @@ import {
   type PictureHit,
   type PictureObject,
 } from "../../api";
+import { hostOf, readAsDataUrl, shownPicture } from "../../files";
 import { messageOf, useNotify } from "../../notify";
 import { friendlyError, plural, when } from "../../words";
 import LiveSearch from "./LiveSearch";
@@ -66,24 +67,7 @@ const FINDERS: Record<string, string> = {
   claude: "Claude (the picture goes to Anthropic)",
 };
 
-const host = (u: string) => {
-  try {
-    return new URL(u).host.replace(/^www\./, "");
-  } catch {
-    return "";
-  }
-};
-const shown = (img: string) => (img.startsWith("https://") || img.startsWith("/") ? img : "");
 const linkOf = (h: PictureHit) => (h.url?.startsWith("http") ? h.url : h.where === "folder" ? h.image : "");
-
-function readFile(f: File): Promise<string> {
-  return new Promise((ok, fail) => {
-    const r = new FileReader();
-    r.onload = () => ok(String(r.result));
-    r.onerror = () => fail(new Error("That file couldn't be read."));
-    r.readAsDataURL(f);
-  });
-}
 
 /** The picture, its things (boxes) and the part you draw or pick. */
 function Picker({
@@ -221,7 +205,7 @@ const money = (h: PictureHit) =>
 function Hit({ h, close = 0.83 }: { h: PictureHit; close?: number }) {
   const [broken, setBroken] = useState(false);
   useEffect(() => setBroken(false), [h.image]); // the page's real photo replaced the thumbnail
-  const pic = !broken && shown(h.image);
+  const pic = !broken && shownPicture(h.image);
   const link = linkOf(h);
   const source = h.where === "folder" ? "your folder" : (MATCH[h.match ?? ""] ?? h.where);
   return (
@@ -268,12 +252,12 @@ function Hit({ h, close = 0.83 }: { h: PictureHit; close?: number }) {
       </Box>
       <Box sx={{ p: 1.25, minWidth: 0 }}>
         <Typography variant="body2" sx={{ fontWeight: 600 }} noWrap dir="auto" title={h.title}>
-          {h.title || host(h.url) || "Picture"}
+          {h.title || hostOf(h.url) || "Picture"}
         </Typography>
         <Typography variant="caption" color="text.secondary" noWrap component="div">
           {source}
           {h.round ? ` · round ${h.round}` : ""}
-          {h.url ? ` · ${host(h.url)}` : h.path ? ` · ${h.path}` : ""}
+          {h.url ? ` · ${hostOf(h.url)}` : h.path ? ` · ${h.path}` : ""}
         </Typography>
         {(h.read || h.brand) && (
           <Stack direction="row" sx={{ gap: 0.5, alignItems: "center", flexWrap: "wrap", mt: 0.75 }}>
@@ -444,7 +428,7 @@ export default function ByPicture() {
     if (!f) return;
     if (!f.type.startsWith("image/")) return say("That isn't a picture.", true);
     if (f.size > MAX_BYTES) return say("That picture is bigger than 10 MB.", true);
-    await take({ upload: await readFile(f), name: f.name });
+    await take({ upload: await readAsDataUrl(f), name: f.name });
   }
 
   // A picture from Walaa search ("Find look-alikes"): taken from its address.

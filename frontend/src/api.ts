@@ -8,6 +8,25 @@ export interface StartFields {
   about: string;
   when: string;
   inputs: Pair[];
+  /** use service pictures: values set once, read as pictures.folder */
+  services?: string[];
+}
+
+/** A service: values set once that many blocs use (data/services/<name>.json). */
+export interface ServiceField {
+  key: string;
+  kind: string;
+  value: string;
+  about: string;
+}
+export interface Service {
+  name: string;
+  title: string;
+  about: string;
+  fields: ServiceField[];
+  /** the plugin it came with (saving it makes it yours) */
+  plugin?: string;
+  usedBy?: string[];
 }
 
 export interface ToolFields {
@@ -87,7 +106,12 @@ export interface GraphNode {
   id: string;
   kind: string;
   text?: string;
+  /** The comments and blank lines ("") above the line. */
   note: string[];
+  /** The comment at the end of the line. */
+  after?: string;
+  /** A function (define): the step it is written above, where it was in the file. */
+  before?: string;
   fields?: StartFields | ToolFields | AgentFields;
   position?: { x: number; y: number };
 }
@@ -1562,8 +1586,11 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
         : detail && typeof detail === "object" && "message" in detail
           ? String((detail as { message: unknown }).message)
           : `The server said ${res.status}`;
-    const err = new Error(message) as Error & { node?: string };
+    const err = new Error(message) as Error & { node?: string; changed?: string };
     if (detail && typeof detail === "object" && "node" in detail) err.node = String((detail as { node: unknown }).node);
+    // 409: the file changed since it was opened; this is its version now
+    if (res.status === 409 && detail && typeof detail === "object" && "hash" in detail)
+      err.changed = String((detail as { hash: unknown }).hash);
     throw err;
   }
   return data as T;
@@ -1571,20 +1598,28 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 
 export const api = {
   blocs: () => call<BlocInfo[] | { blocs: BlocInfo[] }>("GET", "/blocs"),
-  graphOf: (name: string) => call<{ name: string; graph: Graph }>("GET", `/blocs/${encodeURIComponent(name)}/graph`),
+  graphOf: (name: string) =>
+    call<{ name: string; graph: Graph; text: string; hash: string }>("GET", `/blocs/${encodeURIComponent(name)}/graph`),
+  /** The saved file's version: it changes when the bloc is saved anywhere (VS Code, an AI, another window). */
+  blocHash: (name: string) => call<{ name: string; hash: string | null }>("GET", `/blocs/${encodeURIComponent(name)}/hash`),
   graphOfText: (text: string) => call<{ graph: Graph }>("POST", "/blocs/graph", { text }),
   code: (graph: Graph) => call<CodeResult>("POST", "/blocs/code", graph),
-  save: (name: string, graph: Graph) =>
-    call<{ name: string; code: string; check: CheckResult; lineNodes: (string | null)[] }>(
+  /** `base`: the version opened; the server refuses (409) when the file changed since. */
+  save: (name: string, graph: Graph, base?: string) =>
+    call<{ name: string; code: string; check: CheckResult; lineNodes: (string | null)[]; hash: string }>(
       "PUT",
       `/blocs/${encodeURIComponent(name)}/graph`,
-      graph,
+      base ? { ...graph, base } : graph,
     ),
   run: (name: string, inputs: Record<string, string>) =>
     call<{ started: boolean; id: string }>("POST", `/blocs/${encodeURIComponent(name)}/run`, { inputs }),
   runState: (id: string) => call<RunState>("GET", `/blocs/runs/${encodeURIComponent(id)}`),
   stop: (id: string) => call<unknown>("POST", `/blocs/runs/${encodeURIComponent(id)}/stop`),
   agents: () => call<SavedAgent[]>("GET", "/agents"),
+  services: () => call<Service[]>("GET", "/services"),
+  saveService: (name: string, s: Pick<Service, "title" | "about" | "fields">) =>
+    call<Service>("PUT", `/services/${encodeURIComponent(name)}`, s),
+  deleteService: (name: string) => call<unknown>("DELETE", `/services/${encodeURIComponent(name)}`),
   agent: (name: string) => call<{ name: string; text: string; check: SavedAgent }>("GET", `/agents/${encodeURIComponent(name)}`),
   refreshAgentSources: (name: string) =>
     call<{ sources: { source: string; file: string; ok: boolean; read?: boolean; error?: string }[] }>(

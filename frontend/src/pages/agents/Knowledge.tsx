@@ -26,6 +26,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type AgentNote, type NoteHit } from "../../api";
 import { messageOf, useNotify } from "../../notify";
+import { useAsk } from "../../components/Confirm";
 
 const KINDS = [".md", ".txt", ".csv", ".json"];
 
@@ -66,6 +67,7 @@ function Marked({ text, question }: { text: string; question: string }) {
 
 /** The agent's knowledge: notes it looks things up in, and a box to see what it would find, as you type. */
 export default function Knowledge({ agent }: { agent: string | null }) {
+  const [ask, asking] = useAsk();
   const say = useNotify();
   const [notes, setNotes] = useState<AgentNote[] | null>(null);
   const [edit, setEdit] = useState<{ file: string; text: string; isNew: boolean } | null>(null);
@@ -119,7 +121,15 @@ export default function Knowledge({ agent }: { agent: string | null }) {
     }
   };
   const remove = async (file: string) => {
-    if (!window.confirm(`Move ${file} to the trash?`)) return;
+    if (
+      !(await ask({
+        title: `Move ${file} to the trash?`,
+        text: "You can bring it back from Settings → Trash.",
+        label: "Move to the trash",
+        danger: true,
+      }))
+    )
+      return;
     try {
       await api.deleteAgentNote(agent, file);
       say(`${file} is in the trash`);
@@ -157,6 +167,7 @@ export default function Knowledge({ agent }: { agent: string | null }) {
 
   return (
     <Stack spacing={2}>
+      {asking}
       <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap", rowGap: 1 }}>
         <Button
           size="small"

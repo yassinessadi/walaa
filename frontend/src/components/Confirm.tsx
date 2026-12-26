@@ -1,5 +1,5 @@
 import { Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle } from "@mui/material";
-import { useState, type ReactNode } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import { t } from "../i18n";
 
 /** "Are you sure?" before something that can't be undone easily. */
@@ -56,4 +56,40 @@ export function useConfirm() {
   }>(null);
   const dialog = req ? <Confirm open {...req} onClose={() => setReq(null)} /> : null;
   return [setReq, dialog] as const;
+}
+
+/** The same question, answered as a promise: `const [ask, dialog] = useAsk(); if (await ask({...})) …`.
+ *  For a step in the middle of other work (leave without saving? replace it?). */
+export function useAsk() {
+  const [req, setReq] = useState<null | {
+    title: string;
+    text: ReactNode;
+    label: string;
+    danger?: boolean;
+    resolve: (ok: boolean) => void;
+  }>(null);
+  const ask = useCallback(
+    (q: { title: string; text: ReactNode; label: string; danger?: boolean }) =>
+      new Promise<boolean>((resolve) => setReq({ ...q, resolve })),
+    [],
+  );
+  const done = (ok: boolean) => {
+    req?.resolve(ok);
+    setReq(null);
+  };
+  const dialog = req ? (
+    <Dialog open onClose={() => done(false)}>
+      <DialogTitle>{t(req.title)}</DialogTitle>
+      <DialogContent>
+        <DialogContentText>{typeof req.text === "string" ? t(req.text) : req.text}</DialogContentText>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={() => done(false)}>{t("Cancel")}</Button>
+        <Button variant="contained" color={req.danger ? "error" : "primary"} onClick={() => done(true)} autoFocus>
+          {t(req.label)}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  ) : null;
+  return [ask, dialog] as const;
 }

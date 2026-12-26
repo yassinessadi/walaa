@@ -196,6 +196,7 @@ def check(files: dict) -> dict:
         "blocs": [],
         "skills": [],
         "tools": [],
+        "services": [],
     }
 
     # connectors: the same checks as Tools → Make a connector
@@ -264,6 +265,14 @@ def check(files: dict) -> dict:
                 "actions": actions,
             }
         )
+    # services: values its blocs share (use service pictures), set once; never passwords or keys
+    from walaa.blocs import services as svc
+
+    for rel in sorted(f for f in files if f.startswith("services/") and f.endswith(".json") and f.count("/") == 1):
+        try:
+            out["services"].append(svc.clean(_json(files, rel), rel[9:-5]))
+        except svc.ServiceError as err:
+            raise PluginError(f"{rel}: {err}") from None
     # blocs: they must read as Bloc (with this plugin's own connectors and tools there while checking)
     with _own_tools(out):
         for rel in sorted(f for f in files if f.startswith("blocs/") and f.endswith(".bloc") and f.count("/") == 1):

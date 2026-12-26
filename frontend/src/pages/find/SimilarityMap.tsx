@@ -2,18 +2,11 @@ import RestartAltOutlined from "@mui/icons-material/RestartAltOutlined";
 import { Alert, Box, Button, Paper, Stack, Typography } from "@mui/material";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { PictureFind } from "../../api";
+import { hostOf, shownPicture } from "../../files";
 import { dragBy, GROUP_COLORS, layoutMap, type Spot } from "./pictureMap";
 
 const W = 900;
 const H = 560;
-const host = (u: string) => {
-  try {
-    return new URL(u).host.replace(/^www\./, "");
-  } catch {
-    return "";
-  }
-};
-const shown = (img: string) => (img.startsWith("https://") || img.startsWith("/") ? img : "");
 
 /**
  * The similarity map: your picture in the middle, look-alikes close, linked pictures together.
@@ -104,12 +97,12 @@ export default function SimilarityMap({ found }: { found: PictureFind }) {
         {placed.map((p) => {
           const { x, y } = pos[p.id] ?? p;
           const color = GROUP_COLORS[p.group % GROUP_COLORS.length];
-          const img = shown(p.image);
+          const img = shownPicture(p.image);
           return (
             <g
               key={p.id}
               role="button"
-              aria-label={p.kind === "you" ? "Your picture" : p.title || host(p.url ?? "")}
+              aria-label={p.kind === "you" ? "Your picture" : p.title || hostOf(p.url ?? "")}
               opacity={near(p.id) ? 1 : 0.3}
               style={{ cursor: dragging === p.id ? "grabbing" : "grab", transition: "opacity .15s" }}
               onMouseEnter={() => !drag.current && setOver(p.id)}
@@ -123,7 +116,7 @@ export default function SimilarityMap({ found }: { found: PictureFind }) {
               }}
             >
               <title>
-                {`${p.kind === "you" ? "Your picture" : p.title || host(p.url ?? "")}${
+                {`${p.kind === "you" ? "Your picture" : p.title || hostOf(p.url ?? "")}${
                   typeof p.score === "number" && p.kind !== "you" ? ` · ${Math.round(p.score * 100)}% alike` : ""
                 }`}
               </title>

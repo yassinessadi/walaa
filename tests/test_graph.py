@@ -83,7 +83,7 @@ def test_the_graph_has_the_shape_of_the_bloc():
     assert out(g, start, "next") == try_["id"] and out(g, try_, "fails") == fails["id"] and out(g, try_, "next") == each["id"]
     if_, elif_, else_ = by_text(g, "if offer"), by_text(g, "else if"), by_text(g, "else:")
     assert out(g, each, "body") == if_["id"] and out(g, if_, "else") == elif_["id"] and out(g, elif_, "else") == else_["id"]
-    assert if_["note"] == ["# a good one"]
+    assert if_["note"] == [] and if_["after"].strip() == "# a good one"  # stays at the end of its line
     agent = next(n for n in g["nodes"] if n["kind"] == "agent")
     assert agent["fields"] == {
         "name": "helper",
@@ -248,7 +248,8 @@ def test_each_line_knows_its_node():
     agent, tell = g["nodes"][1]["id"], g["nodes"][2]["id"]
     assert g["lineNodes"] == {"1": "start", "4": agent, "5": agent, "6": agent, "7": tell}
     result = graph.check_graph(g)
-    assert result["lineNodes"] == ["start", None, agent, agent, agent, agent, tell]  # the comment is a note on the agent
+    # the blank line and the comment are notes on the agent: the same 7 lines come back
+    assert result["lineNodes"] == ["start", agent, agent, agent, agent, agent, tell]
 
 
 def test_following_a_run_and_answering_it(env):

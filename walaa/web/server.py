@@ -3989,6 +3989,8 @@ class Graph(BaseModel):
     nodes: list[dict] = Field(max_length=2000)
     edges: list[dict] = Field(max_length=4000)
     endNote: list[str] = Field([], max_length=200)  # noqa: N815 (the editor's JSON)
+    # The version of the file the editor opened: Save refuses when the file changed since.
+    base: str | None = Field(None, max_length=64)
 
 
 @app.get("/blocs/{name}/values")
@@ -4009,9 +4011,19 @@ def bloc_graph(name: str):
     if text is None:
         raise HTTPException(404, f'No bloc called "{name}"')
     try:
-        return {"name": name, "graph": graph.open_bloc(text, name)}
+        return {"name": name, "graph": graph.open_bloc(text, name), "text": text, "hash": graph.text_hash(text)}
     except bloc.BlocError as err:
         raise bloc_error(err)
+
+
+@app.get("/blocs/{name}/hash")
+def bloc_hash(name: str):
+    """The saved file's version, so an open editor sees when it was changed elsewhere."""
+    from walaa.blocs import graph
+    from walaa.blocs import lang as bloc
+
+    text = bloc.load_text(name)
+    return {"name": name, "hash": graph.text_hash(text) if text is not None else None}
 
 
 @app.post("/blocs/graph")
@@ -4040,7 +4052,13 @@ def save_bloc_graph(name: str, body: Graph):
     from walaa.blocs import graph
     from walaa.blocs import lang as bloc
 
-    result = graph.check_graph(body.model_dump())
+    if body.base is not None:
+        now = bloc.load_text(name)
+        if now is not None and graph.text_hash(now) != body.base:
+            raise HTTPException(
+                409, {"changed": True, "hash": graph.text_hash(now), "message": "This bloc changed outside the editor"}
+            )
+    result = graph.check_graph(body.model_dump(exclude={"base"}))
     if result["code"] is None:
         raise HTTPException(400, {"node": result["node"], "message": result["error"]})
     try:
@@ -4050,7 +4068,13 @@ def save_bloc_graph(name: str, body: Graph):
         raise bloc_error(err)
     if STATE["scheduler"]:
         STATE["scheduler"].sync()
-    return {"name": name, "code": result["code"], "check": check, "lineNodes": result["lineNodes"]}
+    return {
+        "name": name,
+        "code": result["code"],
+        "check": check,
+        "lineNodes": result["lineNodes"],
+        "hash": graph.text_hash(result["code"]),
+    }
 
 
 @app.get("/editor")
@@ -4636,6 +4660,40 @@ def delete_agent(name: str):
             raise HTTPException(404, f'No agent called "{name}"')
     except BlocError as err:
         raise agent_error(err)
+    return {"deleted": name}
+
+
+class ServiceBody(BaseModel):
+    title: str = ""
+    about: str = ""
+    fields: list[dict] = []
+
+
+@app.get("/services")
+def list_services():
+    """Values you set once and many blocs use (use service pictures -> pictures.folder)."""
+    from walaa.blocs import services
+
+    return [{**s, "usedBy": services.used_by(s["name"])} for s in services.all_services()]
+
+
+@app.put("/services/{name}")
+def save_service(name: str, body: ServiceBody):
+    from walaa.blocs import services
+
+    try:
+        return services.save(name, body.model_dump())
+    except services.ServiceError as err:
+        raise HTTPException(400, str(err)) from None
+
+
+@app.delete("/services/{name}")
+def delete_service(name: str):
+    """Moves your service to the trash."""
+    from walaa.blocs import services
+
+    if not services.delete(name):
+        raise HTTPException(404, f"No service of yours called {name}")
     return {"deleted": name}
 
 

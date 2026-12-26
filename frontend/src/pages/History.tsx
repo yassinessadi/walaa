@@ -4,7 +4,6 @@ import {
   Alert,
   Box,
   Button,
-  Chip,
   CircularProgress,
   Collapse,
   IconButton,
@@ -24,15 +23,11 @@ import { api, type BlocRun, type SkillRun } from "../api";
 import ClearRunsDialog from "../components/ClearRunsDialog";
 import Inspect from "./Inspect";
 import { messageOf, useNotify } from "../notify";
+import StatusChip from "../components/StatusChip";
 import { RUN_STATUS, friendlyError, friendlyResult, plural, sourceText, when } from "../words";
 import { t } from "../i18n";
 
 const PAGE = 25;
-
-export function StatusChip({ status }: { status: string }) {
-  const [label, color] = RUN_STATUS[status] ?? [status || "?", "default"];
-  return <Chip size="small" color={color} label={t(label)} sx={{ minWidth: 72 }} />;
-}
 
 /** A picture of the page, opened full size in a new tab. */
 function Shot({ file, label }: { file: string; label: string }) {

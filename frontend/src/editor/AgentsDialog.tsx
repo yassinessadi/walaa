@@ -3,6 +3,7 @@ import { IconButton, Tooltip } from "@mui/material";
 import { useEffect, useState } from "react";
 import { CanChecklist, ModelPicker, canOptions } from "./agentParts";
 import { NAME_RE, api, slug, type AgentForm, type BlocInfo, type Models, type SavedAgent, type Tool } from "../api";
+import { useAsk } from "../components/Confirm";
 
 interface Props {
   agents: SavedAgent[];
@@ -42,9 +43,14 @@ export default function AgentsDialog(props: Props) {
   const [preview, setPreview] = useState<{ text: string; check: SavedAgent } | null>(null);
   const [status, setStatus] = useState("");
   const [dirty, setDirty] = useState(false);
+  const [ask, asking] = useAsk();
 
   const pick = async (agent: string | null) => {
-    if (dirty && !window.confirm("Leave this agent without saving?")) return;
+    if (
+      dirty &&
+      !(await ask({ title: "Leave this agent without saving?", text: "Your changes to it aren't saved.", label: "Leave" }))
+    )
+      return;
     setStatus("");
     setDirty(false);
     setAsText(null);
@@ -127,7 +133,12 @@ export default function AgentsDialog(props: Props) {
     if (
       !name &&
       props.agents.some((a) => a.name === target) &&
-      !window.confirm(`An agent called “${target}” exists. Replace it?`)
+      !(await ask({
+        title: `Replace “${target}”?`,
+        text: "An agent with this name exists: this one takes its place.",
+        label: "Replace",
+        danger: true,
+      }))
     )
       return;
     try {
@@ -142,7 +153,16 @@ export default function AgentsDialog(props: Props) {
   };
 
   const remove = async () => {
-    if (!name || !window.confirm(`Move the agent “${name}” to the trash? Blocs that ask it will say it's missing.`)) return;
+    if (
+      !name ||
+      !(await ask({
+        title: `Move the agent “${name}” to the trash?`,
+        text: "Blocs that ask it will say it's missing. You can bring it back from Settings → Trash.",
+        label: "Move to the trash",
+        danger: true,
+      }))
+    )
+      return;
     try {
       await api.deleteAgent(name);
       setDirty(false);
@@ -164,6 +184,7 @@ export default function AgentsDialog(props: Props) {
   return (
     <div className="modal" onClick={props.onClose}>
       <div className="dialog agents" role="dialog" aria-label="Agents" onClick={(e) => e.stopPropagation()}>
+        {asking}
         <header className="agents-head">
           <div>
             <h2>Agents</h2>

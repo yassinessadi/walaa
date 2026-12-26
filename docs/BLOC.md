@@ -162,6 +162,25 @@ These are Walaa's own steps (the Blocs editor's "How to write" tab lists them al
   starts ("List" is taken as `list`, "yes" as yes). An input with no kind is text as before; given as it is
   to a tool value (`use tool files.find with folder = folder`) it gets that value's list too.
 
+## Services: values set once, shared by many blocs
+
+Like NiFi's parameter contexts. Make a service in the Blocs editor (the box button at the top, or **Services…**
+in a bloc's Start panel): a name like `shop`, and its values, each with a kind (folder, model, text…) and what
+it is for. A bloc says it uses it at its top, then reads its values anywhere a value goes:
+
+```bloc
+bloc "Describe a shop photo"
+use service shop
+input folder: folder = shop.folder         # starts where the service says; you can still pick another
+use tool pictures.describe with path = "{folder}/front.png", model = shop.model -> seen
+```
+
+Change the folder in the service and every bloc that uses it follows. A service is a file,
+`data/services/<name>.json`; a plugin can bring its own (`services/<name>.json` in it), and a service of yours
+with the same name wins. A missing service is a warning when the bloc is checked and stops it when it runs.
+Services keep folders, names and models, never passwords, tokens or keys (Settings keeps those), and `count`
+can't be a key (`shop.count` is how many values the service has).
+
 ## The library
 
 Text:

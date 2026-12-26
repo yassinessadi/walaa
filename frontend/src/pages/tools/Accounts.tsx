@@ -25,6 +25,7 @@ import { api, type AccountSpec, type AccountStatus, type ToolAccount } from "../
 import { messageOf, useNotify } from "../../notify";
 import { CopyLine, ToolIcon } from "./parts";
 import { t } from "../../i18n";
+import { useAsk } from "../../components/Confirm";
 
 /** The sign-in page, asking for these permissions (or the ones a tool needs) on top of what it gave before. */
 export function signInLink(account: string, scopes: string[], tool?: string): string {
@@ -173,14 +174,15 @@ function AccountCard({
   onDeleted: () => void;
 }) {
   const say = useNotify();
+  const [ask, asking] = useAsk();
   const [form, setForm] = useState({ id: "", secret: "" });
   const [busy, setBusy] = useState(false);
   // Google: the permissions a tool here needs. An account you added: every permission in its file.
   const used = a.builtin ? a.permissions.filter((p) => p.tools.length > 0) : a.permissions;
   const [ticked, setTicked] = useState<string[]>(a.permissions.filter((p) => p.tools.length > 0).map((p) => p.scope));
   const remove = async () => {
-    if (!window.confirm(t("Delete your {title} account? Walaa disconnects it and forgets its client.", { title: a.title })))
-      return;
+    const text = t("Delete your {title} account? Walaa disconnects it and forgets its client.", { title: a.title });
+    if (!(await ask({ title: "Delete", text, label: "Delete", danger: true }))) return;
     setBusy(true);
     try {
       await api.deleteAccount(a.name);
@@ -217,6 +219,7 @@ function AccountCard({
 
   return (
     <Paper variant="outlined" sx={{ p: 2 }}>
+      {asking}
       <Stack direction="row" spacing={1.5} sx={{ alignItems: "center", mb: 1.5 }}>
         <ToolIcon name={a.name} icon={a.icon} size={36} />
         <Typography variant="h6" sx={{ flex: 1 }}>

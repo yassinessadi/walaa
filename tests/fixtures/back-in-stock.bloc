@@ -1,0 +1,36 @@
+bloc "Back in stock"
+about "Reads a shop page every hour, finds my city's store in it, asks the AI if that store has the product, and tells me when it does"
+input url = "https://www.ultrapc.ma/les-moyennes-tours/11270-cooler-master-elite-690-black.html"
+input city = "Stock par magasin"
+when every 1 hour
+
+# 1. read the page, one line after the other
+try 2 times:
+  read page "{url}" -> page
+set rows = filter(lines("{page}"), r => len(trim(r)) > 0)
+# 2. only my city's store: its line, then the line under it, which is its stock
+set shop = first_where(rows, r => lower(r) contains "magasin" and lower(r) contains lower(city))
+if not shop:
+  stop "I can't find a store in {city} on this page. Open it: {url}"
+set at = index_of(rows, shop)
+expect at < len(rows) else "Nothing is written under {shop}"
+set status = trim(rows[at + 1])
+# 3. the AI reads only that store's stock, never the other cities
+ask ai "A shop page shows this stock status for one store: '{status}'. Can a customer get the product in that store? Examples: 'Disponible', 'En stock', 'Dernières pièces' (last pieces left) = AVAILABLE. 'Indisponible', 'Rupture de stock', 'Épuisé', 'Sur commande' = SOLDOUT. Anything that is not a stock status = UNKNOWN. Answer with one word only: AVAILABLE, SOLDOUT or UNKNOWN." -> answer
+set verdict = upper(trim("{answer}"))
+# 4. a check on the AI: these words always mean no
+set sold_out = ["indisponible", "rupture", "épuisé", "epuise", "out of stock", "sold out", "unavailable", "نفد", "نفذ", "غير متوفر", "غير متاح"]
+set gone = first_where(sold_out, w => lower(status) contains w)
+# 5. tell me once each time it comes back
+set key = "{url} {city}"
+recall told_for -> before
+if gone or starts(verdict, "SOLDOUT"):
+  if before is key:
+    forget told_for
+  stop "Not in {city} now ({shop}: {status})"
+if not starts(verdict, "AVAILABLE"):
+  stop "I can't tell for {city} ({shop}: {status}). Open it: {url}"
+if before is key:
+  stop "Still in {city} ({status}), I already told you"
+tell me "In stock in {city} ({shop}: {status}): {url}"
+remember told_for = key

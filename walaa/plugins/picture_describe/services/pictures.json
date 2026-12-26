@@ -1,0 +1,9 @@
+{
+  "name": "pictures",
+  "title": "My pictures",
+  "about": "Where your pictures are and the model that describes them: set them once, every picture bloc uses them",
+  "fields": [
+    {"key": "folder", "kind": "folder", "value": "pictures", "about": "The folder your pictures are in (one you allowed in Tools → Files)"},
+    {"key": "model", "kind": "text", "value": "", "about": "The local model that sees pictures (empty: the one chosen in Tools)"}
+  ]
+}

@@ -1,9 +1,10 @@
 bloc "Describe a picture"
 about "Finds a picture by its name in a folder, describes it with the model you pick, and keeps the answer if you ask: the logic of picture_describe.describe"
-input folder: folder = "pictures" about "1. The folder the picture is in (one you allowed in Tools → Files)"
+use service pictures
+input folder: folder = pictures.folder about "1. The folder the picture is in (one you allowed in Tools → Files)"
 input name: picture in folder = "cat" about "2. The picture: pick one in that folder, or words of its name, like cat"
 input question = "" about "3. What you want to know about it (optional)"
-input model = "" about "4. The local model that sees pictures (empty: the one chosen in Tools)"
+input model = pictures.model about "4. The local model that sees pictures (empty: the one chosen in Tools)"
 input save: one of "no", "list", "note", "sheet" about "5. Keep the answer? In a list, a note or a sheet"
 input save_in = "pictures" if save is not "no" about "6. The name of that list, note or sheet"
 

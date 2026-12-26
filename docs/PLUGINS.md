@@ -30,6 +30,7 @@ shop_helper/
   plugin.json          who it is, and the tools it adds
   connectors/*.json    web APIs: the same files as Tools → Make a connector
   blocs/*.bloc         its logic, in Bloc
+  services/*.json      values its blocs share, set once (a folder, a model): see Services in BLOC.md
   skills/<name>/       skills: skill.json and SKILL.md, as Walaa writes them
   icon.svg / icon.png  its picture (optional)
   README.md            what it does and how to set it up, for people

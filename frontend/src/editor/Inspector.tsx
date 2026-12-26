@@ -3,7 +3,7 @@ import DeleteOutlineOutlined from "@mui/icons-material/DeleteOutlineOutlined";
 import { Button, IconButton, Tooltip } from "@mui/material";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "../api";
-import type { AgentFields, BlocInfo, Pair, StartFields, Tool, ToolFields, Models, SavedAgent } from "../api";
+import type { AgentFields, BlocInfo, Pair, StartFields, Tool, ToolFields, Models, SavedAgent, Service } from "../api";
 import type { StepData, StepNodeType } from "./StepNode";
 import { CanChecklist, ModelPicker, canOptions, modelFromLine, modelToLine } from "./agentParts";
 import type { ValueShape } from "./code/blocLang";
@@ -30,6 +30,9 @@ interface Props {
   bloc: string | null;
   /** The inputs with a ▾ list (from the bloc's check). */
   picks?: string[];
+  /** The services there are (use service shop -> shop.folder), and opening their window. */
+  services?: Service[];
+  onServices?: () => void;
 }
 
 const WHEN = ["", "daily at 09:00", "every 30 minutes", "every hour", "weekdays at 08:00", "mondays at 10:00"];
@@ -233,8 +236,18 @@ function InputsBox(props: { inputs: Pair[]; onChange: (p: Pair[]) => void; code:
   );
 }
 
-function StartForm(props: { f: StartFields; onChange: (f: StartFields) => void; code: string; picks: string[] }) {
+function StartForm(props: {
+  f: StartFields;
+  onChange: (f: StartFields) => void;
+  code: string;
+  picks: string[];
+  services: Service[];
+  onServices?: () => void;
+}) {
   const { f, onChange } = props;
+  const using = f.services ?? [];
+  const toggle = (name: string) =>
+    onChange({ ...f, services: using.includes(name) ? using.filter((n) => n !== name) : [...using, name] });
   return (
     <>
       <Field label="Name">
@@ -254,6 +267,35 @@ function StartForm(props: { f: StartFields; onChange: (f: StartFields) => void; 
           ))}
         </datalist>
       </Field>
+      <div className="field">
+        <span className="field-label">
+          Services it uses
+          <Info text="Values set once (a folder, a model) that many blocs share: this bloc reads them as shop.folder. Change the service and every bloc follows." />
+        </span>
+        <div className="service-chips">
+          {props.services.map((s) => (
+            <button
+              key={s.name}
+              className={`service-chip${using.includes(s.name) ? " on" : ""}`}
+              title={s.fields.map((x) => `${s.name}.${x.key} = ${x.value}`).join("\n")}
+              onClick={() => toggle(s.name)}
+            >
+              {using.includes(s.name) ? "✓ " : "+ "}
+              {s.title || s.name}
+            </button>
+          ))}
+          {using
+            .filter((n) => !props.services.some((s) => s.name === n))
+            .map((n) => (
+              <button key={n} className="service-chip on missing" title="Not on this computer yet" onClick={() => toggle(n)}>
+                ⚠ {n}
+              </button>
+            ))}
+          <button className="small" onClick={props.onServices}>
+            {props.services.length ? "Services…" : "Make a service…"}
+          </button>
+        </div>
+      </div>
       <Field label="Inputs" hint="Values you give when you run it: give each a kind, and what it is for (shown as ⓘ).">
         <InputsBox inputs={f.inputs} onChange={(inputs) => onChange({ ...f, inputs })} code={props.code} picks={props.picks} />
       </Field>
@@ -266,14 +308,22 @@ interface Source {
   name: string;
   what: string;
 }
-function sourcesBefore(code: string, line: number): Source[] {
+function sourcesBefore(code: string, line: number, services: Service[] = []): Source[] {
+  const used = [...(code ?? "").matchAll(/^\s*use\s+service\s+([A-Za-z_]\w*)\s*$/gim)].map((m) => m[1]);
+  const fromServices: Source[] = used.flatMap((name) =>
+    (services.find((s) => s.name === name)?.fields ?? []).map((f) => ({
+      name: `${name}.${f.key}`,
+      what: `service ${name} · ${f.value || "empty"}${f.about ? ` · ${f.about}` : ""}`,
+    })),
+  );
   const inputs = inputsIn(code);
   const names = namesBefore(code, line || Number.MAX_SAFE_INTEGER).filter((n) => n.line > 0);
   const out: Source[] = names.map((n) => {
     const s = inputs.get(n.name);
     return { name: n.name, what: s ? `input · ${s.kind}${s.about ? ` · ${s.about}` : ""}` : `from line ${n.line}` };
   });
-  return out.sort((a, b) => Number(!inputs.has(a.name)) - Number(!inputs.has(b.name)));
+  out.sort((a, b) => Number(!inputs.has(a.name)) - Number(!inputs.has(b.name)));
+  return [...out, ...fromServices];
 }
 
 /** n8n-like fields: each on its own row, its name and ⓘ above, fixed text or ⇢ a value from before. */
@@ -283,10 +333,11 @@ function ParamRows(props: {
   descriptions?: Record<string, string>;
   code: string;
   line: number;
+  services?: Service[];
   pick?: (key: string, pairs: Pair[], set: (v: string) => void) => ReactNode;
 }) {
   const [menu, setMenu] = useState<number | null>(null);
-  const sources = sourcesBefore(props.code, props.line);
+  const sources = sourcesBefore(props.code, props.line, props.services);
   const inputs = inputsIn(props.code);
   const known = new Map(sources.map((s) => [s.name, s]));
   const set = (i: number, v: string) => props.onChange(props.pairs.map((p, j) => (j === i ? [p[0], v] : p)));
@@ -295,7 +346,7 @@ function ParamRows(props: {
       {props.pairs.map(([key, value], i) => {
         const bare = value.trim();
         const head = bare.split(".")[0];
-        const linked = /^[A-Za-z_][\w.]*$/.test(bare) && known.has(head) ? known.get(head)! : null;
+        const linked = /^[A-Za-z_][\w.]*$/.test(bare) ? (known.get(bare) ?? known.get(head) ?? null) : null;
         const same = linked ? null : sameAsInput(value, inputs);
         return (
           <div className="param" key={i}>
@@ -369,12 +420,14 @@ function ToolForm({
   onChange,
   code,
   line,
+  services,
 }: {
   f: ToolFields;
   tools: Tool[];
   onChange: (f: ToolFields) => void;
   code: string;
   line: number;
+  services?: Service[];
 }) {
   const tool = tools.find((t) => t.name === f.tool);
   const action = tool?.actions.find((a) => a.name === f.action);
@@ -411,6 +464,7 @@ function ToolForm({
       {action?.risky && <p className="warn">This action asks you before it runs.</p>}
       <Field label="Values" hint='Fixed text goes in "quotes". ⇢ uses an input or what an earlier step gave, so you set it once.'>
         <ParamRows
+          services={services}
           pairs={f.values}
           onChange={(values) => onChange({ ...f, values })}
           code={code}
@@ -550,6 +604,8 @@ export default function Inspector(props: Props) {
   const target = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   if (!node) return null;
   const d = node.data;
+  const firstComment = d.note.findIndex((c) => c.trim());
+  const blanks = firstComment === -1 ? d.note.length : firstComment; // the blank lines above the step
   const step = STEPS.find((s) => s.kind === d.kind);
   return (
     <aside className="inspector">
@@ -595,6 +651,8 @@ export default function Inspector(props: Props) {
             onChange={(fields) => onChange({ fields })}
             code={props.code ?? ""}
             picks={props.picks ?? []}
+            services={props.services ?? []}
+            onServices={props.onServices}
           />
         )}
         {d.kind === "use tool" && d.fields && (
@@ -604,6 +662,7 @@ export default function Inspector(props: Props) {
             onChange={(fields) => onChange({ fields })}
             code={props.code ?? ""}
             line={props.line}
+            services={props.services}
           />
         )}
         {d.kind === "agent" && (
@@ -639,8 +698,11 @@ export default function Inspector(props: Props) {
           <textarea
             dir="auto"
             rows={2}
-            value={d.note.join("\n")}
-            onChange={(e) => onChange({ note: e.target.value ? e.target.value.split("\n") : [] })}
+            value={d.note.slice(blanks).join("\n")}
+            // the blank lines above the step stay as they are
+            onChange={(e) =>
+              onChange({ note: [...d.note.slice(0, blanks), ...(e.target.value ? e.target.value.split("\n") : [])] })
+            }
           />
         </Field>
         {d.kind !== "start" && (
