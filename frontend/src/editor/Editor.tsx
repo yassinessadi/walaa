@@ -962,11 +962,12 @@ export default function Editor() {
     if (result?.node) setNodes((all) => all.map((n) => ({ ...n, selected: n.id === result.node })));
   };
 
-  /** Where an input starts in the Run window: shop.folder is the value the service has now. */
+  /** Where an input starts in the Run window: shop.folder is the value the service has now
+   * (every service is known to every bloc). */
   const shownStart = (raw: string) => {
     const v = startOf(raw);
     const m = /^([A-Za-z_]\w*)\.(\w+)$/.exec(v);
-    if (!m || !(start?.services ?? []).includes(m[1])) return v;
+    if (!m || !services.some((s) => s.name === m[1])) return v;
     return services.find((s) => s.name === m[1])?.fields.find((f) => f.key === m[2])?.value ?? "";
   };
 
@@ -1309,16 +1310,7 @@ export default function Editor() {
         <QuickAdd anchor={quick?.anchor ?? null} items={items} onPick={pickQuick} onClose={() => setQuick(null)} />
 
         {showServices && (
-          <ServicesDialog
-            services={services}
-            onClose={() => setShowServices(false)}
-            onChanged={refreshServices}
-            onUse={(svc) => {
-              setShowServices(false);
-              if (start && !(start.services ?? []).includes(svc))
-                change("start", { fields: { ...start, services: [...(start.services ?? []), svc] } });
-            }}
-          />
+          <ServicesDialog services={services} onClose={() => setShowServices(false)} onChanged={refreshServices} />
         )}
 
         {showAgents && (

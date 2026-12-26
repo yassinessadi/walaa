@@ -156,8 +156,23 @@ def delete(name: str) -> bool:
     return False
 
 
+def read_in(text: str, names: list | None = None) -> list:
+    """The services a bloc reads, as pictures.folder, with or without “use service” (every
+    service on this computer is known to every bloc). A tool's name (use tool pictures.describe)
+    and comments don't count."""
+    from walaa.blocs.lang import strip_comment
+
+    if names is None:
+        names = [s["name"] for s in all_services()]
+    code = "\n".join(
+        re.sub(r"\buse\s+tool\s+\w+\.\w+", "", strip_comment(x), flags=re.IGNORECASE)
+        for x in text.replace("\r\n", "\n").split("\n")
+    )
+    return [n for n in names if re.search(r"(?<![\w.])" + re.escape(n) + r"\.\w", code)]
+
+
 def used_by(name: str) -> list:
-    """The saved blocs that say use service <name>."""
+    """The saved blocs that read the service <name> (pictures.folder, or use service pictures)."""
     from walaa.blocs import lang as bloc
 
     out = []
@@ -166,6 +181,7 @@ def used_by(name: str) -> list:
             text = p.read_text(encoding="utf-8")
         except OSError:
             continue
-        if re.search(r"^\s*use\s+service\s+" + re.escape(name) + r"\s*$", text, re.MULTILINE | re.IGNORECASE):
+        said = re.search(r"^\s*use\s+service\s+" + re.escape(name) + r"\s*$", text, re.MULTILINE | re.IGNORECASE)
+        if said or read_in(text, [name]):
             out.append(p.stem)
     return out

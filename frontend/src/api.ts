@@ -8,7 +8,7 @@ export interface StartFields {
   about: string;
   when: string;
   inputs: Pair[];
-  /** use service pictures: values set once, read as pictures.folder */
+  /** The bloc's "use service x" lines (older blocs): no longer needed, every bloc reads pictures.folder. */
   services?: string[];
 }
 

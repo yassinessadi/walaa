@@ -92,3 +92,36 @@ def test_a_plugin_brings_a_service_and_yours_wins(tmp_path):
                 "services/bad.json": b'{"fields": [{"key": "password", "value": "x"}]}',
             }
         )
+
+
+GLOBAL = 'bloc "g"\ninput folder: folder = shop.folder\ntell me "{folder} {shop.model}"\n'
+
+
+def test_every_service_is_known_to_every_bloc_without_use_service():
+    assert not bloc.check(GLOBAL)["ok"]  # no service shop on this computer: shop is an unknown name
+    services.save("shop", SHOP)
+    got = bloc.check(GLOBAL)
+    assert got["ok"] and not got["warnings"] and got["services"] == ["shop"]
+    assert got["inputs"]["folder"] == "pics/shop"  # the Run window starts it where the service is
+    told = []
+    r = bloc.Run(GLOBAL, "g", {}, stop_event=None)
+    r.tools.tell = told.append
+    assert r.start()[0] == "done" and told == ["pics/shop qwen2.5:7b"]
+    assert bloc.check(TEXT)["ok"]  # “use service” still works
+    # a name of the bloc's own wins: an input called shop is that input, not the service
+    own = 'bloc "o"\ninput shop = "mine"\ntell me "{shop}"\n'
+    got = bloc.check(own)
+    assert got["ok"] and got["services"] == []
+    # a tool with the same name as a service isn't the service
+    services.save("pictures", {"fields": [{"key": "folder", "value": "x"}]})
+    tool = 'bloc "t"\nuse tool pictures.describe with path = "a.png" -> seen\nreturn seen\n'
+    assert bloc.check(tool)["services"] == []
+    assert services.read_in("# shop.folder in a comment\nset x = 1\n") == []
+
+
+def test_used_by_finds_blocs_that_read_a_service_without_use_service():
+    services.save("shop", SHOP)
+    bloc.save_text("global-reader", GLOBAL)
+    bloc.save_text("says-it", TEXT)
+    bloc.save_text("other", 'bloc "x"\ntell me "hi"\n')
+    assert services.used_by("shop") == ["global-reader", "says-it"]

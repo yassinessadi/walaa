@@ -29,8 +29,6 @@ interface Props {
   services: Service[];
   onClose: () => void;
   onChanged: () => void;
-  /** Add "use service <name>" to the bloc open now. */
-  onUse?: (name: string) => void;
   start?: string | null;
 }
 
@@ -145,7 +143,7 @@ export default function ServicesDialog(props: Props) {
               value={form.name}
               disabled={!isNew}
               onChange={(e) => setForm({ ...form, name: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, "_") })}
-              helperText={isNew ? "Like shop: a bloc says use service shop" : `use service ${form.name}`}
+              helperText={isNew ? "Like shop: every bloc reads its values as shop.folder" : `Every bloc reads ${form.name}.<key>`}
               slotProps={{ htmlInput: { className: "mono" } }}
               sx={{ width: 220 }}
             />
@@ -235,7 +233,6 @@ export default function ServicesDialog(props: Props) {
                 {sure ? "Sure? Move to the trash" : "Delete"}
               </Button>
             )}
-            {!isNew && props.onUse && <Button onClick={() => props.onUse?.(form.name)}>Use in this bloc</Button>}
             <Button variant="contained" disableElevation onClick={save}>
               Save
             </Button>

@@ -30,7 +30,7 @@ input item = "PS5"
 input city = "Rabat"
 
 find "used {item} in {city}" -> offers
-if {offers.count} is 0:
+if offers.count is 0:
   stop "No offers today"
 tell me "{offers.count} offers. Cheapest pick: {offers.first.title} at {offers.first.price}"
 ```
@@ -38,6 +38,11 @@ tell me "{offers.count} offers. Cheapest pick: {offers.first.title} at {offers.f
 Blocs can search the web, run your skills, use any tool, ask an AI or an **agent**, wait for your check ("let me check"), repeat, retry, and run on a schedule. The AI can also write one for you from a sentence.
 
 ![The blocs editor: steps on a canvas, the same bloc as text below](docs/images/editor-dark.png)
+
+How a bloc goes from text to a run: the editor keeps the text and the steps the same bloc, the language checks
+it before it runs, and risky steps wait for your OK. Everything a bloc can say is in [docs/BLOC.md](docs/BLOC.md).
+
+![How a Walaa bloc runs: you write it as text or steps, Walaa checks it, runs each step with the web, your AI, skills, tools, agents and services, asks you before risky steps, and gives you a message, files and the run in History](docs/images/bloc-language.png)
 
 ### Needs you: you decide
 

@@ -1044,6 +1044,16 @@ def known_names(body, inputs=(), functions=None):
             )
 
 
+def services_read(text: str) -> list:
+    """The services on this computer this text reads, as pictures.folder (see services.read_in)."""
+    try:
+        from walaa.blocs import services
+
+        return services.read_in(text)
+    except Exception:  # noqa: BLE001 (no services folder, a bad file: no services)
+        return []
+
+
 def parse(text: str) -> dict:
     """Text -> a checked program. Raises BlocError with the line number."""
     if len(text) > 100_000:
@@ -1072,6 +1082,10 @@ def parse(text: str) -> dict:
             if s["name"] in imports or s["name"] in functions or s["name"] in services:
                 raise BlocError(s["line"], f"{s['name']} is used twice: one service, one name")
             services.append(s["name"])
+    # Every service on this computer is known to every bloc (pictures.folder), without “use service”;
+    # a name of the bloc's own (an input, an import, a function) wins over a service with that name.
+    own = {*imports, *functions, *(s["var"] for s in body if s["kind"] == "input")}
+    services += [n for n in services_read(text) if n not in services and n not in own]
     known_names(body, inputs=[*imports, *services], functions=functions)
     check_calls(body, functions)
     program = {

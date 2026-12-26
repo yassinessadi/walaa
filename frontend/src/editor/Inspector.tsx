@@ -245,9 +245,9 @@ function StartForm(props: {
   onServices?: () => void;
 }) {
   const { f, onChange } = props;
-  const using = f.services ?? [];
-  const toggle = (name: string) =>
-    onChange({ ...f, services: using.includes(name) ? using.filter((n) => n !== name) : [...using, name] });
+  const said = f.services ?? []; // older blocs say "use service shop"; it is no longer needed
+  const reads = servicesRead(props.code, props.services);
+  const drop = (name: string) => onChange({ ...f, services: said.filter((n) => n !== name) });
   return (
     <>
       <Field label="Name">
@@ -270,24 +270,30 @@ function StartForm(props: {
       <div className="field">
         <span className="field-label">
           Services it uses
-          <Info text="Values set once (a folder, a model) that many blocs share: this bloc reads them as shop.folder. Change the service and every bloc follows." />
+          <Info text="Values set once (a folder, a model) that every bloc can read, as shop.folder: pick them with ⇢ in a step. Change the service and every bloc follows." />
         </span>
         <div className="service-chips">
-          {props.services.map((s) => (
-            <button
-              key={s.name}
-              className={`service-chip${using.includes(s.name) ? " on" : ""}`}
-              title={s.fields.map((x) => `${s.name}.${x.key} = ${x.value}`).join("\n")}
-              onClick={() => toggle(s.name)}
-            >
-              {using.includes(s.name) ? "✓ " : "+ "}
-              {s.title || s.name}
-            </button>
-          ))}
-          {using
+          {props.services
+            .filter((s) => reads.includes(s.name))
+            .map((s) => (
+              <button
+                key={s.name}
+                className="service-chip on"
+                title={s.fields.map((x) => `${s.name}.${x.key} = ${x.value}`).join("\n")}
+                onClick={props.onServices}
+              >
+                ✓ {s.title || s.name}
+              </button>
+            ))}
+          {said
             .filter((n) => !props.services.some((s) => s.name === n))
             .map((n) => (
-              <button key={n} className="service-chip on missing" title="Not on this computer yet" onClick={() => toggle(n)}>
+              <button
+                key={n}
+                className="service-chip on missing"
+                title="Not on this computer yet: click to remove it"
+                onClick={() => drop(n)}
+              >
                 ⚠ {n}
               </button>
             ))}
@@ -308,16 +314,28 @@ interface Source {
   name: string;
   what: string;
 }
+/** The services this bloc's text reads, as shop.folder (a tool, like use tool pictures.describe, isn't one). */
+function servicesRead(code: string, services: Service[]): string[] {
+  const text = (code ?? "")
+    .split("\n")
+    .map((l) => l.replace(/#.*$/, "").replace(/\buse\s+tool\s+\w+\.\w+/gi, ""))
+    .join("\n");
+  return services.map((s) => s.name).filter((n) => new RegExp(`(?<![\\w.])${n}\\.\\w`).test(text));
+}
+
 function sourcesBefore(code: string, line: number, services: Service[] = []): Source[] {
-  const used = [...(code ?? "").matchAll(/^\s*use\s+service\s+([A-Za-z_]\w*)\s*$/gim)].map((m) => m[1]);
-  const fromServices: Source[] = used.flatMap((name) =>
-    (services.find((s) => s.name === name)?.fields ?? []).map((f) => ({
-      name: `${name}.${f.key}`,
-      what: `service ${name} · ${f.value || "empty"}${f.about ? ` · ${f.about}` : ""}`,
-    })),
-  );
   const inputs = inputsIn(code);
   const names = namesBefore(code, line || Number.MAX_SAFE_INTEGER).filter((n) => n.line > 0);
+  // every service is known to every bloc; a name of the bloc's own wins
+  const own = new Set([...inputs.keys(), ...names.map((n) => n.name)]);
+  const fromServices: Source[] = services
+    .filter((s) => !own.has(s.name))
+    .flatMap((s) =>
+      s.fields.map((f) => ({
+        name: `${s.name}.${f.key}`,
+        what: `service ${s.name} · ${f.value || "empty"}${f.about ? ` · ${f.about}` : ""}`,
+      })),
+    );
   const out: Source[] = names.map((n) => {
     const s = inputs.get(n.name);
     return { name: n.name, what: s ? `input · ${s.kind}${s.about ? ` · ${s.about}` : ""}` : `from line ${n.line}` };
