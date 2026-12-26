@@ -1182,6 +1182,8 @@ export interface WatchSession {
   steps: { text: string; value?: string; private?: boolean }[];
   /** A step a run asked you to show: answered where the run asked, not on this screen. */
   lesson?: boolean;
+  /** Paused in the side panel: nothing is recorded until you press Continue. */
+  paused?: boolean;
 }
 
 /** What Find by picture can use on this PC. */

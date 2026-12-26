@@ -34,3 +34,5 @@ export const DRIVE_VERSION = "0.11.0";
 
 /** "Let Walaa try it in my Chrome" needs this version of the extension. */
 export const TRY_VERSION = "0.12.0";
+/** The side panel that shows each step beside your tab while you show a task. */
+export const PANEL_VERSION = "0.14.0";

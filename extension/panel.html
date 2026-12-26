@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Walaa</title>
+    <style>
+      :root {
+        --page: #f4f5f8;
+        --card: #ffffff;
+        --line: #e3e5ec;
+        --control: #c9cdd8;
+        --text: #12141a;
+        --soft: #3d4250;
+        --label: #5c6273;
+        --main: #5b4bff;
+        --main-text: #ffffff;
+        --selected: #eceaff;
+        --ok: #2e7d32;
+        --asks: #9a5b00;
+        --problem: #b3261e;
+        color-scheme: light dark;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --page: #0c0e14;
+          --card: #141821;
+          --line: #262b36;
+          --control: #3a4050;
+          --text: #ffffff;
+          --soft: #c9ceda;
+          --label: #a7aebd;
+          --main: #8f8ff7;
+          --main-text: #14121f;
+          --selected: #23243d;
+          --ok: #7fd083;
+          --asks: #ffc069;
+          --problem: #ff9a8f;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--page);
+        color: var(--text);
+        font:
+          15px/1.5 Inter,
+          system-ui,
+          "Segoe UI",
+          sans-serif;
+      }
+      main {
+        padding: 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      h1,
+      h2 {
+        font-family: "Space Grotesk", Inter, system-ui, sans-serif;
+        margin: 0;
+      }
+      h1 {
+        font-size: 19px;
+      }
+      h2 {
+        font-size: 16px;
+      }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        padding: 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .row {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .row > button {
+        flex: 1 1 120px;
+      }
+      label {
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--label);
+        display: block;
+        margin-bottom: 4px;
+      }
+      input {
+        width: 100%;
+        font: inherit;
+        min-height: 44px;
+        padding: 9px 10px;
+        border: 1px solid var(--control);
+        border-radius: 10px;
+        background: var(--card);
+        color: var(--text);
+      }
+      button {
+        font: inherit;
+        font-weight: 600;
+        min-height: 44px;
+        padding: 8px 14px;
+        border-radius: 12px;
+        cursor: pointer;
+        border: 1px solid var(--control);
+        background: transparent;
+        color: var(--text);
+      }
+      button.main {
+        background: var(--main);
+        color: var(--main-text);
+        border-color: var(--main);
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      :focus-visible {
+        outline: 3px solid var(--main);
+        outline-offset: 2px;
+      }
+      .hint {
+        font-size: 13px;
+        color: var(--label);
+        margin: 0;
+      }
+      .soft {
+        color: var(--soft);
+        margin: 0;
+      }
+      .problem {
+        color: var(--problem);
+        margin: 0;
+      }
+      .status {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-weight: 600;
+      }
+      .dot {
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        background: var(--problem);
+        flex: none;
+      }
+      .paused .dot {
+        background: var(--asks);
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        .watching .dot {
+          animation: pulse 1.6s ease-in-out infinite;
+        }
+      }
+      @keyframes pulse {
+        50% {
+          opacity: 0.35;
+        }
+      }
+      ol {
+        margin: 0;
+        padding-inline-start: 22px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      li {
+        overflow-wrap: anywhere;
+      }
+      .tag {
+        display: inline-block;
+        font-size: 12px;
+        font-weight: 600;
+        border-radius: 999px;
+        padding: 1px 8px;
+        margin-inline-start: 6px;
+        border: 1px solid currentColor;
+      }
+      .tag.asks {
+        color: var(--asks);
+      }
+      .tag.varies {
+        color: var(--main);
+      }
+      .tag.private {
+        color: var(--ok);
+      }
+      .ask {
+        border-color: var(--main);
+        background: var(--selected);
+      }
+      .private-note {
+        display: flex;
+        gap: 8px;
+        align-items: flex-start;
+        color: var(--ok);
+        font-size: 13px;
+        margin: 0;
+      }
+      .sr {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+      }
+      [hidden] {
+        display: none !important;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1 data-t="Show Walaa once">Show Walaa once</h1>
+
+      <section id="off" class="card" hidden>
+        <p class="problem" id="offWhy" data-t="Walaa isn't answering. Start Walaa on this computer, then try again.">
+          Walaa isn't answering. Start Walaa on this computer, then try again.
+        </p>
+        <button id="retry" data-t="Try again">Try again</button>
+      </section>
+
+      <section id="idle" class="card" hidden>
+        <p class="hint" id="teachOff" hidden data-t="Teaching in Chrome is turned off in Walaa (Tools → Sites & extension).">
+          Teaching in Chrome is turned off in Walaa (Tools → Sites &amp; extension).
+        </p>
+        <div id="idleForm">
+          <div>
+            <label for="task" data-t="Task">Task</label>
+            <input id="task" dir="auto" maxlength="80" />
+          </div>
+          <div style="margin-top: 10px">
+            <label for="hosts" data-t="Only on these sites">Only on these sites</label>
+            <input id="hosts" dir="ltr" placeholder="shop.example.com" />
+          </div>
+          <p class="hint" id="planHint" hidden style="margin-top: 6px" data-t="Filled in from Walaa.">Filled in from Walaa.</p>
+          <button id="start" class="main" style="width: 100%; margin-top: 12px" data-t="Start watching">Start watching</button>
+        </div>
+      </section>
+
+      <section id="watch" class="card" hidden aria-labelledby="statusText">
+        <div class="status" id="status">
+          <span class="dot" aria-hidden="true"></span>
+          <h2 id="statusText" role="status">Watching you</h2>
+        </div>
+        <p class="soft" id="where"></p>
+        <p class="private-note">
+          <span aria-hidden="true">🔒</span>
+          <span data-t="I never record passwords, card numbers or codes. Send, Pay and Delete always ask you first when it runs.">
+            I never record passwords, card numbers or codes. Send, Pay and Delete always ask you first when it runs.
+          </span>
+        </p>
+        <button id="pause" style="width: 100%">Pause</button>
+      </section>
+
+      <section id="question" class="card ask" hidden aria-live="polite">
+        <h2 data-t="Is this different each time?">Is this different each time?</h2>
+        <p class="soft" id="questionWhat" dir="auto"></p>
+        <div class="row">
+          <button id="variesYes" class="main" data-t="Yes, it changes">Yes, it changes</button>
+          <button id="variesNo" data-t="No, always the same">No, always the same</button>
+        </div>
+      </section>
+
+      <section id="stepsCard" class="card" hidden>
+        <h2 data-t="What I learned">What I learned</h2>
+        <p class="hint" id="noSteps" data-t="Do the task the way you always do. Each step appears here.">
+          Do the task the way you always do. Each step appears here.
+        </p>
+        <ol id="steps" aria-live="polite"></ol>
+        <div class="row">
+          <button id="undo" data-t="Undo last step">Undo last step</button>
+          <button id="done" class="main" data-t="I'm done">I'm done</button>
+        </div>
+      </section>
+
+      <section id="saved" class="card" hidden aria-live="polite">
+        <p class="soft" id="savedText"></p>
+        <button id="openWalaa" class="main" data-t="Back to Walaa">Back to Walaa</button>
+      </section>
+
+      <p class="problem" id="msg" role="alert" hidden></p>
+    </main>
+    <script src="panel.js"></script>
+  </body>
+</html>

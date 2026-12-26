@@ -155,19 +155,63 @@
     return null;
   }
 
+  // Never kept: passwords, card numbers and codes (one-time codes, CVC, PIN).
+  const CODE_WORDS = /otp|one.?time|verif|2fa|mfa|totp|cvc|cvv|csc|security.?code|\bpin\b|card.?num|cc.?num|iban/i;
   const isSecret = (el) => {
     const type = (el.type || "").toLowerCase();
     const ac = (el.getAttribute("autocomplete") || "").toLowerCase();
-    return type === "password" || ac.startsWith("cc-") || ac.includes("one-time-code");
+    if (type === "password" || ac.startsWith("cc-") || ac.includes("one-time-code")) return true;
+    const names = [el.name, el.id, el.getAttribute("aria-label"), el.placeholder, labelOf(el)].join(" ");
+    return CODE_WORDS.test(names);
+  };
+  // A card number typed into any box: 13 to 19 digits that pass the Luhn check.
+  const looksLikeCard = (value) => {
+    const digits = String(value || "").replace(/[\s-]/g, "");
+    if (!/^\d{13,19}$/.test(digits)) return false;
+    let sum = 0;
+    for (let i = 0; i < digits.length; i++) {
+      let d = Number(digits[digits.length - 1 - i]);
+      if (i % 2) d = d * 2 > 9 ? d * 2 - 9 : d * 2;
+      sum += d;
+    }
+    return sum % 10 === 0;
   };
 
-  function send(step) {
+  // A short outline around the field Walaa just learned, so you see what it understood.
+  // It sits on top of the page and never changes the page itself.
+  function outline(el) {
+    if (!(el instanceof Element) || !el.isConnected) return;
+    const r = el.getBoundingClientRect();
+    if (!r.width && !r.height) return;
+    const box = document.createElement("div");
+    box.setAttribute("aria-hidden", "true");
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    Object.assign(box.style, {
+      position: "fixed",
+      left: `${r.left - 4}px`,
+      top: `${r.top - 4}px`,
+      width: `${r.width + 8}px`,
+      height: `${r.height + 8}px`,
+      border: "3px solid #8F8FF7",
+      borderRadius: "8px",
+      boxShadow: "0 0 0 3px rgba(143,143,247,.25)",
+      pointerEvents: "none",
+      zIndex: "2147483647",
+      transition: still ? "none" : "opacity .4s",
+    });
+    document.documentElement.appendChild(box);
+    setTimeout(() => (box.style.opacity = "0"), 1400);
+    setTimeout(() => box.remove(), still ? 1500 : 1900);
+  }
+
+  function send(step, el) {
     try {
       chrome.runtime
         .sendMessage({
           kind: "walaa-step",
           step: { ...step, url: location.href, host: location.host, title: document.title, at: Date.now() },
         })
+        .then((r) => r?.kept && el && outline(el))
         .catch(() => {}); // the worker is starting again: this one step is lost, not the recording
     } catch (_) {
       // The extension was reloaded; this old page can no longer talk to it.
@@ -191,7 +235,7 @@
       const target = describe(el);
       const list = listOf(el);
       if (list) target.list = list;
-      send({ action: "click", target, text: clean(el.innerText || el.value) });
+      send({ action: "click", target, text: clean(el.innerText || el.value) }, el);
     },
     true,
   );
@@ -213,7 +257,7 @@
     const guess = labelOf(el) || clean(text).slice(0, 30) || "value";
     const name = window.prompt(`Walaa will read this each time the skill runs:\n“${text.slice(0, 120)}”\n\nName it:`, guess);
     if (name === null) return;
-    send({ action: "read", target: describe(el), text, name: clean(name) || guess });
+    send({ action: "read", target: describe(el), text, name: clean(name) || guess }, el);
   });
 
   document.addEventListener(
@@ -225,12 +269,12 @@
       const type = (el.type || "").toLowerCase();
       if (type === "checkbox" || type === "radio") return; // recorded as clicks
       if (tag === "select") {
-        send({ action: "select", target: describe(el), value: el.value, text: clean(el.selectedOptions[0]?.innerText) });
+        send({ action: "select", target: describe(el), value: el.value, text: clean(el.selectedOptions[0]?.innerText) }, el);
         return;
       }
       if (tag === "input" || tag === "textarea") {
-        if (isSecret(el)) send({ action: "fill", target: describe(el), secret: true });
-        else send({ action: "fill", target: describe(el), value: el.value });
+        if (isSecret(el) || looksLikeCard(el.value)) send({ action: "fill", target: describe(el), secret: true }, el);
+        else send({ action: "fill", target: describe(el), value: el.value }, el);
       }
     },
     true,
@@ -243,7 +287,8 @@
     (e) => {
       const el = e.target;
       if (el instanceof Element && el.isContentEditable) {
-        send({ action: "fill", target: describe(el), value: el.innerText, editable: true });
+        if (looksLikeCard(el.innerText)) send({ action: "fill", target: describe(el), secret: true, editable: true }, el);
+        else send({ action: "fill", target: describe(el), value: el.innerText, editable: true }, el);
       }
     },
     true,
@@ -257,8 +302,9 @@
       if (!(el instanceof Element)) return;
       if (el.matches("input, [contenteditable='true']")) {
         // Make sure the value is saved before the Enter.
-        if (el.isContentEditable) send({ action: "fill", target: describe(el), value: el.innerText, editable: true });
-        else if (!isSecret(el)) send({ action: "fill", target: describe(el), value: el.value });
+        if (el.isContentEditable) {
+          if (!looksLikeCard(el.innerText)) send({ action: "fill", target: describe(el), value: el.innerText, editable: true });
+        } else if (!isSecret(el) && !looksLikeCard(el.value)) send({ action: "fill", target: describe(el), value: el.value });
         send({ action: "press", key: "Enter", target: describe(el) });
       }
     },

@@ -147,7 +147,9 @@ async function readPage(sum = false) {
       const report = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(report.detail || `Walaa answered ${r.status}`);
       const points = (report.points || []).map((p) => `• ${p}`).join("\n");
-      message(`${report.summary}${points ? `\n\n${points}` : ""}\n\nThe full report (and its table for Excel) is in Walaa → Find for me → Report.`);
+      message(
+        `${report.summary}${points ? `\n\n${points}` : ""}\n\nThe full report (and its table for Excel) is in Walaa → Find for me → Report.`,
+      );
       btn.textContent = label;
     } else {
       message(`Walaa has this page ✓ (${data.links} links).\nOpen Walaa → Find for me and press “Find in this page”.`);
@@ -239,6 +241,18 @@ async function usePlan() {
   }
 }
 
+// The side panel opens beside your tab while you show a task. Chrome lets it open only
+// straight from a click, so the window is known before the click.
+let windowId = null;
+chrome.windows.getCurrent().then((w) => (windowId = w.id));
+const openPanel = () => {
+  if (windowId !== null && chrome.sidePanel) chrome.sidePanel.open({ windowId }).catch(() => {});
+};
+$("openPanel").addEventListener("click", () => {
+  openPanel();
+  window.close();
+});
+
 $("start").addEventListener("click", async () => {
   const allowedHosts = $("hosts")
     .value.split(",")
@@ -264,6 +278,7 @@ $("start").addEventListener("click", async () => {
   if (!res.ok) return message(res.error);
   message("");
   show(res.session);
+  $("openPanel").focus(); // next: the side panel, to see each step beside your tab
 });
 
 $("stop").addEventListener("click", async () => {

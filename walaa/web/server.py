@@ -905,6 +905,9 @@ async def save_recording(request: Request):
         if refused:
             raise HTTPException(403, refused)
 
+    from walaa.skills.build import keep_private
+
+    keep_private(recording["steps"])
     RECORDINGS.mkdir(parents=True, exist_ok=True)
     path = RECORDINGS / f"{safe_id(recording.get('id'))}.json"
     path.write_text(json.dumps(recording, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -2078,10 +2081,10 @@ def shown_in_chrome(approval_id: str, body: ShownInChrome, request: Request):
         if not hosts or not host_allowed(hosts, str(s.get("host") or "")):
             elsewhere += 1
             continue
-        s = dict(s)
-        if s.get("secret"):
-            s.pop("value", None)  # never kept: you type it yourself each time
-        kept.append(s)
+        kept.append(dict(s))
+    from walaa.skills.build import keep_private
+
+    keep_private(kept)  # never what a secret field or a card number held: you type it yourself each time
     try:
         return approvals.public(approvals.shown_in_chrome(approval_id, kept, elsewhere))
     except approvals.NotPending as err:
@@ -2445,6 +2448,7 @@ async def update_watch(request: Request):
             "steps": [describe_live(s) for s in steps][-60:],
             # a step a run asked you to show: you answer where the run asked (Try, Needs you)
             "lesson": bool(session.get("lessonFor")),
+            "paused": bool(session.get("paused")),
         },
     )
     return {"watching": True}

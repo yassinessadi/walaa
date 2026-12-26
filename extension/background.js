@@ -133,17 +133,50 @@ function updateBadge(session) {
 
 const hostAllowed = (session, host) => !!session && session.allowedHosts.some((h) => host === h || host.endsWith("." + h));
 
-// One write at a time, so fast clicks are never lost.
+// Clicks with these words always wait for your OK when the skill runs (the same words as
+// RISKY in walaa/skills/build.py, which checks again when the skill is made).
+const RISKY =
+  /\b(send|submit|pay|buy|purchase|checkout|order|delete|remove|discard|confirm|publish|post|share|transfer|approve|sign)\b|envoyer|supprimer|payer|confirmer|publier|إرسال|ارسال|حذف|دفع|تأكيد|نشر|شراء/i;
+const firstSelector = (step) => (step.target?.selectors || [])[0] || "";
+
+// One write at a time, so fast clicks are never lost. Resolves to whether the step was kept:
+// not while paused, and only on the sites you allowed.
 let queue = Promise.resolve();
 function addStep(step) {
-  queue = queue.then(async () => {
+  const kept = queue.then(async () => {
     const session = await getSession();
-    if (!session || !hostAllowed(session, step.host)) return;
+    if (!session || session.paused || !hostAllowed(session, step.host)) return false;
+    if (step.action === "click" && RISKY.test(`${step.text || ""} ${step.target?.label || ""}`)) step.asksFirst = true;
+    if (step.action === "fill" && !step.secret) {
+      // You typed into the same box again: keep your answer to "Is this different each time?"
+      const before = [...session.steps].reverse().find((s) => s.action === "fill" && firstSelector(s) === firstSelector(step));
+      if (before && typeof before.varies === "boolean") step.varies = before.varies;
+    }
     session.steps.push(step);
     await setSession(session);
+    return true;
   });
-  return queue;
+  queue = kept.catch(() => false);
+  return kept;
 }
+
+// The side panel's buttons. Each one changes the session in the same queue as the steps.
+function changeSession(change) {
+  const done = queue.then(async () => {
+    const session = await getSession();
+    if (!session) return { ok: false, error: "Not recording." };
+    change(session);
+    await setSession(session);
+    return { ok: true, session };
+  });
+  queue = done.catch(() => null);
+  return done;
+}
+const undoLast = (session) => {
+  // page loads that came with the step go with it
+  while (session.steps.length && session.steps[session.steps.length - 1].action === "navigated") session.steps.pop();
+  session.steps.pop();
+};
 
 // Chrome only adds content.js to pages loaded after the extension was installed
 // or reloaded. Tabs that were already open (and single-page sites like YouTube,
@@ -186,8 +219,26 @@ async function injectIntoOpenTabs(session) {
 
 chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
   if (msg?.kind === "walaa-step") {
-    addStep(msg.step);
-    return false;
+    addStep(msg.step).then(
+      (kept) => reply({ kept }),
+      () => reply({ kept: false }),
+    );
+    return true;
+  }
+  if (msg?.kind === "walaa-pause") {
+    changeSession((s) => (s.paused = !!msg.paused)).then(reply);
+    return true;
+  }
+  if (msg?.kind === "walaa-undo") {
+    changeSession(undoLast).then(reply);
+    return true;
+  }
+  if (msg?.kind === "walaa-varies") {
+    changeSession((s) => {
+      const step = s.steps[msg.index];
+      if (step && (step.action === "fill" || step.action === "select") && !step.secret) step.varies = !!msg.varies;
+    }).then(reply);
+    return true;
   }
   if (msg?.kind === "walaa-hello") {
     hello().then(() => reply({ ok: true }));
@@ -221,7 +272,10 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
   }
   if (msg?.kind === "walaa-pair-again") {
     // This Chrome was paired with another Walaa (it was unpaired there, or reinstalled): forget it.
-    chrome.storage.local.remove(["pairKey", "pairOther"]).then(hello).then(() => reply({ ok: true }));
+    chrome.storage.local
+      .remove(["pairKey", "pairOther"])
+      .then(hello)
+      .then(() => reply({ ok: true }));
     return true;
   }
   if (msg?.kind === "walaa-discard") {
@@ -293,7 +347,8 @@ async function stopAndSave(session, reply) {
       // Keep the session (nothing is lost); say what to do, not "couldn't reach".
       return reply({
         ok: false,
-        error: "Walaa asks for sign-in: paste an access token with the member role under “Connection” in this popup, then press Done again.",
+        error:
+          "Walaa asks for sign-in: paste an access token with the member role under “Connection” in this popup, then press Done again.",
         recording,
       });
     }

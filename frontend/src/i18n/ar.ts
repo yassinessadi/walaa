@@ -1513,6 +1513,13 @@ const ar: Dict = {
   "{more} more weren't shown and won't be passed on.": "{more} أخرى لم تُعرض ولن تُمرَّر.",
   "Why it asks: {reason}": "لماذا تسأل: {reason}",
   "Watching only": "أراقب فقط",
+  "Paused: nothing is recorded on": "متوقف مؤقتاً: لا يُسجَّل شيء على",
+  "The Walaa extension isn't connected in Chrome.": "إضافة ولاء غير متصلة في Chrome.",
+  "Get it in Tools & store": "احصل عليها من الأدوات والمتجر",
+  "To see each step beside your tab, update the Walaa extension: chrome://extensions, then ⟳ on Walaa.":
+    "لترى كل خطوة بجانب تبويبك، حدّث إضافة ولاء: chrome://extensions ثم ⟳ على ولاء.",
+  "Then press Show the steps beside my tab: a panel shows each step as you do it. Pause it any time: while paused, nothing is recorded.":
+    "ثم اضغط «Show the steps beside my tab»: تُفتح لوحة بجانب تبويبك تعرض كل خطوة وأنت تنجزها. أوقفها مؤقتاً متى شئت: أثناء الإيقاف لا يُسجَّل شيء.",
   Watching: "أراقب",
   "never seen": "لم يُرَ أبداً",
   "(private, not saved)": "(خاص، غير محفوظ)",

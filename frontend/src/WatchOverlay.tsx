@@ -130,7 +130,8 @@ export default function WatchOverlay() {
             }
             label={
               <span>
-                {t("Watching only")} {w.allowedHosts.join(" and ")} · <b style={{ fontFamily: "monospace" }}>{timer}</b>
+                {w.paused ? t("Paused: nothing is recorded on") : t("Watching only")} {w.allowedHosts.join(" and ")} ·{" "}
+                <b style={{ fontFamily: "monospace" }}>{timer}</b>
               </span>
             }
             sx={{ bgcolor: "rgba(239,68,68,.15)", color: "inherit" }}

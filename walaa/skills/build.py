@@ -120,6 +120,33 @@ def normalize(steps: list) -> list:
     return [s for i, s in enumerate(out) if not clears_before_typing(out, i)]
 
 
+def looks_like_card(value) -> bool:
+    """13 to 19 digits that pass the Luhn check: a card number, never kept."""
+    digits = re.sub(r"[\s-]", "", str(value or ""))
+    if not re.fullmatch(r"\d{13,19}", digits):
+        return False
+    total = 0
+    for i, ch in enumerate(reversed(digits)):
+        d = int(ch)
+        if i % 2:
+            d = d * 2 - 9 if d * 2 > 9 else d * 2
+        total += d
+    return total % 10 == 0
+
+
+def keep_private(steps: list) -> list:
+    """Before a recording is saved: no value of a secret step, and a card number typed into
+    any box becomes a secret step (an older extension may have sent it)."""
+    for s in steps:
+        if not isinstance(s, dict) or s.get("action") not in ("fill", "select"):
+            continue
+        if s.get("secret") or looks_like_card(s.get("value")):
+            s["secret"] = True
+            s.pop("value", None)
+            s.pop("varies", None)
+    return steps
+
+
 def describe(s: dict) -> str:
     target = s.get("target") or {}
     what = target.get("label") or s.get("text") or target.get("tag") or "element"
@@ -397,9 +424,14 @@ def build_skill(recordings: list, name: str) -> dict:
                 step["needsApproval"] = True
                 step["risky"] = True
             else:
-                changed = (
-                    other["value"] != s.get("value") if other else True
-                ) and i not in slip  # a skipped slip needs no value of its own
+                # Two recordings show what changes; your answer in the side panel ("Is this
+                # different each time?") decides for one, and a "yes" always makes an input.
+                said = s.get("varies")
+                if other:
+                    changed = other["value"] != s.get("value") or said is True
+                else:
+                    changed = said is not False
+                changed = changed and i not in slip  # a skipped slip needs no value of its own
                 step["value"] = (
                     "{{" + new_var(target.get("label") or target.get("tag"), s.get("value")) + "}}" if changed else s.get("value")
                 )
@@ -409,7 +441,7 @@ def build_skill(recordings: list, name: str) -> dict:
             step["key"] = s.get("key")
         if s["action"] in ("click", "press") and s.get("_leaves_page") and (other is None or other.get("_leaves_page")):
             step["expect"] = {"leavesPage": True}
-        if s["action"] == "click" and RISKY.search(f"{s.get('text') or ''} {target.get('label') or ''}"):
+        if s["action"] == "click" and (s.get("asksFirst") or RISKY.search(f"{s.get('text') or ''} {target.get('label') or ''}")):
             step["needsApproval"] = True
             step["risky"] = True
         label = label_of(s)
@@ -442,7 +474,13 @@ def build_skill(recordings: list, name: str) -> dict:
             "in the steps list). Bring any of them back if it's part of the task."
         )
 
-    if not compare and variables:
+    if (
+        not compare
+        and variables
+        and any(
+            s.get("action") in ("fill", "select") and not s.get("secret") and not isinstance(s.get("varies"), bool) for s in base
+        )
+    ):
         warnings.append(
             f"Made from one recording, so all {len(variables)} value(s) you typed became inputs. Show the task "
             "once more with other values (Make a skill → pick two recordings) and Walaa keeps only what changes."

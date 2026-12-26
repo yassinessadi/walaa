@@ -19,7 +19,7 @@ import { api, type Health, type Recording, type TeachPlan } from "../api";
 import { messageOf, useNotify } from "../notify";
 import { when } from "../words";
 import { t as tr } from "../i18n";
-import { TRY_VERSION, atLeast, toExtension } from "../extension";
+import { PANEL_VERSION, TRY_VERSION, atLeast, toExtension } from "../extension";
 import TeachSteps from "./teach/TeachSteps";
 import TellPanel from "./teach/TellPanel";
 import { page } from "./teach/look";
@@ -52,6 +52,14 @@ function Understood({
   // Try it in your own Chrome (your sign-ins), when the extension is new enough.
   const [extId, setExtId] = useState<string | null>(null);
   const [oldExt, setOldExt] = useState<string | null>(null); // connected, but too old to try in Chrome
+  // Is the extension there, and new enough for the side panel? null: not asked yet
+  const [panel, setPanel] = useState<"ok" | "old" | "none" | null>(null);
+  useEffect(() => {
+    api
+      .extension()
+      .then((e) => setPanel(!e.connected ? "none" : atLeast(e.installed, PANEL_VERSION) ? "ok" : "old"))
+      .catch(() => setPanel("none"));
+  }, []);
   useEffect(() => {
     if (aiReady)
       api
@@ -331,10 +339,28 @@ function Understood({
           <Typography variant="body2" sx={{ fontWeight: 600, mt: 1.5 }}>
             {tr("Or with the Chrome extension:")}
           </Typography>
+          {panel === "none" && (
+            <Alert severity="info" sx={{ my: 1 }}>
+              {tr("The Walaa extension isn't connected in Chrome.")}{" "}
+              <Link component={RouterLink} to="/tools">
+                {tr("Get it in Tools & store")}
+              </Link>
+            </Alert>
+          )}
+          {panel === "old" && (
+            <Alert severity="info" sx={{ my: 1 }}>
+              {tr("To see each step beside your tab, update the Walaa extension: chrome://extensions, then ⟳ on Walaa.")}
+            </Alert>
+          )}
           <Box component="ol" sx={{ pl: 2.5, my: 1, "& li": { mb: 0.5 } }}>
             <li>{tr("In Chrome, open {site} where the task starts.", { site: first || tr("the site") })}</li>
             <li>
               {tr("Click the Walaa icon. I've filled in the task and sites; press")} <b>{tr("Start watching")}</b>.
+            </li>
+            <li>
+              {tr(
+                "Then press Show the steps beside my tab: a panel shows each step as you do it. Pause it any time: while paused, nothing is recorded.",
+              )}
             </li>
             <li>
               {tr("Do the task, then press")} <b>{tr("Done, I finished")}</b>.
