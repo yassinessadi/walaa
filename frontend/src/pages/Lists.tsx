@@ -448,6 +448,8 @@ export default function Lists() {
   const [making, setMaking] = useState(false);
   const [noteDraft, setNoteDraft] = useState<string | null>(null);
   const [sheets, setSheets] = useState<{ name: string; rows: number }[]>([]);
+  const say = useNotify();
+  const [ask, dialog] = useConfirm();
 
   const load = useCallback(() => {
     api
@@ -469,6 +471,7 @@ export default function Lists() {
 
   return (
     <Stack spacing={2}>
+      {dialog}
       <Box>
         <Typography variant="h5">{t("Lists & notes")}</Typography>
         <Typography color="text.secondary">
@@ -572,13 +575,41 @@ export default function Lists() {
           {sheets.length > 0 && (
             <Side title={t("Sheets")} icon={<TableChartOutlined fontSize="small" color="primary" />}>
               {sheets.map((x) => (
-                <Card key={x.name} variant="outlined">
-                  <CardActionArea component="a" href={`/sheets/${encodeURIComponent(x.name)}/download`} sx={{ px: 1.5, py: 1 }}>
+                <Card key={x.name} variant="outlined" sx={{ display: "flex", alignItems: "center" }}>
+                  <CardActionArea
+                    component="a"
+                    href={`/sheets/${encodeURIComponent(x.name)}/download`}
+                    sx={{ px: 1.5, py: 1, flex: 1, minWidth: 0 }}
+                  >
                     <Typography sx={{ fontWeight: 600, overflowWrap: "anywhere" }}>{x.name}</Typography>
                     <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
                       {t("{plural} · download (opens in Excel)", { plural: plural(x.rows, "row") })}
                     </Typography>
                   </CardActionArea>
+                  <Tooltip title={t("Delete this sheet")}>
+                    <IconButton
+                      size="small"
+                      aria-label={t("Delete this sheet")}
+                      sx={{ mx: 0.5 }}
+                      onClick={() =>
+                        ask({
+                          title: t("Delete {name}?", { name: x.name }),
+                          text: t("Its {rows} go to the trash with it (Settings → Other puts it back).", {
+                            rows: plural(x.rows, "row"),
+                          }),
+                          label: t("Delete"),
+                          onYes: () =>
+                            api
+                              .deleteSheet(x.name)
+                              .then(() => say(t("{name} is in the trash.", { name: x.name })))
+                              .catch((err) => say(messageOf(err), true))
+                              .finally(load),
+                        })
+                      }
+                    >
+                      <DeleteOutlineOutlined fontSize="small" />
+                    </IconButton>
+                  </Tooltip>
                 </Card>
               ))}
             </Side>

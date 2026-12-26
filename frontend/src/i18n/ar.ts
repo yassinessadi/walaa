@@ -297,6 +297,9 @@ const ar: Dict = {
   "Its {items} go to the trash with it (Settings → Other puts it back).":
     "تذهب {items} معها إلى سلة المحذوفات (الإعدادات ← أخرى تعيدها).",
   "{name} is in the trash.": "{name} في سلة المحذوفات.",
+  "Delete this sheet": "حذف هذا الجدول",
+  "Its {rows} go to the trash with it (Settings → Other puts it back).":
+    "تذهب {rows} معه إلى سلة المحذوفات (الإعدادات ← أخرى تعيده).",
   "All {n}": "الكل {n}",
   "Done. What I did is picked below: press Make skill, then check the steps.":
     "انتهيت. ما فعلته محدّد في الأسفل: اضغط «اصنع مهارة»، ثم راجع الخطوات.",

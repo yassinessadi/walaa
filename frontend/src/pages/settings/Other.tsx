@@ -31,6 +31,7 @@ const TRASH_KIND: Record<string, string> = {
   connector: "Connector",
   list: "List",
   note: "Note",
+  sheet: "Sheet",
 };
 
 /** Tools and signing in to sites have pages of their own now. */

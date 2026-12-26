@@ -3834,6 +3834,22 @@ def download_sheet(name: str):
     )
 
 
+@app.delete("/sheets/{name}")
+def delete_sheet(name: str):
+    """Move a sheet to the trash (Settings → Other puts it back), like a list or a note."""
+    from walaa.core.store import to_trash
+    from walaa.tools import sheets
+
+    try:
+        p = sheets.sheet_path(name)
+    except Exception:
+        raise HTTPException(400, "That isn't a sheet's name") from None
+    if not p.is_file():
+        raise HTTPException(404, f"No sheet called {name}")
+    to_trash(p, "sheet", p.stem)
+    return {"deleted": p.stem}
+
+
 @app.get("/blocs/made")
 def made_things():
     from walaa.blocs import lang as bloc

@@ -81,3 +81,20 @@ def test_export_a_value_to_a_sheet_note_or_list(env, monkeypatch, tmp_path):
     record = bloc.run_state(run_id)
     assert [o.get("exported") for o in record["outputs"]][-4:] == ["offers", "offers", "words", "words"]
     assert c.post("/blocs/runs/nothing/export", json={"name": "x", "to": "note"}).status_code == 404
+
+
+def test_a_sheet_can_be_deleted_to_the_trash(env, monkeypatch, tmp_path):
+    from walaa.core import store
+
+    monkeypatch.setattr(sheets, "SHEETS", tmp_path / "sheets")
+    monkeypatch.setattr(store, "TRASH", tmp_path / "trash")
+    sheets.save_table("old deals", [{"name": "مكتب", "price": "100"}])
+    c = env["client"]
+    assert [x["name"] for x in c.get("/sheets").json()] == ["old deals"]
+    assert c.delete("/sheets/old deals").json() == {"deleted": "old deals"}
+    assert c.get("/sheets").json() == []
+    kept = store.list_trash()
+    assert [(i["kind"], i["label"]) for i in kept] == [("sheet", "old deals")]
+    assert "مكتب" in (tmp_path / "trash" / kept[0]["id"] / "old deals.csv").read_text(encoding="utf-8-sig")
+    assert c.delete("/sheets/old deals").status_code == 404
+    assert c.delete("/sheets/..%2Fsecrets").status_code in (400, 404)

@@ -1729,6 +1729,7 @@ export const api = {
   exportRun: (run: string, body: { name: string; to: ExportTo; target?: string; mode?: "add" | "replace" }) =>
     call<RunOutput>("POST", `/blocs/runs/${encodeURIComponent(run)}/export`, body),
   sheets: () => call<{ name: string; rows: number; changed: number }[]>("GET", "/sheets"),
+  deleteSheet: (name: string) => call<unknown>("DELETE", `/sheets/${encodeURIComponent(name)}`),
   blocReference: () => call<{ reference: string }>("GET", "/blocs/reference"),
   /** What each name held in the bloc's last run (its kind, fields and a short preview). */
   blocValues: (name: string) =>
