@@ -11,6 +11,7 @@ export default function TeachSteps({ active, skill, reached = active }: { active
   const to = (i: number) => {
     if (i <= 1) return skill ? `/teach?skill=${encodeURIComponent(skill)}` : "/teach";
     if (i === 2 && skill) return `/teach/${encodeURIComponent(skill)}/try`;
+    if (i === 3 && skill) return `/teach/${encodeURIComponent(skill)}/relax`;
     return null;
   };
   return (

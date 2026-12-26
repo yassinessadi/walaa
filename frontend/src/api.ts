@@ -985,6 +985,11 @@ export interface Schedule {
   nextRun: string | null;
   /** It runs in your own Chrome, with the extension. */
   inChrome?: boolean;
+  /** The computer was off when it was due: run when it's back, skip and tell you, or skip. */
+  ifMissed?: "run" | "tell" | "skip";
+  /** Where a run asks for your yes (none: Telegram when connected, and Walaa). */
+  askIn?: "telegram" | "walaa";
+  lastRun?: { at: string; status: string };
 }
 
 export interface Health {
@@ -1817,6 +1822,14 @@ export const api = {
   schedules: () => call<{ running: boolean; schedules: Schedule[] }>("GET", "/schedules"),
   addSchedule: (skill: string, cron: string, values: Record<string, string>, show: boolean, inChrome = false) =>
     call<Schedule>("POST", "/schedules", { skill, cron, values, show, in_chrome: inChrome }),
+  /** Teach → Relax: turn a tested task on, with what happens when the computer was off and where it asks. */
+  relax: (
+    skill: string,
+    cron: string,
+    values: Record<string, string>,
+    ifMissed: "run" | "tell" | "skip",
+    askIn: "telegram" | "walaa",
+  ) => call<Schedule>("POST", "/schedules", { skill, cron, values, if_missed: ifMissed, ask_in: askIn }),
   removeSchedule: (id: string) => call<unknown>("DELETE", `/schedules/${encodeURIComponent(id)}`),
   health: () => call<Health>("GET", "/health"),
   setCountry: (country: string) => call<{ country: string }>("PUT", "/settings/country", { country }),

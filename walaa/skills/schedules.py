@@ -14,7 +14,7 @@ import secrets
 import subprocess
 import sys
 import threading
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from walaa import ROOT, RUNS, SCHEDULES_FILE, SKILLS
 from walaa.core.store import read_json, write_json
@@ -95,6 +95,15 @@ def save(schedules: list) -> None:
 # A skill is scheduled only after one test run passed and you said it was right (testrun.py).
 TEST_FIRST = True
 
+# When a run was due while the computer was off (or asleep): run it when it is back, skip it
+# and tell you, or skip it. Schedules made before this choice existed keep their old way: no
+# catch-up after the computer was off, late runs after a sleep still happen.
+IF_MISSED = ("run", "tell", "skip")
+# Where a run asks for your yes: "telegram" (when it is connected; Needs you in Walaa too) or
+# "walaa" (only Needs you). Schedules without it ask in both, as before.
+ASK_IN = ("telegram", "walaa")
+LATE_S = 120  # a run this late counts as missed
+
 
 def add(
     skill_name: str,
@@ -104,6 +113,8 @@ def add(
     wait_min: int = DEFAULT_WAIT_MIN,
     in_chrome: bool = False,
     need_test: bool = True,
+    if_missed: str | None = None,
+    ask_in: str | None = None,
 ) -> dict:
     """A schedule for a skill. in_chrome: it runs in your own Chrome, with the extension (chrome.py).
     need_test=False (a bloc's "schedule skill" step, which worked before tests existed) adds it
@@ -128,6 +139,10 @@ def add(
     trigger_for(cron)  # validates
     if wait_min < 0:
         raise ScheduleError("--wait can't be negative")
+    if if_missed is not None and if_missed not in IF_MISSED:
+        raise ScheduleError(f"if missed must be one of: {', '.join(IF_MISSED)}")
+    if ask_in is not None and ask_in not in ASK_IN:
+        raise ScheduleError(f"ask in must be one of: {', '.join(ASK_IN)}")
     entry = {
         "id": secrets.token_hex(3),
         "skill": skill_name,
@@ -137,6 +152,8 @@ def add(
         "waitMinutes": wait_min,
         **({"inChrome": True} if in_chrome else {}),
         **({"untested": True} if untested else {}),
+        **({"ifMissed": if_missed} if if_missed else {}),
+        **({"askIn": ask_in} if ask_in else {}),
         "enabled": True,
         "createdAt": datetime.now(UTC).isoformat(timespec="seconds"),
     }
@@ -161,6 +178,63 @@ def record_last_run(schedule_id: str, status: str) -> None:
         if s["id"] == schedule_id:
             s["lastRun"] = {"at": datetime.now(UTC).isoformat(timespec="seconds"), "status": status}
     save(schedules)
+
+
+def by_source(source: str) -> dict | None:
+    """The schedule a run (or its question) came from: "schedule:<id>"."""
+    if not str(source or "").startswith("schedule:") or source.startswith("schedule:bloc:"):
+        return None
+    return next((s for s in load() if s.get("id") == source.split(":", 1)[1]), None)
+
+
+def asks_in_telegram(source: str) -> bool:
+    """May this run's question go to Telegram? Not when its schedule said "only in Walaa"."""
+    entry = by_source(source)
+    return not entry or entry.get("askIn") != "walaa"
+
+
+def _when(text) -> datetime | None:
+    try:
+        when = datetime.fromisoformat(str(text))
+    except (TypeError, ValueError):
+        return None
+    return when if when.tzinfo else when.replace(tzinfo=UTC)
+
+
+def missed_due(entry: dict, now: datetime | None = None) -> datetime | None:
+    """The last time this schedule was due and didn't run (the computer was off), or None.
+    Counted from its last run, its creation or the last time this was checked."""
+    now = now or datetime.now(local_tz())
+    since = [_when((entry.get("lastRun") or {}).get("at")), _when(entry.get("createdAt")), _when(entry.get("checkedAt"))]
+    since = [x for x in since if x]
+    if not since:
+        return None
+    try:
+        trigger = trigger_for(entry["cron"])
+    except ScheduleError:
+        return None
+    due, after = None, max(since)
+    for _ in range(2000):  # every 5 minutes for a week: enough
+        nxt = trigger.get_next_fire_time(None, after + timedelta(seconds=1))
+        if nxt is None or nxt > now - timedelta(seconds=LATE_S):
+            break
+        due, after = nxt, nxt
+    return due
+
+
+def missed(entry: dict, due: datetime | None, log=print) -> None:
+    """A run that didn't happen in time: noted on the schedule (Automations shows it) and, for
+    "skip and tell me", told to the listeners (Telegram, when connected)."""
+    record_last_run(entry["id"], "missed")
+    log(f"[{entry['skill']} · {entry['id']}] missed its run of {due.isoformat(timespec='minutes') if due else 'earlier'}")
+    if entry.get("ifMissed") != "tell":
+        return
+    status = RunResult("missed", {"due": due.isoformat(timespec="minutes") if due else ""})
+    for listener in list(LISTENERS):
+        try:
+            listener(entry, source_of(entry), status)
+        except Exception as err:  # a listener must never break the scheduler
+            log(f"  listener failed: {err}")
 
 
 # -------------------------------------------------------------- running
@@ -374,7 +448,32 @@ class Scheduler:
         self.aps.start(paused=True)
         self.sync()
         self.aps.add_job(self.sync, "interval", seconds=SYNC_EVERY_S, id="_sync", executor="sync")
+        from apscheduler.events import EVENT_JOB_MISSED
+
+        self.aps.add_listener(self.on_missed, EVENT_JOB_MISSED)
+        self.catch_up()
         self.aps.resume()
+
+    def catch_up(self, now: datetime | None = None):
+        """Walaa just started: runs that were due while the computer was off, for schedules
+        that chose what happens then (Relax: run when it's back, skip and tell me, skip)."""
+        for entry in load():
+            if not entry.get("enabled", True) or entry.get("ifMissed") not in IF_MISSED:
+                continue
+            due = missed_due(entry, now)
+            if due is None:
+                continue
+            if entry["ifMissed"] == "run":
+                self.log(f"  {entry['skill']} was due {due.isoformat(timespec='minutes')}: running it now")
+                self.aps.add_job(run_entry, "date", args=[entry, self.log], id=f"{entry['id']}:catch-up", replace_existing=True)
+            else:
+                missed(entry, due, self.log)
+
+    def on_missed(self, event):
+        """Too late after a sleep (only schedules that said skip): noted, and told if asked."""
+        entry = next((s for s in load() if s.get("id") == event.job_id), None)
+        if entry:
+            missed(entry, event.scheduled_run_time, self.log)
 
     def shutdown(self):
         self.aps.shutdown(wait=False)
@@ -410,6 +509,7 @@ class Scheduler:
                     entry.get("headless", True),
                     entry.get("waitMinutes"),
                     bool(entry.get("inChrome")),
+                    entry.get("ifMissed"),
                 )
                 if self.loaded.get(sid) == fingerprint:
                     continue
@@ -418,7 +518,8 @@ class Scheduler:
                 except ScheduleError as err:
                     self.log(f"! schedule {sid} skipped: {err}")
                     continue
-                self.aps.add_job(run_entry, trigger, args=[entry, self.log], id=sid, replace_existing=True)
+                late = {"misfire_grace_time": LATE_S} if entry.get("ifMissed") in ("tell", "skip") else {}
+                self.aps.add_job(run_entry, trigger, args=[entry, self.log], id=sid, replace_existing=True, **late)
                 self.loaded[sid] = fingerprint
                 self.log(f'  schedule {sid}: {entry["skill"]} at "{entry["cron"]}", next {self.next_of(sid)}')
 

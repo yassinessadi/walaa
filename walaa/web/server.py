@@ -2149,6 +2149,8 @@ class NewSchedule(BaseModel):
     show: bool = False
     wait_minutes: int = Field(60, ge=1, le=24 * 60)
     in_chrome: bool = False  # in your own Chrome, with the extension
+    if_missed: Literal["run", "tell", "skip"] | None = None  # the computer was off when it was due
+    ask_in: Literal["telegram", "walaa"] | None = None  # where a run asks for your yes
 
 
 @app.post("/schedules")
@@ -2156,7 +2158,16 @@ def create_schedule(body: NewSchedule):
     from walaa.skills import schedules
 
     try:
-        entry = schedules.add(safe_id(body.skill), body.cron, body.values, not body.show, body.wait_minutes, body.in_chrome)
+        entry = schedules.add(
+            safe_id(body.skill),
+            body.cron,
+            body.values,
+            not body.show,
+            body.wait_minutes,
+            body.in_chrome,
+            if_missed=body.if_missed,
+            ask_in=body.ask_in,
+        )
     except schedules.ScheduleError as err:
         raise HTTPException(400, str(err))
     if STATE["scheduler"]:

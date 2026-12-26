@@ -1401,12 +1401,16 @@ class Bot:
         """Ask about new pending steps; tidy up messages for steps decided elsewhere."""
         if self.chat_id() is None:
             return
+        from walaa.skills import schedules
+
         with self.lock:
             pending = {a["id"]: a for a in approvals.list_all("pending")}
             changed = False
             for approval_id, a in pending.items():
                 if approval_id in self.sent:
                     continue
+                if not schedules.asks_in_telegram(a.get("source") or ""):
+                    continue  # its schedule asks only in Walaa (Needs you)
                 self.sent[approval_id] = self.send(
                     approval_text(a),
                     buttons=[
@@ -1455,6 +1459,10 @@ class Bot:
     def on_run_end(self, entry, source, status):
         """Tell you how runs went that you didn't start from the dashboard."""
         if self.chat_id() is None or source == "dashboard":
+            return
+        if status == "missed":
+            due = (getattr(status, "data", None) or {}).get("due") or ""
+            self.send(f"⏭ Skipped: {entry['skill']} was due {due.replace('T', ' ')} while the computer was off.")
             return
         from walaa.web import server
 

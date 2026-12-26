@@ -211,7 +211,7 @@ export default function TryPage() {
 
   return (
     <Stack spacing={3} sx={[page, { maxWidth: 1200, minWidth: 0 }]}>
-      <TeachSteps active={2} skill={name} />
+      <TeachSteps active={2} skill={name} reached={data?.passed ? 3 : 2} />
       <Box>
         <Typography variant="h4" component="h1" sx={{ fontWeight: 700, fontSize: { xs: 26, sm: 34 } }}>
           {t("Here is what I learned")}
@@ -405,7 +405,7 @@ export default function TryPage() {
               {data.passed ? (
                 <>
                   <Alert severity="success">{t("Tested and saved. It can now run on its own.")}</Alert>
-                  <Button variant="contained" sx={main} component={RouterLink} to={`/skills/${encodeURIComponent(name)}`}>
+                  <Button variant="contained" sx={main} component={RouterLink} to={`/teach/${encodeURIComponent(name)}/relax`}>
                     {t("Choose when it runs")}
                   </Button>
                   <Button variant="outlined" sx={big} onClick={() => void start()}>

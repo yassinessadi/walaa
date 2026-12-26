@@ -70,3 +70,52 @@ export function siteOf(text: string): string | null {
     .split("/")[0];
   return HOST.test(host) ? host : null;
 }
+
+/** The choice behind a cron written by whenCron (null: a cron made some other way). */
+export function whenFromCron(cron: string | null | undefined): { choice: WhenChoice; time: string; day: string } | null {
+  const f = (cron ?? "").trim().split(/\s+/);
+  if (f.length !== 5 || !/^\d+$/.test(f[0]) || !/^\d+$/.test(f[1]) || f[3] !== "*") return null;
+  const time = `${f[1].padStart(2, "0")}:${f[0].padStart(2, "0")}`;
+  const [, , dom, , dow] = f;
+  if (dom === "*" && dow === "*") return { choice: "every_day", time, day: "" };
+  if (dom === "*" && dow === "1-5") return { choice: "weekdays", time, day: "" };
+  if (dom === "*" && /^[0-7]$/.test(dow)) {
+    const n = Number(dow) % 7;
+    return { choice: "every_week", time, day: Object.keys(DOW).find((k) => DOW[k] === n) ?? "monday" };
+  }
+  if (/^\d+$/.test(dom) && dow === "*" && Number(dom) >= 1 && Number(dom) <= 28) return { choice: "every_month", time, day: dom };
+  return null;
+}
+
+export type IfMissed = "run" | "tell" | "skip";
+export type AskIn = "telegram" | "walaa";
+type Tr = (text: string, vars?: Record<string, string | number>) => string;
+
+/** One sentence that sums up the Relax choices, in the app's language. */
+export function relaxSentence(
+  tr: Tr,
+  task: string,
+  when: { choice: WhenChoice; time: string; day: string },
+  ifMissed: IfMissed,
+  askIn: AskIn,
+): string {
+  const time = when.time || "09:00";
+  const whenText =
+    when.choice === "every_day"
+      ? tr("Every day at {time}", { time })
+      : when.choice === "weekdays"
+        ? tr("Every weekday at {time}", { time })
+        : when.choice === "every_week"
+          ? tr("Every {day} at {time}", { day: tr(when.day[0].toUpperCase() + when.day.slice(1)), time })
+          : tr("On day {day} of every month at {time}", { day: when.day || "1", time });
+  const missed = {
+    run: tr("if the computer was off, it does it as soon as it's back"),
+    tell: tr("if the computer was off, it skips that time and tells you"),
+    skip: tr("if the computer was off, it skips that time"),
+  }[ifMissed];
+  const ask =
+    askIn === "telegram"
+      ? tr("it asks you on Telegram before anything that sends, pays or deletes")
+      : tr("it asks you in Walaa (Needs you) before anything that sends, pays or deletes");
+  return tr("{when}, Walaa does “{task}”; {missed}, and {ask}.", { when: whenText, task, missed, ask });
+}

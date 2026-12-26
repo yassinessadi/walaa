@@ -156,6 +156,11 @@ export default function Automations() {
                       last: {r.lastStatus ?? "ran"} {when(r.last)}
                     </Typography>
                   )}
+                  {r.schedule?.lastRun?.status === "missed" && (
+                    <Typography variant="caption" color="warning.main">
+                      {t("Skipped {when}: the computer was off", { when: when(r.schedule.lastRun.at) })}
+                    </Typography>
+                  )}
                 </Stack>
               </Box>
               <Box sx={{ textAlign: "right", minWidth: 120 }}>

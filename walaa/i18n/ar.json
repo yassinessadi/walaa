@@ -137,6 +137,7 @@
   "✓ Do it": "✓ نفّذ",
   "That's too old. Send it again.": "هذا قديم جداً. أرسله مرة أخرى.",
   "Stopped at step {n}: {what}": "توقف عند الخطوة {n}: {what}",
+  "⏭ Skipped: {skill} was due {when} while the computer was off.": "⏭ تخطّيتُ {skill}: كان موعده {when} والحاسوب مطفأ.",
   "↻ Going on with {skill} from step {n}: {what}": "↻ أتابع {skill} من الخطوة {n}: {what}",
   "🏆 Looking for the top {kind} {year}…": "🏆 أبحث عن أفضل {kind} {year}…",
   "▶ Looking on YouTube for “{what}”…": "▶ أبحث في YouTube عن «{what}»…",
