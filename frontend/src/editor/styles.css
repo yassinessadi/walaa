@@ -17,6 +17,7 @@
   grid-template-rows: auto minmax(0, 1fr) auto;
   height: 100%;
   min-height: 0;
+  position: relative; /* the step window covers the editor, not the app's bar */
 }
 :where(.editor) button:not([class*="Mui"]),
 :where(.editor) input:not([class*="Mui"]),
@@ -25,7 +26,7 @@
   font: inherit;
   color: inherit;
 }
-:where(.editor .inspector, .editor .dialog) button:not([class*="Mui"]) {
+:where(.editor .inspector, .editor .step-window, .editor .dialog) button:not([class*="Mui"]) {
   border: 1px solid var(--line);
   background: var(--panel);
   border-radius: 8px;
@@ -33,7 +34,7 @@
   cursor: pointer;
   transition: border-color 0.15s;
 }
-:where(.editor .inspector, .editor .dialog) button:not([class*="Mui"]):hover {
+:where(.editor .inspector, .editor .step-window, .editor .dialog) button:not([class*="Mui"]):hover {
   border-color: var(--accent);
 }
 :where(.editor) button.primary {
@@ -51,9 +52,9 @@
 :where(.editor) button.icon {
   padding: 0 6px;
 }
-:where(.editor .inspector, .editor .dialog) input:not([class*="Mui"]),
-:where(.editor .inspector, .editor .dialog) select,
-:where(.editor .inspector, .editor .dialog) textarea:not([class*="Mui"]) {
+:where(.editor .inspector, .editor .step-window, .editor .dialog) input:not([class*="Mui"]),
+:where(.editor .inspector, .editor .step-window, .editor .dialog) select,
+:where(.editor .inspector, .editor .step-window, .editor .dialog) textarea:not([class*="Mui"]) {
   width: 100%;
   border: 1px solid var(--line);
   background: var(--bg);
@@ -64,7 +65,7 @@
     border-color 0.15s,
     box-shadow 0.15s;
 }
-:where(.editor .inspector, .editor .dialog) :is(input, select, textarea):focus {
+:where(.editor .inspector, .editor .step-window, .editor .dialog) :is(input, select, textarea):focus {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
 }
@@ -1032,9 +1033,9 @@
   font-size: 11.5px;
   line-height: 1.4;
 }
-:where(.editor .inspector, .editor .dialog) input:not([class*="Mui"]),
-:where(.editor .inspector, .editor .dialog) select,
-:where(.editor .inspector, .editor .dialog) textarea:not([class*="Mui"]) {
+:where(.editor .inspector, .editor .step-window, .editor .dialog) input:not([class*="Mui"]),
+:where(.editor .inspector, .editor .step-window, .editor .dialog) select,
+:where(.editor .inspector, .editor .step-window, .editor .dialog) textarea:not([class*="Mui"]) {
   border: 1px solid transparent;
   background: var(--fill);
   border-radius: 10px;
@@ -1045,15 +1046,15 @@
     border-color 0.2s var(--ease),
     box-shadow 0.2s var(--ease);
 }
-:where(.editor .inspector, .editor .dialog) :is(input, select, textarea):hover {
+:where(.editor .inspector, .editor .step-window, .editor .dialog) :is(input, select, textarea):hover {
   background: var(--fill-hover);
 }
-:where(.editor .inspector, .editor .dialog) :is(input, select, textarea):focus {
+:where(.editor .inspector, .editor .step-window, .editor .dialog) :is(input, select, textarea):focus {
   background: var(--panel);
   border-color: color-mix(in srgb, var(--accent) 60%, transparent);
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 16%, transparent);
 }
-:where(.editor .inspector, .editor .dialog) select {
+:where(.editor .inspector, .editor .step-window, .editor .dialog) select {
   appearance: none;
   -webkit-appearance: none;
   padding-right: 28px;
@@ -1067,7 +1068,7 @@
   background-color: var(--fill);
   cursor: pointer;
 }
-:where(.editor .inspector, .editor .dialog) button:not([class*="Mui"]) {
+:where(.editor .inspector, .editor .step-window, .editor .dialog) button:not([class*="Mui"]) {
   border: 1px solid transparent;
   background: var(--fill);
   border-radius: 999px;
@@ -1077,11 +1078,11 @@
     background 0.2s var(--ease),
     transform 0.12s var(--ease);
 }
-:where(.editor .inspector, .editor .dialog) button:not([class*="Mui"]):hover {
+:where(.editor .inspector, .editor .step-window, .editor .dialog) button:not([class*="Mui"]):hover {
   background: var(--fill-hover);
   border-color: transparent;
 }
-:where(.editor .inspector, .editor .dialog) button:not([class*="Mui"]):active {
+:where(.editor .inspector, .editor .step-window, .editor .dialog) button:not([class*="Mui"]):active {
   transform: scale(0.97);
 }
 :where(.editor) button.primary {
@@ -1419,4 +1420,254 @@
 .lines.clickable > .picked-line:hover {
   background: color-mix(in srgb, var(--accent) 16%, transparent);
   box-shadow: inset 3px 0 0 var(--accent);
+}
+
+/* ------------------------------------------------------------------ the step window (n8n-like)
+   Double-click a step: what comes in on the left, its parameters in the middle, what it gave on the right. */
+.step-window-back {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: rgba(0, 0, 0, 0.28);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+.step-window {
+  width: min(1320px, 100%);
+  height: min(860px, 100%);
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  border: 1px solid var(--hair);
+  border-radius: 22px;
+  background: color-mix(in srgb, var(--panel) 94%, transparent);
+  box-shadow:
+    var(--rim),
+    0 30px 80px rgba(0, 0, 0, 0.25);
+  overflow: hidden;
+}
+.step-window-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--hair);
+  background: color-mix(in srgb, var(--panel) 80%, transparent);
+}
+.step-window-title {
+  flex: 1;
+  min-width: 0;
+}
+.step-window-title h2 {
+  margin: 0;
+  font-size: 17px;
+  letter-spacing: -0.015em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.step-window-title .about {
+  margin: 2px 0 0;
+}
+.step-window-body {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(240px, 1fr) minmax(380px, 1.4fr) minmax(240px, 1fr);
+  min-height: 0;
+}
+.panel-col {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: 14px 16px 20px;
+}
+.panel-col + .panel-col {
+  border-inline-start: 1px solid var(--hair);
+}
+.panel-col:not(.middle) {
+  background: color-mix(in srgb, var(--panel) 35%, transparent);
+}
+.panel-col h3 {
+  margin: 0 0 4px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.panel-col h4 {
+  margin: 16px 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.col-hint,
+.col-empty {
+  margin: 0 0 8px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.col-empty {
+  padding: 18px 12px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  text-align: center;
+}
+.panel-col.middle {
+  padding-top: 0;
+}
+.step-tabs {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0 -16px 4px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--hair);
+  background: color-mix(in srgb, var(--panel) 85%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+.tab-body {
+  padding-top: 4px;
+}
+.value-row,
+.output-value {
+  margin: 4px 0;
+  border-radius: 10px;
+  background: var(--fill);
+}
+.value-head {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 7px 10px 2px;
+  cursor: grab;
+  font-size: 13px;
+}
+.value-head.static {
+  cursor: default;
+}
+.value-head:focus-visible {
+  outline: 2px solid var(--accent);
+  border-radius: 10px;
+}
+.value-head code {
+  color: var(--accent);
+  font-weight: 600;
+}
+.caret {
+  display: inline-block;
+  width: 10px;
+  color: var(--muted);
+  transition: transform 0.15s var(--ease);
+}
+.value-row.open .caret {
+  transform: rotate(90deg);
+}
+[dir="rtl"] .caret {
+  transform: scaleX(-1);
+}
+[dir="rtl"] .value-row.open .caret {
+  transform: rotate(90deg);
+}
+.value-about {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 12px;
+}
+.value-shape {
+  display: flex;
+  gap: 8px;
+  padding: 0 10px 7px 26px;
+  font-size: 12px;
+  min-width: 0;
+}
+.value-kind {
+  flex: none;
+  color: var(--muted);
+}
+.value-preview {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  unicode-bidi: plaintext;
+}
+.value-row .MuiChip-root,
+.output-value .MuiChip-root {
+  margin: 0 0 6px;
+  cursor: grab;
+}
+.value-row.open > .MuiStack-root,
+.output-value > .MuiStack-root {
+  padding: 0 10px 4px 26px;
+}
+.output-value {
+  padding-bottom: 6px;
+}
+.output-preview {
+  margin: 4px 10px 0;
+  padding: 8px 10px;
+  max-height: 260px;
+  overflow: auto;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--panel) 70%, transparent);
+  font:
+    12px/1.5 ui-monospace,
+    "Cascadia Code",
+    Consolas,
+    monospace;
+  white-space: pre-wrap;
+  word-break: break-word;
+  unicode-bidi: plaintext;
+}
+.output-value > .small,
+.output-value > p {
+  margin: 4px 10px 0;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.step-lines {
+  margin: 0;
+  padding: 8px 10px;
+  overflow: auto;
+  border-radius: 10px;
+  background: var(--fill);
+  font:
+    12.5px/1.6 ui-monospace,
+    "Cascadia Code",
+    Consolas,
+    monospace;
+  white-space: pre;
+  direction: ltr;
+  unicode-bidi: plaintext;
+}
+.step-lines .ln {
+  display: inline-block;
+  min-width: 2.5em;
+  margin-inline-end: 10px;
+  color: var(--muted);
+  text-align: end;
+  user-select: none;
+}
+@media (max-width: 1000px) {
+  .step-window-body {
+    grid-template-columns: 1fr;
+    overflow: auto;
+  }
+  .panel-col {
+    overflow: visible;
+  }
+  .panel-col + .panel-col {
+    border-inline-start: 0;
+    border-top: 1px solid var(--hair);
+  }
 }

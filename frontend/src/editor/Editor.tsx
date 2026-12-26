@@ -350,6 +350,8 @@ export default function Editor() {
   const searchRef = useRef<HTMLInputElement>(null);
 
   const selected = nodes.find((n) => n.selected) ?? null;
+  /** The big step window (like n8n's) is open on the selected step. */
+  const [wide, setWide] = useState(false);
   const items = useMemo(() => itemsOf(tools, agents), [tools, agents]);
 
   /** "Are you sure?" as a promise: true when you press the button. */
@@ -1043,12 +1045,26 @@ export default function Editor() {
         e.preventDefault();
         setPalette(true);
         setTimeout(() => searchRef.current?.focus(), 30);
-      } else if (e.key === "Escape") deselect();
+      } else if (e.key === "Escape") {
+        if (wide)
+          setWide(false); // back to the canvas, the step stays picked
+        else deselect();
+      }
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [save, selected, duplicate]);
+  }, [save, selected, duplicate, wide]);
+
+  // The steps in the order the bloc's text has them, for ‹ › in the step window.
+  const order = useMemo(() => [...new Set((result?.lineNodes ?? []).filter((id): id is string => !!id))], [result]);
+  const linesOf = (id: string) => (result?.lineNodes ?? []).flatMap((owner, i) => (owner === id ? [i + 1] : []));
+  const pick = (id: string) =>
+    setNodes((all) => all.map((n) => (n.selected === (n.id === id) ? n : { ...n, selected: n.id === id })));
+  const at = selected ? order.indexOf(selected.id) : -1;
+  useEffect(() => {
+    if (!selected) setWide(false); // nothing picked: no step window
+  }, [selected]);
 
   const tidy = () => {
     const g = toGraph(nodes, edges, endNote);
@@ -1062,7 +1078,7 @@ export default function Editor() {
 
   const errors = result?.error ? [{ line: 0, message: result.error }] : (result?.check?.errors ?? []);
   const running = run?.status === "running";
-  const columns = [palette && "280px", "minmax(0, 1fr)", selected && "minmax(340px, 400px)"].filter(Boolean).join(" ");
+  const columns = [palette && "280px", "minmax(0, 1fr)", selected && !wide && "minmax(340px, 400px)"].filter(Boolean).join(" ");
 
   return (
     <ActionsContext.Provider value={actions}>
@@ -1235,6 +1251,10 @@ export default function Editor() {
               }}
               onConnect={onConnect}
               onPaneClick={() => setQuick(null)}
+              onNodeDoubleClick={(_, n) => {
+                pick(n.id);
+                setWide(true);
+              }}
               connectionLineType={ConnectionLineType.SmoothStep}
               deleteKeyCode={["Delete"]}
               snapToGrid
@@ -1281,6 +1301,11 @@ export default function Editor() {
               picks={result?.check?.picks ?? []}
               line={(result?.lineNodes ?? []).indexOf(selected.id) + 1}
               bloc={name}
+              wide={wide}
+              onWide={setWide}
+              lines={linesOf(selected.id)}
+              onPrev={at > 0 ? () => pick(order[at - 1]) : undefined}
+              onNext={at >= 0 && at < order.length - 1 ? () => pick(order[at + 1]) : undefined}
             />
           )}
         </div>

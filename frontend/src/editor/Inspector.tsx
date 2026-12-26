@@ -1,6 +1,10 @@
+import ArrowBackRounded from "@mui/icons-material/ArrowBackRounded";
+import ChevronLeftRounded from "@mui/icons-material/ChevronLeftRounded";
+import ChevronRightRounded from "@mui/icons-material/ChevronRightRounded";
 import CloseRounded from "@mui/icons-material/CloseRounded";
 import DeleteOutlineOutlined from "@mui/icons-material/DeleteOutlineOutlined";
-import { Button, IconButton, Tooltip } from "@mui/material";
+import OpenInFullRounded from "@mui/icons-material/OpenInFullRounded";
+import { Button, IconButton, Tab, Tabs, Tooltip } from "@mui/material";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "../api";
 import type { AgentFields, BlocInfo, Pair, StartFields, Tool, ToolFields, Models, SavedAgent, Service } from "../api";
@@ -13,6 +17,8 @@ import { KIND_HELP, KINDS, inputsIn, parseInput, sameAsInput, writeInput, type I
 import { namesBefore } from "./code/blocLang";
 import { IconTile } from "./QuickAdd";
 import { STEPS, labelOf } from "./steps";
+import { InputColumn, OutputColumn } from "./StepPanel";
+import { isRtl, t } from "../i18n";
 
 interface Props {
   node: StepNodeType | null;
@@ -33,6 +39,13 @@ interface Props {
   /** The services there are (use service shop -> shop.folder), and opening their window. */
   services?: Service[];
   onServices?: () => void;
+  /** The big step window (like n8n's): what comes in on the left, what it gave on the right. */
+  wide?: boolean;
+  onWide?: (wide: boolean) => void;
+  /** All the lines this step writes (an agent writes several), and moving to the step before / after. */
+  lines?: number[];
+  onPrev?: () => void;
+  onNext?: () => void;
 }
 
 const WHEN = ["", "daily at 09:00", "every 30 minutes", "every hour", "weekdays at 08:00", "mondays at 10:00"];
@@ -620,11 +633,184 @@ export default function Inspector(props: Props) {
   const { node, tools, skills, blocs, agents, models, onChange, onDelete, onClose } = props;
   const values = useLastValues(props.bloc);
   const target = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
+  const [tab, setTab] = useState<"parameters" | "settings">("parameters");
   if (!node) return null;
   const d = node.data;
   const firstComment = d.note.findIndex((c) => c.trim());
   const blanks = firstComment === -1 ? d.note.length : firstComment; // the blank lines above the step
   const step = STEPS.find((s) => s.kind === d.kind);
+  const lines = props.lines?.length ? props.lines : props.line ? [props.line] : [];
+  const codeLines = (props.code ?? "").split("\n");
+
+  // where a value dragged from the Input column (or picked with {x}) goes
+  const drops = {
+    onFocus: (e: React.FocusEvent) => {
+      const el = e.target as HTMLInputElement | HTMLTextAreaElement;
+      if (el.dataset?.value) target.current = el;
+    },
+    onDragOver: (e: React.DragEvent) => {
+      if (e.dataTransfer.types.includes(VALUE_TYPE) && (e.target as HTMLElement).dataset?.value) {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "copy";
+      }
+    },
+    onDrop: (e: React.DragEvent) => {
+      if (dropValue(e)) target.current = e.target as HTMLInputElement | HTMLTextAreaElement;
+    },
+  };
+
+  const parameters = (
+    <>
+      {d.kind === "start" && (
+        <StartForm
+          f={d.fields as StartFields}
+          onChange={(fields) => onChange({ fields })}
+          code={props.code ?? ""}
+          picks={props.picks ?? []}
+          services={props.services ?? []}
+          onServices={props.onServices}
+        />
+      )}
+      {d.kind === "use tool" && d.fields && (
+        <ToolForm
+          f={d.fields as ToolFields}
+          tools={tools}
+          onChange={(fields) => onChange({ fields })}
+          code={props.code ?? ""}
+          line={props.line}
+          services={props.services}
+        />
+      )}
+      {d.kind === "agent" && (
+        <AgentForm
+          f={d.fields as AgentFields}
+          tools={tools}
+          skills={skills}
+          blocs={blocs}
+          agents={agents}
+          models={models}
+          onChange={(fields) => onChange({ fields })}
+        />
+      )}
+      {d.kind === "ask agent" && <AskAgentForm text={d.text ?? ""} agents={agents} onChange={(text) => onChange({ text })} />}
+      {d.kind !== "start" && d.kind !== "agent" && !(d.kind === "use tool" && d.fields) && (
+        <Field label="The line" hint="As you would write it in the bloc. The panel below shows the whole bloc.">
+          <textarea
+            dir="auto"
+            rows={props.wide ? 4 : 3}
+            className="mono"
+            data-value="1"
+            value={d.text ?? ""}
+            onChange={(e) => onChange({ text: e.target.value })}
+          />
+        </Field>
+      )}
+      {d.kind === "use tool" && d.fields && (
+        <button className="small" onClick={() => onChange({ fields: undefined })}>
+          Edit as text
+        </button>
+      )}
+    </>
+  );
+
+  const note = (
+    <Field label="Note" hint="A comment for people; Walaa doesn't run it.">
+      <textarea
+        dir="auto"
+        rows={2}
+        value={d.note.slice(blanks).join("\n")}
+        // the blank lines above the step stay as they are
+        onChange={(e) => onChange({ note: [...d.note.slice(0, blanks), ...(e.target.value ? e.target.value.split("\n") : [])] })}
+      />
+    </Field>
+  );
+
+  const remove = d.kind !== "start" && (
+    <Button color="error" size="small" startIcon={<DeleteOutlineOutlined />} onClick={onDelete} sx={{ mt: 1 }}>
+      Delete this step
+    </Button>
+  );
+
+  if (props.wide)
+    return (
+      <div className="step-window-back" onMouseDown={(e) => e.target === e.currentTarget && props.onWide?.(false)}>
+        <section className="step-window" role="dialog" aria-label={labelOf(d.kind)}>
+          <header className="step-window-head">
+            <Button size="small" startIcon={<ArrowBackRounded />} onClick={() => props.onWide?.(false)}>
+              {t("Back to canvas")}
+            </Button>
+            <IconTile kind={d.kind} size={34} />
+            <div className="step-window-title">
+              <h2>{labelOf(d.kind)}</h2>
+              <p className="about">
+                {lines.length > 1
+                  ? t("Lines {first}–{last}", { first: lines[0], last: lines[lines.length - 1] })
+                  : lines.length
+                    ? t("Line {line}", { line: lines[0] })
+                    : t("Not written yet")}
+                {step ? ` · ${step.hint}` : ""}
+              </p>
+            </div>
+            <Tooltip title={t("The step before")}>
+              <span>
+                <IconButton size="small" onClick={props.onPrev} disabled={!props.onPrev}>
+                  {isRtl() ? <ChevronRightRounded /> : <ChevronLeftRounded />}
+                </IconButton>
+              </span>
+            </Tooltip>
+            <Tooltip title={t("The step after")}>
+              <span>
+                <IconButton size="small" onClick={props.onNext} disabled={!props.onNext}>
+                  {isRtl() ? <ChevronLeftRounded /> : <ChevronRightRounded />}
+                </IconButton>
+              </span>
+            </Tooltip>
+            <Tooltip title={t("Close (Esc)")}>
+              <IconButton size="small" onClick={() => props.onWide?.(false)}>
+                <CloseRounded fontSize="small" />
+              </IconButton>
+            </Tooltip>
+          </header>
+          <div className="step-window-body">
+            <InputColumn code={props.code} line={props.line} values={values} services={props.services ?? []} />
+            <section className="panel-col middle" {...drops}>
+              <Tabs value={tab} onChange={(_, v) => setTab(v)} className="step-tabs">
+                <Tab value="parameters" label={t("Parameters")} />
+                <Tab value="settings" label={t("Settings")} />
+              </Tabs>
+              {d.error && <p className="error">{d.error}</p>}
+              {tab === "parameters" ? (
+                <div className="tab-body">
+                  {d.kind !== "start" && (
+                    <div className="value-picker">
+                      <ValuePicker code={props.code} line={props.line} values={values} target={target} />
+                    </div>
+                  )}
+                  {parameters}
+                </div>
+              ) : (
+                <div className="tab-body">
+                  {note}
+                  <Field label={t("In the bloc")} hint={t("The lines this step writes, as the Text tab shows them.")}>
+                    <pre className="step-lines" dir="ltr">
+                      {lines.map((n) => (
+                        <div key={n}>
+                          <span className="ln">{n}</span>
+                          {codeLines[n - 1] ?? ""}
+                        </div>
+                      ))}
+                    </pre>
+                  </Field>
+                  {remove}
+                </div>
+              )}
+            </section>
+            <OutputColumn code={props.code} lines={lines} values={values} kind={d.kind} />
+          </div>
+        </section>
+      </div>
+    );
+
   return (
     <aside className="inspector">
       <header className="inspector-head">
@@ -634,28 +820,22 @@ export default function Inspector(props: Props) {
           {step && <p className="about">{step.hint}</p>}
           {d.kind === "start" && <p className="about">Where the bloc starts: its name, when it runs, what you give it.</p>}
         </div>
-        <Tooltip title="Close (Esc)">
-          <IconButton size="small" onClick={onClose} sx={{ ml: "auto", alignSelf: "flex-start" }}>
-            <CloseRounded fontSize="small" />
-          </IconButton>
-        </Tooltip>
+        <div style={{ marginLeft: "auto", display: "flex", alignSelf: "flex-start" }}>
+          {props.onWide && (
+            <Tooltip title={t("Open the step window: what comes in, its settings, what it gave (double-click a step)")}>
+              <IconButton size="small" onClick={() => props.onWide?.(true)}>
+                <OpenInFullRounded fontSize="small" />
+              </IconButton>
+            </Tooltip>
+          )}
+          <Tooltip title="Close (Esc)">
+            <IconButton size="small" onClick={onClose}>
+              <CloseRounded fontSize="small" />
+            </IconButton>
+          </Tooltip>
+        </div>
       </header>
-      <div
-        className="inspector-body"
-        onFocus={(e) => {
-          const el = e.target as HTMLInputElement | HTMLTextAreaElement;
-          if (el.dataset?.value) target.current = el;
-        }}
-        onDragOver={(e) => {
-          if (e.dataTransfer.types.includes(VALUE_TYPE) && (e.target as HTMLElement).dataset?.value) {
-            e.preventDefault();
-            e.dataTransfer.dropEffect = "copy";
-          }
-        }}
-        onDrop={(e) => {
-          if (dropValue(e)) target.current = e.target as HTMLInputElement | HTMLTextAreaElement;
-        }}
-      >
+      <div className="inspector-body" {...drops}>
         {d.error && <p className="error">{d.error}</p>}
         {d.kind !== "start" && (
           <div className="value-picker">
@@ -663,71 +843,9 @@ export default function Inspector(props: Props) {
           </div>
         )}
         {d.kind !== "start" && <DragValues code={props.code} line={props.line} values={values} />}
-        {d.kind === "start" && (
-          <StartForm
-            f={d.fields as StartFields}
-            onChange={(fields) => onChange({ fields })}
-            code={props.code ?? ""}
-            picks={props.picks ?? []}
-            services={props.services ?? []}
-            onServices={props.onServices}
-          />
-        )}
-        {d.kind === "use tool" && d.fields && (
-          <ToolForm
-            f={d.fields as ToolFields}
-            tools={tools}
-            onChange={(fields) => onChange({ fields })}
-            code={props.code ?? ""}
-            line={props.line}
-            services={props.services}
-          />
-        )}
-        {d.kind === "agent" && (
-          <AgentForm
-            f={d.fields as AgentFields}
-            tools={tools}
-            skills={skills}
-            blocs={blocs}
-            agents={agents}
-            models={models}
-            onChange={(fields) => onChange({ fields })}
-          />
-        )}
-        {d.kind === "ask agent" && <AskAgentForm text={d.text ?? ""} agents={agents} onChange={(text) => onChange({ text })} />}
-        {d.kind !== "start" && d.kind !== "agent" && !(d.kind === "use tool" && d.fields) && (
-          <Field label="The line" hint="As you would write it in the bloc. The panel below shows the whole bloc.">
-            <textarea
-              dir="auto"
-              rows={3}
-              className="mono"
-              data-value="1"
-              value={d.text ?? ""}
-              onChange={(e) => onChange({ text: e.target.value })}
-            />
-          </Field>
-        )}
-        {d.kind === "use tool" && d.fields && (
-          <button className="small" onClick={() => onChange({ fields: undefined })}>
-            Edit as text
-          </button>
-        )}
-        <Field label="Note" hint="A comment for people; Walaa doesn't run it.">
-          <textarea
-            dir="auto"
-            rows={2}
-            value={d.note.slice(blanks).join("\n")}
-            // the blank lines above the step stay as they are
-            onChange={(e) =>
-              onChange({ note: [...d.note.slice(0, blanks), ...(e.target.value ? e.target.value.split("\n") : [])] })
-            }
-          />
-        </Field>
-        {d.kind !== "start" && (
-          <Button color="error" size="small" startIcon={<DeleteOutlineOutlined />} onClick={onDelete} sx={{ mt: 1 }}>
-            Delete this step
-          </Button>
-        )}
+        {parameters}
+        {note}
+        {remove}
       </div>
     </aside>
   );
