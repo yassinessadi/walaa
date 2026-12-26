@@ -1617,6 +1617,27 @@ const ar: Dict = {
   "The lines this step writes, as the Text tab shows them.": "الأسطر التي تكتبها هذه الخطوة، كما يعرضها تبويب النص.",
   "Open the step window: what comes in, its settings, what it gave (double-click a step)":
     "افتح نافذة الخطوة: ما يدخلها، إعداداتها، وما أعطته (انقر مرتين على خطوة)",
+  // where a skill runs (engines), and the paired Chrome
+  "Where it runs": "أين تعمل",
+  Automatic: "تلقائي",
+  "My Chrome": "Chrome الخاص بي",
+  "Background browser": "المتصفح الخلفي",
+  "In your Chrome when it is open. When Chrome is closed, in the background browser, and the run says so.":
+    "في Chrome الخاص بك حين يكون مفتوحاً. وحين يكون مغلقاً، في المتصفح الخلفي، ويذكر التشغيل ذلك.",
+  "Always in your own Chrome, with your own sign-ins, in Walaa's tab group. If Chrome is closed, the run says so.":
+    "دائماً في Chrome الخاص بك، بتسجيلات دخولك، في مجموعة تبويبات ولاء. إن كان Chrome مغلقاً يذكر التشغيل ذلك.",
+  "In Walaa's own browser: it works with nobody at the computer, but without your Chrome's sign-ins.":
+    "في متصفح ولاء الخاص: يعمل دون أن يكون أحد عند الحاسوب، لكن بلا تسجيلات دخولك في Chrome.",
+  "It uses my account on {sites}": "تستعمل حسابي على {sites}",
+  "its site": "موقعها",
+  "Then Walaa never moves it off your Chrome by itself: if Chrome is closed, the run stops and says why.":
+    "عندها لا ينقلها ولاء من Chrome الخاص بك من تلقاء نفسه: إن كان Chrome مغلقاً يتوقف التشغيل ويذكر السبب.",
+  Unpair: "إلغاء الاقتران",
+  "Unpaired. The next Chrome with Walaa's extension is paired.": "أُلغي الاقتران. سيُقرَن أول Chrome فيه إضافة ولاء يتصل بعد الآن.",
+  "Skills run in another Chrome than the one that said hello last. Unpair it to use this one.":
+    "المهارات تعمل في Chrome آخر غير الذي اتصل آخر مرة. ألغِ اقترانه لاستعمال هذا.",
+  "This Chrome is paired: it is the only one that runs your skills, in Walaa's tab group.":
+    "Chrome هذا مقترن: هو وحده من يشغّل مهاراتك، في مجموعة تبويبات ولاء.",
 };
 
 export default ar;

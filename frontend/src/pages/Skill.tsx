@@ -6,7 +6,7 @@ import { Link, useNavigate, useParams } from "react-router";
 import { api, type Health, type RunStats, type Schedule, type Skill as SkillData } from "../api";
 import { messageOf, useNotify } from "../notify";
 import { plural } from "../words";
-import { AiChanges, EditInWords, ExtendCard, ScheduleCard, TimeCard, TrackRecord } from "./skill/Cards";
+import { AiChanges, EditInWords, EngineCard, ExtendCard, ScheduleCard, TimeCard, TrackRecord } from "./skill/Cards";
 import DeleteSkillsDialog from "./skill/DeleteSkillsDialog";
 import RunDialog from "./skill/RunDialog";
 import { BatchCard } from "./skill/Batch";
@@ -111,6 +111,7 @@ export default function Skill() {
         </Stack>
         <Stack spacing={2}>
           <TeachMoreCard skill={skill} />
+          <EngineCard skill={skill} onChanged={setSkill} />
           <ScheduleCard skill={skill} schedules={schedules} onChanged={load} />
           <EditInWords skill={skill} health={health} onChanged={setSkill} />
           <ExtendCard skill={skill} />

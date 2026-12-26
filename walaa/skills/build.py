@@ -466,6 +466,7 @@ def build_skill(recordings: list, name: str) -> dict:
         "warnings": warnings,
         "ai": None,
         "minutesSaved": None,
+        "engine": "auto",  # your Chrome when it is open (engines.py); skills made before this: background
     }
 
 

@@ -2,6 +2,7 @@
 
 import json
 import threading
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -176,11 +177,78 @@ def test_a_secret_field_is_yours_to_type_in_chrome(bridge):
     assert not [c for c in fake.got if c["op"] == "step"]  # never typed by Walaa
 
 
-def test_only_the_extension_takes_steps(bridge):
+def test_only_the_paired_extension_takes_steps(bridge):
     client = TestClient(server.app, base_url="http://localhost:4317")
     assert client.get("/chrome/next?wait=0").status_code == 403
-    assert client.get("/chrome/next?wait=0", headers={"Origin": EXT}).json() == {"command": None}
+    assert client.get("/chrome/next?wait=0", headers={"Origin": EXT}).status_code == 403  # not paired yet
+    hello = {"version": "0.13.0", "id": "a" * 32, "granted": []}
+    # a hello that claims another extension's id doesn't pair it, nor get the key
+    assert "driveKey" not in client.post("/extension/hello", json={**hello, "id": "b" * 32}, headers={"Origin": EXT}).json()
+    key = client.post("/extension/hello", json=hello, headers={"Origin": EXT}).json()["driveKey"]
+    assert client.post("/chrome/next?wait=0", headers={"Origin": EXT}).json() == {"command": None, "key": key}
     assert client.post("/chrome/done/deadbeef", json={"ok": True}, headers={"Origin": EXT}).status_code == 404
+    # a second Chrome (another extension id) isn't paired while the first one is
+    other = "chrome-extension://" + "c" * 32
+    assert "driveKey" not in client.post("/extension/hello", json={**hello, "id": "c" * 32}, headers={"Origin": other}).json()
+    assert client.get("/chrome/next?wait=0", headers={"Origin": other}).status_code == 403
+    assert client.get("/extension").json()["paired"] == "a" * 32
+    # unpaired in Walaa: the next one that says hello is paired, with a new key
+    assert client.post("/extension/unpair").json() == {"unpaired": True}
+    key2 = client.post("/extension/hello", json={**hello, "id": "c" * 32}, headers={"Origin": other}).json()["driveKey"]
+    assert key2 != key and client.get("/chrome/next?wait=0", headers={"Origin": EXT}).status_code == 403
+
+
+def test_a_command_taken_but_never_started_goes_back_to_the_queue(bridge):
+    chrome._dirs()
+    item = {"op": "where", "id": "abcd1234", "until": time.time() + 60}
+    (bridge / "chrome" / "taken" / "abcd1234.json").write_text(json.dumps(item), encoding="utf-8")
+    # The extension asks again only after it reported what it did: this one never started.
+    assert chrome.take(wait_s=0)["id"] == "abcd1234"
+
+
+def interrupted_at(label):
+    class Fake(FakeChrome):
+        def __call__(self, command, timeout):
+            if command.get("step", {}).get("label") == label and not getattr(self, "once", False):
+                self.got.append(command)
+                self.once = True
+                return {"ok": False, "interrupted": True}
+            return super().__call__(command, timeout)
+
+    return Fake()
+
+
+def test_an_interrupted_read_is_done_again_but_a_click_never(bridge):
+    skill_with(
+        {"action": "read", "description": "Read the price", "label": "Price", "name": "price", "selectors": ["#p"]},
+        {"action": "click", "description": "Click “Send”", "label": "Send", "selectors": ["#s"]},
+    )
+    fake = interrupted_at("Price")
+    assert chrome.run_in_chrome("order", {}, wait_approvals_s=0, call=fake) == "done"
+    assert [c["step"]["label"] for c in fake.got if c["op"] == "step"] == ["Price", "Price", "Send"]
+
+    fake = interrupted_at("Send")
+    assert chrome.run_in_chrome("order", {}, wait_approvals_s=0, call=fake) == "stopped"
+    assert [c["step"]["label"] for c in fake.got if c["op"] == "step"] == ["Price", "Send"]  # never twice
+    log = sorted((bridge / "runs").glob("*.json"))[-1]
+    data = json.loads(log.read_text(encoding="utf-8"))
+    assert data["steps"][-1]["result"] == "interrupted" and "won't do it again" in data["error"]
+
+
+def test_stop_in_chrome_stops_the_run(bridge):
+    skill_with({"action": "click", "description": "Click “Next”", "label": "Next", "selectors": ["#n"]})
+    fake = FakeChrome(Next={"ok": False, "stopped": True})
+    assert chrome.run_in_chrome("order", {}, wait_approvals_s=0, call=fake) == "stopped"
+    data = json.loads(next((bridge / "runs").glob("*.json")).read_text(encoding="utf-8"))
+    assert data["steps"][-1]["result"] == "stopped-by-you"
+
+
+def test_ask_each_asks_before_every_step_in_chrome_too(bridge):
+    skill_with({"action": "click", "description": "Click “Next”", "label": "Next", "selectors": ["#n"]})
+    fake = FakeChrome()
+    # nobody answers: it waits for you instead of clicking
+    status = chrome.run_in_chrome("order", {}, wait_approvals_s=0.2, call=fake, ask_each=True)
+    assert status == "waiting" and not [c for c in fake.got if c["op"] == "step"]
 
 
 def test_the_run_goes_to_chrome():
@@ -237,3 +305,14 @@ def test_a_run_in_chrome_keeps_where_it_ended_and_what_it_found(tmp_path, monkey
     assert chrome.run_in_chrome("find", {}, call=call, log_id="find-1234567890") == "done"
     log = json.loads((tmp_path / "runs" / "find-1234567890.json").read_text(encoding="utf-8"))
     assert log["page"]["found"] == [{"text": "Video one", "url": "https://y/1"}]
+
+
+def test_each_skill_says_where_it_runs(bridge):
+    skill_with({"action": "fill", "description": "Type the password", "label": "Password", "secret": True})
+    client = TestClient(server.app, base_url="http://localhost:4317")
+    listed = next(s for s in client.get("/skills").json() if s["name"] == "order")
+    assert listed["engine"] == "background" and listed["needsAccount"] is True  # made before engines; a password step
+    changed = client.patch("/skills/order", json={"engine": "auto", "needsAccount": False}).json()
+    assert changed["engine"] == "auto" and changed["needsAccount"] is False
+    assert client.patch("/skills/order", json={"engine": "firefox"}).status_code == 422
+    assert "needsAccount" not in client.patch("/skills/order", json={"needsAccount": None}).json()  # Walaa decides again

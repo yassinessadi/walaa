@@ -479,6 +479,7 @@ OWNER_ONLY = (  # (method or "*", path regex): what only an owner may do
     ("*", r"/files/picture"),  # your pictures, shown as thumbnails while you review
     ("PUT|POST|DELETE", r"/desktop/apps"),
     ("PUT", r"/extension/policy"),  # what the extension may do in the browser
+    ("POST", r"/extension/unpair"),  # which Chrome runs skills
     ("*", r"/desktop/teach(/.*)?"),  # watching the desktop (and what you type there, live) is the owner's
     ("PUT|POST|DELETE", r"/pictures/engines(/.*)?"),  # installs packages and downloads models
     ("POST|PUT|PATCH|DELETE", r"/connectors/(?!check$)[^/]+(/[^/]+)?"),  # they hold keys

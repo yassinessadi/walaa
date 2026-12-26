@@ -164,6 +164,17 @@ async function readPage(sum = false) {
   btn.disabled = false;
 }
 
+$("runStop").addEventListener("click", async () => {
+  $("runStop").disabled = true;
+  await send({ kind: "walaa-run-stop" });
+  message("Stopping: Walaa won't do the next step.");
+});
+$("pairAgain").addEventListener("click", async () => {
+  await send({ kind: "walaa-pair-again" });
+  $("pairOther").hidden = true;
+  message("Paired with this Walaa.");
+});
+
 $("readPage").addEventListener("click", () => readPage(false));
 $("sumPage").addEventListener("click", () => readPage(true));
 
@@ -182,6 +193,9 @@ async function init() {
   } catch {}
   const { session } = await send({ kind: "walaa-status" });
   show(session);
+  const run = await send({ kind: "walaa-run-status" });
+  $("running").hidden = !run?.running;
+  $("pairOther").hidden = !run?.other;
   await connect();
   showGranted();
   if (!session) await usePlan();

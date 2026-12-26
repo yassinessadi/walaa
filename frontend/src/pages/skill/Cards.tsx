@@ -18,7 +18,7 @@ import {
 } from "@mui/material";
 import { useEffect, useState } from "react";
 import { Link as RouterLink } from "react-router";
-import { api, type Health, type RunStats, type Schedule, type Skill } from "../../api";
+import { api, type Engine, type Health, type RunStats, type Schedule, type Skill } from "../../api";
 import { DRIVE_VERSION, atLeast, toExtension } from "../../extension";
 import { messageOf, useNotify } from "../../notify";
 import { TZ_CITY, cronOf, cronText, nextText, plural, when } from "../../words";
@@ -333,6 +333,55 @@ export function ExtendCard({ skill }: { skill: Skill }) {
       <Button variant="outlined" component={RouterLink} to="/editor" state={{ draft: blocWith(skill) }}>
         {t("Start a bloc with it")}
       </Button>
+    </Paper>
+  );
+}
+
+/** Where the skill runs: your Chrome (the extension), the background browser, or Walaa picks. */
+export function EngineCard({ skill, onChanged }: { skill: Skill; onChanged: (s: Skill) => void }) {
+  const say = useNotify();
+  const engine: Engine = skill.engine ?? "background";
+  const account = skill.needsAccount ?? skill.steps.some((s) => s.secret);
+  async function change(patch: { engine?: Engine; needsAccount?: boolean }) {
+    try {
+      onChanged(await api.changeSkill(skill.name, patch));
+      say(t("Saved."));
+    } catch (err) {
+      say(messageOf(err), true);
+    }
+  }
+  const about: Record<Engine, string> = {
+    auto: t("In your Chrome when it is open. When Chrome is closed, in the background browser, and the run says so."),
+    chrome: t("Always in your own Chrome, with your own sign-ins, in Walaa's tab group. If Chrome is closed, the run says so."),
+    background: t("In Walaa's own browser: it works with nobody at the computer, but without your Chrome's sign-ins."),
+  };
+  return (
+    <Paper variant="outlined" sx={{ p: 2 }}>
+      <Typography variant="h6" gutterBottom>
+        {t("Where it runs")}
+      </Typography>
+      <ToggleButtonGroup
+        exclusive
+        size="small"
+        value={engine}
+        onChange={(_, v: Engine | null) => v && change({ engine: v })}
+        sx={{ flexWrap: "wrap" }}
+      >
+        <ToggleButton value="auto">{t("Automatic")}</ToggleButton>
+        <ToggleButton value="chrome">{t("My Chrome")}</ToggleButton>
+        <ToggleButton value="background">{t("Background browser")}</ToggleButton>
+      </ToggleButtonGroup>
+      <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+        {about[engine]}
+      </Typography>
+      <FormControlLabel
+        sx={{ mt: 1 }}
+        control={<Checkbox checked={account} onChange={(e) => change({ needsAccount: e.target.checked })} />}
+        label={t("It uses my account on {sites}", { sites: (skill.allowedHosts ?? []).join(", ") || t("its site") })}
+      />
+      <Typography variant="body2" color="text.secondary">
+        {t("Then Walaa never moves it off your Chrome by itself: if Chrome is closed, the run stops and says why.")}
+      </Typography>
     </Paper>
   );
 }

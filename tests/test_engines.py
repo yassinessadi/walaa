@@ -140,7 +140,13 @@ def test_each_engine_calls_the_same_code_as_before(monkeypatch):
     a, kw = seen["background"]
     assert a == ("s", {"x": "1"}, True, False, False) and kw["start_at"] == 3 and kw["wait_approvals_s"] == 60
     a, kw = seen["chrome"]
-    assert a == ("s", {"x": "1"}) and kw == {"wait_approvals_s": 60, "source": "schedule:1", "log_id": None, "teach_after": 2}
+    assert a == ("s", {"x": "1"}) and kw == {
+        "wait_approvals_s": 60,
+        "source": "schedule:1",
+        "log_id": None,
+        "teach_after": 2,
+        "ask_each": False,
+    }
 
 
 def test_my_chrome_says_when_it_can_not_run(monkeypatch):
@@ -152,3 +158,69 @@ def test_my_chrome_says_when_it_can_not_run(monkeypatch):
     assert not engines.get("chrome").available()[0]
     monkeypatch.setattr(extension, "status", lambda: {"installed": "0.12.6", "connected": True})
     assert engines.get("chrome").available() == (True, "")
+
+
+@pytest.fixture
+def engines_here(monkeypatch):
+    """Chrome open or closed, and the background browser installed or not, as each test says."""
+    state = {"chrome": (True, ""), "background": (True, "")}
+    monkeypatch.setattr(engines.MyChrome, "available", lambda self: state["chrome"])
+    monkeypatch.setattr(engines.Background, "available", lambda self: state["background"])
+    return state
+
+
+SKILL = {"name": "orders", "allowedHosts": ["shop.ma"], "steps": [{"action": "click"}]}
+
+
+def test_skills_made_before_engines_keep_the_background_browser(engines_here):
+    assert engines.engine_of(SKILL) == "background"
+    assert engines.choose(SKILL) == (engines.get("background"), "")
+
+
+def test_auto_runs_in_chrome_and_says_when_it_uses_the_background_browser(engines_here):
+    skill = {**SKILL, "engine": "auto"}
+    assert engines.choose(skill)[0].name == "chrome"
+    engines_here["chrome"] = (False, "Chrome is closed, or the Walaa extension can't reach Walaa")
+    engine, why = engines.choose(skill)
+    assert engine.name == "background" and "running it in the background browser instead" in why
+
+
+def test_auto_never_moves_a_task_that_uses_my_account(engines_here):
+    engines_here["chrome"] = (False, "Chrome is closed, or the Walaa extension can't reach Walaa")
+    for skill in ({**SKILL, "engine": "auto", "needsAccount": True}, {**SKILL, "engine": "auto", "steps": [{"secret": True}]}):
+        with pytest.raises(engines.EngineError, match="uses your account on shop.ma, so I didn't switch"):
+            engines.choose(skill)
+    # you can say it doesn't, on the skill's page
+    assert engines.choose({**SKILL, "engine": "auto", "steps": [{"secret": True}], "needsAccount": False})[0].name == "background"
+
+
+def test_a_skill_set_to_chrome_says_chrome_is_closed(engines_here):
+    engines_here["chrome"] = (False, "Chrome is closed, or the Walaa extension can't reach Walaa")
+    with pytest.raises(engines.EngineError, match="Open Chrome"):
+        engines.choose({**SKILL, "engine": "chrome"})
+    # "Run in my Chrome" pressed now: the run waits for Chrome to pick it up, as before
+    assert engines.choose({**SKILL, "engine": "background"}, "chrome")[0].name == "chrome"
+
+
+def test_going_on_from_a_step_uses_the_background_browser(engines_here):
+    assert engines.choose({**SKILL, "engine": "auto"}, resume=True)[0].name == "background"
+    with pytest.raises(engines.EngineError):
+        engines.choose({**SKILL, "engine": "chrome"}, resume=True)
+
+
+def test_no_background_browser_installed(engines_here):
+    engines_here["background"] = (False, "The background browser isn't installed")
+    with pytest.raises(engines.EngineError, match="isn't installed"):
+        engines.choose(SKILL)
+    engines_here["chrome"] = (False, "Chrome is closed, or the Walaa extension can't reach Walaa")
+    with pytest.raises(engines.EngineError, match="and the background browser isn't installed"):
+        engines.choose({**SKILL, "engine": "auto"})
+
+
+def test_a_run_that_can_not_start_is_in_history_with_why(tmp_path, monkeypatch):
+    import json
+
+    monkeypatch.setattr("walaa.RUNS", tmp_path)
+    engines.refused({**SKILL, "steps": [{}, {"skip": True}]}, "orders-1767000000000", "schedule:a1", "Chrome is closed.")
+    log = json.loads((tmp_path / "orders-1767000000000.json").read_text(encoding="utf-8"))
+    assert log["status"] == "failed" and log["error"] == "Chrome is closed." and log["score"] == {"done": 0, "total": 1}

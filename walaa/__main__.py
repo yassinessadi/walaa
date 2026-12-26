@@ -366,6 +366,12 @@ def main(argv=None):
     p.add_argument("--ask-each", action="store_true", help="ask for your OK before every step")
     p.add_argument("--in-chrome", action="store_true", help="run it in your own Chrome, with the Walaa extension")
     p.add_argument(
+        "--engine",
+        choices=["auto", "chrome", "background"],
+        default=None,
+        help="where it runs (default: the skill's own choice; skills made before engines: background)",
+    )
+    p.add_argument(
         "--teach-after", type=int, default=None, metavar="STEP", help="after this step, wait for you to show what comes next"
     )
 
@@ -464,8 +470,23 @@ def main(argv=None):
     elif args.command == "run":
         overrides = parse_vars(parser, args.var)
         from walaa import engines
+        from walaa.skills.runner import load_skill
 
-        status = engines.for_run(args.in_chrome).run_skill(
+        skill = load_skill(args.name)
+        try:
+            engine, why = (
+                (engines.get("background"), "")
+                if args.dry_run
+                else engines.choose(skill, "chrome" if args.in_chrome else args.engine, resume=args.start_at > 1)
+            )
+        except engines.EngineError as err:
+            print(f"✗ {err}", flush=True)
+            if not args.dry_run:
+                engines.refused(skill, args.log_id, args.source, str(err))
+            sys.exit(EXIT_CODES["failed"])
+        if why:
+            print(f"ℹ {why}", flush=True)
+        status = engine.run_skill(
             args.name,
             overrides,
             headless=args.headless,

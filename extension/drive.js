@@ -102,7 +102,10 @@ function walaaDoStep(step, value) {
   if (!el) return { ok: false, found: false, url: location.href };
 
   const type = (el.getAttribute("type") || "").toLowerCase();
-  const secret = type === "password" || /cc-|one-time-code|current-password|new-password/.test(el.getAttribute("autocomplete") || "");
+  const hint = [el.getAttribute("autocomplete"), el.getAttribute("name"), el.id].join(" ").toLowerCase();
+  const secret =
+    type === "password" ||
+    /cc-|one-time-code|current-password|new-password|passw|pwd|cvv|cvc|card.?num|cc.?num|security.?code|otp|(^|[\s_-])pin($|[\s_-])/.test(hint);
   if (secret && step.action !== "click") return { ok: false, found: true, secret: true, url: location.href };
   el.scrollIntoView({ block: "center" });
   const setValue = (v) => {
@@ -154,8 +157,10 @@ function walaaLook() {
     const role =
       e.getAttribute("role") ||
       (tag === "a" ? "link" : ["input", "textarea", "select"].includes(tag) ? (type === "search" ? "searchbox" : "field") : tag);
-    const ac = (e.getAttribute("autocomplete") || "").toLowerCase();
-    const secret = type === "password" || /cc-|one-time-code|current-password|new-password/.test(ac);
+    const hint = [e.getAttribute("autocomplete"), e.getAttribute("name"), e.id].join(" ").toLowerCase();
+    const secret =
+      type === "password" ||
+      /cc-|one-time-code|current-password|new-password|passw|pwd|cvv|cvc|card.?num|cc.?num|security.?code|otp|(^|[\s_-])pin($|[\s_-])/.test(hint);
     const name = (
       e.getAttribute("aria-label") ||
       e.innerText ||
@@ -205,7 +210,10 @@ function walaaAct(i, what, text) {
   const el = document.querySelector(`[data-walaa-n="${Number(i)}"]`);
   if (!el) return { ok: false, found: false, url: location.href, error: "it's not on the page any more" };
   const type = (el.getAttribute("type") || "").toLowerCase();
-  const secret = type === "password" || /cc-|one-time-code|current-password|new-password/.test(el.getAttribute("autocomplete") || "");
+  const hint = [el.getAttribute("autocomplete"), el.getAttribute("name"), el.id].join(" ").toLowerCase();
+  const secret =
+    type === "password" ||
+    /cc-|one-time-code|current-password|new-password|passw|pwd|cvv|cvc|card.?num|cc.?num|security.?code|otp|(^|[\s_-])pin($|[\s_-])/.test(hint);
   if (secret) return { ok: false, found: true, secret: true, url: location.href };
   el.scrollIntoView({ block: "center" });
   const clean = (s) => (s || "").replace(/\s+/g, " ").trim();
@@ -255,8 +263,57 @@ function walaaFound(max) {
   return { ok: true, url: location.href, title: document.title, found: out };
 }
 
+// A bar at the top of Walaa's tab while it works: what is happening, and Stop. In its own shadow
+// root, so the page's styles and Walaa's own search for elements never see it. Self-contained.
+function walaaBar(show) {
+  const old = document.getElementById("walaa-run-bar");
+  if (!show) return old?.remove();
+  if (old) return;
+  const host = document.createElement("div");
+  host.id = "walaa-run-bar";
+  host.style.cssText = "position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:2147483647;";
+  const root = host.attachShadow({ mode: "closed" });
+  root.innerHTML = `<style>
+      div{display:flex;gap:10px;align-items:center;font:600 13px system-ui,sans-serif;color:#fff;background:#4338ca;
+      padding:6px 8px 6px 14px;border-radius:999px;box-shadow:0 6px 20px rgba(0,0,0,.25)}
+      button{font:inherit;border:0;border-radius:999px;padding:4px 12px;background:#fff;color:#b91c1c;cursor:pointer}
+    </style><div role="status"><span>Walaa is doing a task here</span><button type="button">Stop</button></div>`;
+  root.querySelector("button").addEventListener("click", () => {
+    chrome.runtime.sendMessage({ kind: "walaa-run-stop" });
+    root.querySelector("span").textContent = "Stopping…";
+  });
+  document.documentElement.appendChild(host);
+}
+
 const DRIVE_MS = 25000; // one wait for the next step; Walaa answers sooner when it has one
 let driving = false;
+
+// Only the Walaa on this computer, the one this Chrome is paired with, gives commands.
+const LOCAL = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
+
+async function setBar(tabId, show) {
+  await chrome.scripting.executeScript({ target: { tabId }, func: walaaBar, args: [show] }).catch(() => {});
+}
+
+// Walaa's tabs go in their own group, so they are never mixed with yours.
+async function intoGroup(tab) {
+  if (!chrome.tabGroups) return;
+  try {
+    const { driveGroup } = await chrome.storage.session.get("driveGroup");
+    const group = await chrome.tabs.group({ tabIds: [tab.id], ...(driveGroup ? { groupId: driveGroup } : {}) });
+    await chrome.tabGroups.update(group, { title: "Walaa", color: "purple" });
+    await chrome.storage.session.set({ driveGroup: group });
+  } catch (_) {
+    await chrome.storage.session.remove("driveGroup"); // the group was closed: a new one next time
+    try {
+      const group = await chrome.tabs.group({ tabIds: [tab.id] });
+      await chrome.tabGroups.update(group, { title: "Walaa", color: "purple" });
+      await chrome.storage.session.set({ driveGroup: group });
+    } catch (_) {
+      // a window that can't have groups (a pop-up): the tab still works
+    }
+  }
+}
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -281,6 +338,21 @@ async function settled(tabId, ms = 15000) {
     if (!tab) return null;
     if (tab.status === "complete") return tab;
     await sleep(300);
+  }
+  return chrome.tabs.get(tabId).catch(() => null);
+}
+
+// Wait for the page Walaa just opened: the old page in the same tab still says "complete" until
+// the new one starts loading, so wait to see it start (or the tab already on that address).
+async function opened(tabId, url, ms = 20000) {
+  const end = Date.now() + ms;
+  let started = false;
+  while (Date.now() < end) {
+    const tab = await chrome.tabs.get(tabId).catch(() => null);
+    if (!tab) return null;
+    if (tab.status === "loading" || tab.pendingUrl) started = true;
+    if (tab.status === "complete" && !tab.pendingUrl && (started || tab.url === url)) return tab;
+    await sleep(150);
   }
   return chrome.tabs.get(tabId).catch(() => null);
 }
@@ -311,8 +383,10 @@ async function doCommand(cmd) {
     else {
       tab = await chrome.tabs.create({ url: cmd.url, active: true });
       await chrome.storage.session.set({ driveTab: tab.id });
+      await intoGroup(tab);
     }
-    tab = await settled(tab.id);
+    tab = await opened(tab.id, cmd.url);
+    if (tab) await setBar(tab.id, true);
     return tab ? { ok: true, url: tab.url } : { ok: false, error: "the tab closed" };
   }
   const tab = await driveTab();
@@ -334,9 +408,11 @@ async function doCommand(cmd) {
       const after = await settled(tab.id);
       result.url = after?.url || result.url;
     }
+    await setBar(tab.id, true); // a new page after a click has no bar yet
     return result;
   }
   if (cmd.op === "ended") {
+    await setBar(tab.id, false);
     const [res] = await chrome.scripting
       .executeScript({ target: { tabId: tab.id }, func: walaaFound, args: [5] })
       .catch(() => [{ result: { ok: true, url: tab.url, title: tab.title, found: [] } }]);
@@ -379,17 +455,68 @@ async function doCommand(cmd) {
   return { ok: false, error: `unknown ${cmd.op}` };
 }
 
+// What Walaa is told about a command. Kept until Walaa has it: Chrome may stop this worker at any
+// moment, and the next one sends it then. A command noted but never finished is reported as
+// interrupted, never done again (a click that sends must not happen twice).
+async function report() {
+  const { doing } = await chrome.storage.local.get("doing");
+  if (!doing) return true;
+  const result = doing.result || { ok: false, interrupted: true, error: "Chrome stopped Walaa's extension during this step" };
+  try {
+    await walaa(`/chrome/done/${doing.id}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(result),
+    });
+  } catch (_) {
+    return false; // Walaa isn't answering: try again before asking for anything new
+  }
+  await chrome.storage.local.remove("doing"); // Walaa has it (or no run waits for it any more)
+  return true;
+}
+
+// You pressed Stop (the bar in Walaa's tab, or the popup): the next command isn't done.
+async function stopAsked() {
+  const { runStop } = await chrome.storage.session.get("runStop");
+  return !!runStop && Date.now() - runStop < 15 * 60 * 1000; // an old Stop doesn't stop a new run
+}
+
+// Stop: the run's next command isn't done, and Walaa stops the run now (even while it waits for you).
+async function stopRun() {
+  await chrome.storage.session.set({ runStop: Date.now() });
+  await walaa("/runs/active/stop", { method: "POST" }).catch(() => {});
+}
+
+async function drivingBadge(on) {
+  await chrome.action.setBadgeText({ text: on ? "RUN" : "" }).catch(() => {});
+  if (on) await chrome.action.setBadgeBackgroundColor({ color: "#4338ca" }).catch(() => {});
+  if (on) chrome.alarms.create("walaa-drive", { periodInMinutes: 0.5 }); // wakes a stopped worker up
+  else chrome.alarms.clear("walaa-drive");
+}
+
 // While a run in Chrome is going: ask Walaa for the next step, do it, answer, again.
 async function drive() {
   if (driving) return;
+  const { server } = await connection();
+  if (!LOCAL.test(server)) return; // runs only come from the Walaa on this computer
+  const { pairKey } = await chrome.storage.local.get("pairKey");
+  if (!pairKey) return; // not paired yet: Walaa's hello pairs it
   driving = true;
   let idle = 0;
   try {
     while (idle < 3) {
+      if (!(await report())) {
+        await sleep(3000);
+        continue;
+      }
       let cmd = null;
       try {
-        const res = await walaa(`/chrome/next?wait=${DRIVE_MS}`);
-        if (res.ok) cmd = (await res.json()).command;
+        const res = await walaa(`/chrome/next?wait=${DRIVE_MS}`, { method: "POST" }); // POST: Chrome sends our Origin
+        if (res.ok) {
+          const got = await res.json();
+          if (got.key !== pairKey) return; // not the Walaa this Chrome is paired with
+          cmd = got.command;
+        }
       } catch (_) {
         await sleep(3000); // Walaa isn't answering
       }
@@ -398,19 +525,28 @@ async function drive() {
         continue;
       }
       idle = 0;
+      await drivingBadge(true);
+      await chrome.storage.local.set({ doing: { id: cmd.id, op: cmd.op } });
       let result;
-      try {
-        result = await doCommand(cmd);
-      } catch (e) {
-        result = { ok: false, error: String(e?.message || e) };
+      if (await stopAsked()) {
+        await chrome.storage.session.remove("runStop");
+        result = { ok: false, stopped: true };
+        const tab = await driveTab();
+        if (tab) await setBar(tab.id, false);
+      } else {
+        try {
+          result = await doCommand(cmd);
+        } catch (e) {
+          result = { ok: false, error: String(e?.message || e) };
+        }
       }
-      await walaa(`/chrome/done/${cmd.id}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(result),
-      }).catch(() => {});
+      await chrome.storage.local.set({ doing: { id: cmd.id, op: cmd.op, result } });
+      await report();
     }
   } finally {
     driving = false;
+    await drivingBadge(false);
+    const tab = await driveTab();
+    if (tab) await setBar(tab.id, false);
   }
 }

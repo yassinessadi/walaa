@@ -176,6 +176,15 @@
       </header>
       <p class="state" id="state">Looking for Walaa…</p>
 
+      <section id="running" hidden>
+        <div class="rec"><span class="dot"></span><span>Walaa is doing a task in its tab group</span></div>
+        <button id="runStop" class="stop">Stop the task</button>
+      </section>
+      <section id="pairOther" hidden>
+        <p class="hint">This Chrome was paired with another Walaa, so it doesn't run tasks for this one.</p>
+        <button id="pairAgain" class="ghost">Pair with this Walaa</button>
+      </section>
+
       <section id="idle">
         <p class="hint" id="teachOff" hidden>Teaching in Chrome is turned off in Walaa (Tools → Sites & extension).</p>
         <div id="idleForm" style="display: flex; flex-direction: column; gap: 10px">

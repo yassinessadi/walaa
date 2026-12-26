@@ -247,6 +247,8 @@ export interface ExtensionState {
   policy: ExtensionPolicy;
   /** Its id in Chrome (the app's pages talk to it by this id), from its last hello. */
   id?: string | null;
+  /** The extension id of the one Chrome that runs skills (null: none paired yet). */
+  paired?: string | null;
 }
 
 /** What Walaa lets the extension do, and where ([] sites: any you allow in Chrome). */
@@ -862,8 +864,13 @@ export interface SkillSummary {
   ai: boolean;
   warnings: string[];
   minutesSaved?: number | null;
+  /** Where it runs: auto (my Chrome when open), chrome, background. */
+  engine?: Engine;
+  needsAccount?: boolean;
   record: RunStats;
 }
+
+export type Engine = "auto" | "chrome" | "background";
 
 export interface SkillStep {
   action: string;
@@ -904,6 +911,10 @@ export interface Skill {
   warnings?: string[];
   minutesSaved?: number | null;
   ai?: { model?: string; summary?: string; request?: string; changes?: AiChange[] } | null;
+  /** Missing in skills made before engines: they run in the background browser. */
+  engine?: Engine;
+  /** Missing: Walaa decides (a step only you type means yes). */
+  needsAccount?: boolean;
 }
 
 export interface Schedule {
@@ -1696,7 +1707,13 @@ export const api = {
   skillStats: (name: string) => call<RunStats>("GET", `/skills/${encodeURIComponent(name)}/stats`),
   changeSkill: (
     name: string,
-    change: { minutesSaved?: number | null; approvals?: Record<number, boolean>; skips?: Record<number, boolean> },
+    change: {
+      minutesSaved?: number | null;
+      approvals?: Record<number, boolean>;
+      skips?: Record<number, boolean>;
+      engine?: Engine;
+      needsAccount?: boolean | null;
+    },
   ) => call<Skill>("PATCH", `/skills/${encodeURIComponent(name)}`, change),
   editSkill: (name: string, instruction: string) =>
     call<Skill>("POST", `/skills/${encodeURIComponent(name)}/edit`, { instruction }),
@@ -1903,6 +1920,7 @@ export const api = {
   startDesktopTeach: () => call<DesktopTeach>("POST", "/desktop/teach/start"),
   stopDesktopTeach: () => call<DesktopTeach>("POST", "/desktop/teach/stop"),
   extension: () => call<ExtensionState>("GET", "/extension"),
+  unpairExtension: () => call<{ unpaired: boolean }>("POST", "/extension/unpair"),
   setExtensionPolicy: (p: Partial<ExtensionPolicy>) => call<ExtensionState>("PUT", "/extension/policy", p),
   /** The extension as a .zip (unzip it, then Load unpacked in Chrome). */
   extensionDownload: "/extension/download",

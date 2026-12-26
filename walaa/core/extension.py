@@ -120,7 +120,16 @@ def status() -> dict:
         "id": seen.get("id") or None,
         "outdated": bool(seen.get("version") and m.get("version") and seen["version"] != m["version"]),
         "policy": policy(),
+        "paired": _paired_id(),
     }
+
+
+def _paired_id() -> str | None:
+    """The extension id of the one Chrome that does runs (skills/chrome.py), or None."""
+    from walaa.skills import chrome
+
+    p = chrome.paired()
+    return p["id"] if p else None
 
 
 def package(for_store: bool = False) -> tuple[str, bytes]:

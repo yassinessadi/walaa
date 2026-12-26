@@ -91,7 +91,16 @@ async function hello() {
     });
     if (res.ok) {
       const p = await res.json();
-      await chrome.storage.local.set({ policy: p });
+      const { driveKey, ...policy } = p;
+      await chrome.storage.local.set({ policy });
+      // Paired with the Walaa on this computer: its key, kept the first time. Commands that don't
+      // carry it are refused (drive.js), so only this Walaa can run skills in this Chrome.
+      const { server } = await connection();
+      if (driveKey && LOCAL.test(server)) {
+        const { pairKey } = await chrome.storage.local.get("pairKey");
+        if (!pairKey) await chrome.storage.local.set({ pairKey: driveKey, pairOther: false });
+        else await chrome.storage.local.set({ pairOther: pairKey !== driveKey });
+      }
       if (p.drive) drive(); // a run waits for this Chrome (e.g. a scheduled one)
     }
   } catch {
@@ -100,7 +109,10 @@ async function hello() {
 }
 chrome.runtime.onStartup.addListener(hello);
 chrome.alarms.create("walaa-hello", { periodInMinutes: 2 });
-chrome.alarms.onAlarm.addListener((a) => a.name === "walaa-hello" && hello());
+chrome.alarms.onAlarm.addListener((a) => {
+  if (a.name === "walaa-hello") hello();
+  if (a.name === "walaa-drive") drive(); // a run is going: carry on if Chrome stopped this worker
+});
 chrome.permissions.onAdded.addListener(() => {
   hello();
   listenToAddresses();
@@ -195,6 +207,21 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
       if (!session) return reply({ ok: false, error: "Not recording." });
       stopAndSave(session, reply);
     });
+    return true;
+  }
+  if (msg?.kind === "walaa-run-stop") {
+    stopRun().then(() => reply({ ok: true }));
+    return true;
+  }
+  if (msg?.kind === "walaa-run-status") {
+    Promise.all([chrome.action.getBadgeText({}), chrome.storage.local.get(["pairKey", "pairOther"])]).then(([badge, p]) =>
+      reply({ running: badge === "RUN", paired: !!p.pairKey, other: !!p.pairOther }),
+    );
+    return true;
+  }
+  if (msg?.kind === "walaa-pair-again") {
+    // This Chrome was paired with another Walaa (it was unpaired there, or reinstalled): forget it.
+    chrome.storage.local.remove(["pairKey", "pairOther"]).then(hello).then(() => reply({ ok: true }));
     return true;
   }
   if (msg?.kind === "walaa-discard") {

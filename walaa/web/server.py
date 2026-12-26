@@ -24,7 +24,7 @@ import time
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -32,7 +32,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from walaa import DATA, RECORDINGS, ROOT, RUNS, SKILLS, __version__
+from walaa import DATA, RECORDINGS, ROOT, RUNS, SKILLS, __version__, engines
 from walaa.core.store import read_json
 
 MAX_BODY = 20 * 1024 * 1024
@@ -815,23 +815,32 @@ class ExtensionHello(BaseModel):
 
 
 @app.post("/extension/hello")
-def extension_hello(body: ExtensionHello):
+def extension_hello(body: ExtensionHello, request: Request):
     """The extension says it is there (each time Chrome starts it, and from its popup)."""
     from walaa.core import extension
     from walaa.skills import chrome
 
     extension.hello(body.version, body.granted, body.id)
-    return {**extension.policy(), "drive": chrome.waiting()}  # drive: a run waits for this Chrome
+    out = {**extension.policy(), "drive": False}
+    # Runs in Chrome go to one paired Chrome only: the first extension that says hello (with its
+    # own id, from its own origin), until you unpair it. It gets the key it checks in each command.
+    if body.id and request.headers.get("origin") == f"chrome-extension://{body.id}":
+        pair = chrome.pair(body.id)
+        if pair:
+            out.update(drive=chrome.waiting(), driveKey=pair["key"])  # drive: a run waits for this Chrome
+    return out
 
 
 @app.get("/chrome/next")
+@app.post("/chrome/next")
 def chrome_next(request: Request, wait: int = 25000):
-    """The extension asks for the next step of a run in your Chrome (it waits up to 25 s)."""
+    """The extension asks for the next step of a run in your Chrome (it waits up to 25 s). POST:
+    Chrome sends the extension's Origin, which says it is the paired one, only with a POST."""
     from walaa.skills import chrome
 
-    if not from_extension(request):
-        raise HTTPException(403, "Only the Walaa extension does runs in Chrome")
-    return {"command": chrome.take(max(0, min(wait, 30000)) / 1000)}
+    if not chrome.is_paired(request.headers.get("origin", "")):
+        raise HTTPException(403, "Only the paired Walaa extension does runs in Chrome")
+    return {"command": chrome.take(max(0, min(wait, 30000)) / 1000), "key": chrome.paired()["key"]}
 
 
 @app.post("/chrome/done/{command_id}")
@@ -839,8 +848,8 @@ async def chrome_done(command_id: str, request: Request):
     """What the extension did with a step."""
     from walaa.skills import chrome
 
-    if not from_extension(request):
-        raise HTTPException(403, "Only the Walaa extension does runs in Chrome")
+    if not chrome.is_paired(request.headers.get("origin", "")):
+        raise HTTPException(403, "Only the paired Walaa extension does runs in Chrome")
     body = await request.body()
     if len(body) > 300_000:
         raise HTTPException(413, "Too large")
@@ -851,6 +860,14 @@ async def chrome_done(command_id: str, request: Request):
     if not isinstance(result, dict) or not chrome.answer(command_id, result):
         raise HTTPException(404, "Nobody is waiting for that")
     return {"ok": True}
+
+
+@app.post("/extension/unpair")
+def extension_unpair():
+    """Forget the paired Chrome: the next extension that says hello is paired instead."""
+    from walaa.skills import chrome
+
+    return {"unpaired": chrome.unpair()}
 
 
 @app.get("/extension/download")
@@ -999,6 +1016,8 @@ def list_skills():
                 "ai": bool(s.get("ai")),
                 "warnings": s.get("warnings", []),
                 "minutesSaved": s.get("minutesSaved"),
+                "engine": engines.engine_of(s),
+                "needsAccount": engines.needs_account(s),
                 "record": stats(RUNS, "skill", s["name"]),  # how its runs went, for the skills list
             }
         )
@@ -2064,6 +2083,8 @@ def delete_schedule(schedule_id: str):
 
 class SkillChange(BaseModel):
     minutesSaved: float | None = Field(None, ge=0, le=600)
+    engine: Literal["auto", "chrome", "background"] | None = None  # where it runs (engines.py)
+    needsAccount: bool | None = None  # it uses your account on its site: never moved off your Chrome
     approvals: dict[int, bool] = {}
     skips: dict[int, bool] = {}  # step number -> skip it (true) or bring it back (false)
 
@@ -2089,6 +2110,13 @@ def change_skill(name: str, body: SkillChange):
     skill = load_skill(name)
     if "minutesSaved" in body.model_fields_set:
         skill["minutesSaved"] = body.minutesSaved or None
+    if body.engine:
+        skill["engine"] = body.engine
+    if "needsAccount" in body.model_fields_set:
+        if body.needsAccount is None:
+            skill.pop("needsAccount", None)  # Walaa decides again (a step only you type)
+        else:
+            skill["needsAccount"] = body.needsAccount
     try:
         set_approvals(skill, body.approvals)
         set_skips(skill, body.skips)

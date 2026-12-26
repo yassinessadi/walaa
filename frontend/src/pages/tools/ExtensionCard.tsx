@@ -112,6 +112,30 @@ export default function ExtensionCard() {
           {t("The extension isn't part of this install: take the extension folder from the Walaa repository.")}
         </Alert>
       )}
+      {s.paired && (
+        <Alert
+          severity={s.id && s.id !== s.paired ? "warning" : "info"}
+          sx={{ mt: 2 }}
+          action={
+            <Button
+              size="small"
+              onClick={() =>
+                api
+                  .unpairExtension()
+                  .then(() => say(t("Unpaired. The next Chrome with Walaa's extension is paired.")))
+                  .then(load)
+                  .catch((err) => say(messageOf(err), true))
+              }
+            >
+              {t("Unpair")}
+            </Button>
+          }
+        >
+          {s.id && s.id !== s.paired
+            ? t("Skills run in another Chrome than the one that said hello last. Unpair it to use this one.")
+            : t("This Chrome is paired: it is the only one that runs your skills, in Walaa's tab group.")}
+        </Alert>
+      )}
       {s.outdated && (
         <Alert severity="warning" sx={{ mt: 2 }}>
           {t(

@@ -10,6 +10,12 @@ Walaa and the extension talk through the server, like questions do: a run puts a
 data/chrome/queue, the extension takes it (GET /chrome/next) and sends back what happened
 (POST /chrome/done/<id>), which the run reads from data/chrome/done.
 
+Only one Chrome is paired (pair.json: its extension id, and a key it checks in every command, so
+it takes commands only from this Walaa). Chrome may stop the extension's worker at any time: the
+extension notes the command it is doing before it starts, and when it wakes up it says the step
+was interrupted instead of doing it again. A command it took but never started goes back in the
+queue. A click or Enter that was interrupted is never repeated: the run stops and says so.
+
 When a step can't be found or doesn't move the page on, Walaa asks you to show it in that
 Chrome tab (the extension records it, only on the skill's sites) and keeps it as a lesson;
 a field only you type (a password, a card) you type yourself in the tab."""
@@ -29,6 +35,51 @@ STEP_S = 60
 
 class ChromeGone(Exception):
     """Chrome or its extension can't do the run (not open, a site not allowed, the tab closed)."""
+
+
+class StoppedInChrome(Exception):
+    """You pressed Stop in Chrome, or a step that may send was interrupted: never done twice."""
+
+
+# ------------------------------------------------------------------ pairing
+
+
+def _pair_file():
+    return CHROME / "pair.json"
+
+
+def paired() -> dict | None:
+    from walaa.core.store import read_json
+
+    p = read_json(_pair_file(), None)
+    return p if isinstance(p, dict) and re.fullmatch(r"[a-p]{32}", str(p.get("id") or "")) else None
+
+
+def pair(ext_id: str) -> dict | None:
+    """The first extension that says hello is paired (until you unpair it in Walaa)."""
+    from walaa.core.store import write_json
+
+    if not re.fullmatch(r"[a-p]{32}", ext_id or ""):
+        return None
+    current = paired()
+    if current:
+        return current if current["id"] == ext_id else None
+    CHROME.mkdir(parents=True, exist_ok=True)
+    p = {"id": ext_id, "key": secrets.token_urlsafe(24), "at": datetime.now(UTC).isoformat(timespec="seconds")}
+    write_json(_pair_file(), p)
+    return p
+
+
+def unpair() -> bool:
+    if not _pair_file().exists():
+        return False
+    _pair_file().unlink()
+    return True
+
+
+def is_paired(origin: str) -> bool:
+    p = paired()
+    return bool(p and origin == f"chrome-extension://{p['id']}")
 
 
 # ------------------------------------------------------------------ the bridge
@@ -79,8 +130,14 @@ def _fresh(p) -> dict | None:
 
 
 def take(wait_s: float = 25, sleep=time.sleep) -> dict | None:
-    """The next command for the extension, waiting up to wait_s for one."""
+    """The next command for the extension, waiting up to wait_s for one.
+
+    The extension asks only when it is doing nothing and has reported everything it did (or was
+    doing when Chrome stopped it), so a command still in taken/ was never started: it goes back."""
     _dirs()
+    for p in (CHROME / "taken").glob("*.json"):
+        if _fresh(p):
+            p.replace(CHROME / "queue" / p.name)
     end = time.monotonic() + max(0.0, min(wait_s, 30))
     while True:
         for p in sorted((CHROME / "queue").glob("*.json"), key=lambda x: x.stat().st_mtime):
@@ -116,8 +173,10 @@ def run_in_chrome(
     log_id: str | None = None,
     teach_after: int | None = None,
     call=None,
+    ask_each: bool = False,
 ) -> str:
-    """Run a skill in your Chrome. Returns done / stopped / failed / waiting, like run_skill."""
+    """Run a skill in your Chrome. Returns done / stopped / failed / waiting, like run_skill.
+    ask_each asks for your OK before every step, not only the risky ones."""
     from walaa.core import approvals
     from walaa.skills import showme
     from walaa.skills.runner import NEVER_HERE, fill, get_approval, host_allowed, load_skill, never_here, page_of
@@ -145,8 +204,21 @@ def run_in_chrome(
         timeout = PICKUP_S if first[0] else STEP_S
         r = (call or send)({"op": op, "hosts": hosts, **kw}, timeout)
         first[0] = False
+        if r is not None and r.get("interrupted"):
+            step = kw.get("step") or {}
+            if op == "step" and (step.get("action") in ("click", "press") or step.get("needsApproval") or step.get("risky")):
+                raise StoppedInChrome(
+                    f"Chrome stopped Walaa's extension in the middle of “{step.get('description', '')}”. "
+                    "I won't do it again, in case it already went through: look at Walaa's tab, then run the rest."
+                )
+            print(f"↻ Chrome stopped Walaa's extension for a moment: doing “{op}” again.", flush=True)
+            r = (call or send)({"op": op, "hosts": hosts, **kw}, PICKUP_S)
+            if r is not None and r.get("interrupted"):
+                raise ChromeGone("Chrome keeps stopping Walaa's extension. Run it again.")
         if r is None:
-            raise ChromeGone("Chrome didn't answer: is it open, with the Walaa extension 0.11.0 or newer?")
+            raise ChromeGone("Chrome didn't answer: is it open, with the Walaa extension 0.13.0 or newer?")
+        if r.get("stopped"):
+            raise StoppedInChrome("You pressed Stop in Chrome.")
         if r.get("needs"):
             raise ChromeGone(f"Allow Walaa on {', '.join(r['needs'])} in Chrome first (Walaa's popup), then run it again.")
         if r.get("closed"):
@@ -198,6 +270,8 @@ def run_in_chrome(
             if s.get("skip"):
                 entry["result"] = "skipped-slip"
                 continue
+            if ask_each and s["action"] != "goto" and not s.get("needsApproval"):
+                s = {**s, "needsApproval": True, "approvalReason": "you asked to OK every step"}
             if s["action"] == "goto":
                 from urllib.parse import urlparse
 
@@ -290,6 +364,12 @@ def run_in_chrome(
         status = "failed"
         log["error"] = str(err)
         print(f"✗ {err}")
+    except StoppedInChrome as err:
+        status = "stopped"
+        log["error"] = str(err)
+        if log["steps"] and "result" not in log["steps"][-1]:
+            log["steps"][-1]["result"] = "stopped-by-you" if str(err).startswith("You pressed") else "interrupted"
+        print(f"⏹ {err}")
     else:
         try:  # where the run ended and what was on that page (a search's first results…)
             end = do("ended")

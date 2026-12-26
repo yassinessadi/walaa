@@ -149,6 +149,7 @@ class MyChrome(Engine):
             source=opts.get("source", "cli"),
             log_id=opts.get("log_id"),
             teach_after=opts.get("teach_after"),
+            ask_each=opts.get("ask_each", False),
         )
 
 
@@ -164,6 +165,64 @@ def get(name: str) -> Engine:
 def for_run(in_chrome: bool) -> Engine:
     """The engine a run asked for: today a run says "in my Chrome" or not."""
     return get("chrome" if in_chrome else "background")
+
+
+CHOICES = ("auto", "chrome", "background")
+
+
+def engine_of(skill: dict) -> str:
+    """A skill's engine: auto, chrome or background. Skills made before engines existed say none,
+    and keep running where they always did: the background browser."""
+    e = skill.get("engine")
+    return e if e in CHOICES else "background"
+
+
+def needs_account(skill: dict) -> bool:
+    """Does the skill use your account on its site? You say so on the skill's page; without that, a
+    step only you type (a password, a code) means yes."""
+    if isinstance(skill.get("needsAccount"), bool):
+        return skill["needsAccount"]
+    return any(s.get("secret") for s in skill.get("steps", []))
+
+
+def choose(skill: dict, asked: str | None = None, resume: bool = False) -> tuple[Engine, str]:
+    """(the engine for this run, a line that says why when it isn't the obvious one).
+
+    asked: what this run asked for (Run in my Chrome…); else the skill's engine. Auto prefers your
+    Chrome; when Chrome is closed it uses the background browser and says so, but never for a skill
+    that uses your account: then it stops and says why. Raises EngineError with a plain reason."""
+    want = asked if asked in CHOICES else engine_of(skill)
+    chrome, background = get("chrome"), get("background")
+    if want == "background":
+        ok, why = background.available()
+        if not ok:
+            raise EngineError(f"{why}. Run it in your Chrome instead, or install it (setup).")
+        return background, ""
+    if want == "chrome":
+        if resume:
+            raise EngineError("Going on from a step only works in the background browser for now.")
+        ok, why = chrome.available()
+        if not ok and asked != "chrome":  # a run you start now waits for Chrome to pick it up
+            raise EngineError(f"{why}. Open Chrome, then run it again.")
+        return chrome, ""
+    # auto
+    if resume:
+        ok, why = background.available()
+        if ok:
+            return background, "Going on from a step: in the background browser."
+        raise EngineError(f"{why}: I can't go on from a step without it.")
+    ok, why = chrome.available()
+    if ok:
+        return chrome, ""
+    if needs_account(skill):
+        raise EngineError(
+            f"{why}. This task uses your account on {', '.join(skill.get('allowedHosts') or ['its site'])}, "
+            "so I didn't switch to the background browser. Open Chrome, then run it again."
+        )
+    ok2, why2 = background.available()
+    if not ok2:
+        raise EngineError(f"{why}, and {why2[0].lower() + why2[1:]}.")
+    return background, f"{why}: running it in the background browser instead."
 
 
 def page_reader() -> Engine:
@@ -272,3 +331,20 @@ def read_http(url: str, is_public, http=None, timeout_s: float = READ_TIMEOUT_S)
     finally:
         if http is None:
             client.close()
+
+
+def refused(skill: dict, log_id: str | None, source: str, reason: str) -> None:
+    """A run that couldn't start (no engine for it): its log says why, in History, like any run."""
+    import json
+    import time
+    from datetime import UTC, datetime
+
+    from walaa import RUNS
+
+    if not (log_id and re.fullmatch(rf"{re.escape(skill['name'])}-\d{{10,16}}", log_id)):
+        log_id = f"{skill['name']}-{int(time.time() * 1000)}"
+    now = datetime.now(UTC).isoformat()
+    log = {"skill": skill["name"], "source": source, "startedAt": now, "endedAt": now, "steps": [], "status": "failed"}
+    log.update(error=reason, score={"done": 0, "total": sum(1 for x in skill.get("steps", []) if not x.get("skip"))})
+    RUNS.mkdir(parents=True, exist_ok=True)
+    (RUNS / f"{log_id}.json").write_text(json.dumps(log, indent=2, ensure_ascii=False), encoding="utf-8")
