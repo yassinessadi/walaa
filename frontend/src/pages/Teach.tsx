@@ -11,9 +11,6 @@ import {
   Link,
   Paper,
   Stack,
-  Step,
-  StepLabel,
-  Stepper,
   TextField,
   Typography,
 } from "@mui/material";
@@ -24,6 +21,7 @@ import { messageOf, useNotify } from "../notify";
 import { when } from "../words";
 import { t as tr } from "../i18n";
 import { TRY_VERSION, atLeast, toExtension } from "../extension";
+import TeachSteps from "./teach/TeachSteps";
 
 const SUGGESTIONS = [
   "Every morning I search YouTube for new anime episodes and open the first result",
@@ -417,9 +415,8 @@ function Recordings({
     setBusy(true);
     try {
       const s = await api.makeSkill(picked, name.trim() || null, aiReady && useAi, plan?.minutes || null);
-      await api.clearTeachPlan().catch(() => {});
-      say(tr("Learned “{task}”. Review it before it runs on its own.", { task: s.task }));
-      navigate(`/skills/${encodeURIComponent(s.name)}`);
+      say(tr("Learned “{task}”. Now try it once."));
+      navigate(`/teach/${encodeURIComponent(s.name)}/try`);
     } catch (err) {
       say(messageOf(err), true);
       setBusy(false);
@@ -661,16 +658,11 @@ export default function Teach() {
 
   return (
     <Stack spacing={3} sx={{ maxWidth: 1200 }}>
-      <Stack direction="row" sx={{ justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 2 }}>
-        <Stepper activeStep={showing ? 1 : 0} sx={{ flex: 1, minWidth: 320, maxWidth: 560 }}>
-          {["Tell", "Show", "Review", "Relax"].map((l) => (
-            <Step key={l}>
-              <StepLabel>{l}</StepLabel>
-            </Step>
-          ))}
-        </Stepper>
-        <Chip icon={<LockOutlined />} color="success" variant="outlined" label={tr("Private · runs on this computer")} />
-      </Stack>
+      <TeachSteps
+        active={showing ? 1 : 0}
+        skill={params.get("skill") ?? undefined}
+        reached={params.get("skill") ? 2 : undefined}
+      />
       <Typography variant="h4" sx={{ fontWeight: 700 }}>
         {tr("What do you do every week that you wish you didn't?")}
       </Typography>

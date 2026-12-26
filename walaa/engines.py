@@ -88,6 +88,8 @@ class Background(Engine):
             start_url=opts.get("start_url"),
             ask_each=opts.get("ask_each", False),
             teach_after=opts.get("teach_after"),
+            test=opts.get("test", False),
+            show_step=opts.get("show_step"),
         )
 
     def _open(self, pw):
@@ -149,6 +151,8 @@ class MyChrome(Engine):
             source=opts.get("source", "cli"),
             log_id=opts.get("log_id"),
             teach_after=opts.get("teach_after"),
+            test=opts.get("test", False),
+            show_step=opts.get("show_step"),
             ask_each=opts.get("ask_each", False),
         )
 
@@ -333,7 +337,7 @@ def read_http(url: str, is_public, http=None, timeout_s: float = READ_TIMEOUT_S)
             client.close()
 
 
-def refused(skill: dict, log_id: str | None, source: str, reason: str) -> None:
+def refused(skill: dict, log_id: str | None, source: str, reason: str, test: bool = False) -> None:
     """A run that couldn't start (no engine for it): its log says why, in History, like any run."""
     import json
     import time
@@ -346,5 +350,9 @@ def refused(skill: dict, log_id: str | None, source: str, reason: str) -> None:
     now = datetime.now(UTC).isoformat()
     log = {"skill": skill["name"], "source": source, "startedAt": now, "endedAt": now, "steps": [], "status": "failed"}
     log.update(error=reason, score={"done": 0, "total": sum(1 for x in skill.get("steps", []) if not x.get("skip"))})
+    if test:  # the Try page shows why the test couldn't start
+        from walaa.skills import testrun
+
+        testrun.summary(skill, log, {})
     RUNS.mkdir(parents=True, exist_ok=True)
     (RUNS / f"{log_id}.json").write_text(json.dumps(log, indent=2, ensure_ascii=False), encoding="utf-8")

@@ -4,6 +4,7 @@ import {
   Accordion,
   AccordionDetails,
   AccordionSummary,
+  Alert,
   Box,
   Button,
   Checkbox,
@@ -95,6 +96,14 @@ export function ScheduleCard({ skill, schedules, onChanged }: { skill: Skill; sc
   const [show, setShow] = useState(false);
   const { values, fields } = useValues(skill);
   const mine = schedules.filter((s) => s.skill === skill.name && s.enabled !== false);
+  // A task runs on its own only after one test passed and you said it was right.
+  const [tested, setTested] = useState<boolean | null>(null);
+  useEffect(() => {
+    api
+      .testState(skill.name)
+      .then((d) => setTested(d.passed))
+      .catch(() => setTested(null));
+  }, [skill.name]);
   // Run in your own Chrome (your sessions), when the extension is connected.
   const [extId, setExtId] = useState<string | null>(null);
   const [oldExt, setOldExt] = useState<string | null>(null); // connected, but too old for runs in Chrome
@@ -227,8 +236,25 @@ export function ScheduleCard({ skill, schedules, onChanged }: { skill: Skill; sc
             label={t("Show the browser when it runs")}
           />
         )}
+        {tested === false && (
+          <Alert
+            severity="info"
+            action={
+              <Button
+                color="inherit"
+                sx={{ minHeight: 44 }}
+                component={RouterLink}
+                to={`/teach/${encodeURIComponent(skill.name)}/try`}
+              >
+                {t("Try it now")}
+              </Button>
+            }
+          >
+            {t("Test it once first: a task runs on its own only after one test passed.")}
+          </Alert>
+        )}
         <Box>
-          <Button variant="contained" onClick={turnOn}>
+          <Button variant="contained" onClick={turnOn} disabled={tested === false}>
             {t("Turn it on")}
           </Button>
         </Box>

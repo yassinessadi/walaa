@@ -88,7 +88,7 @@ export default function WatchOverlay() {
     };
   }, []);
 
-  if (!w || hiddenFor === w.startedAt)
+  if (!w || hiddenFor === w.startedAt || w.lesson)
     return said ? (
       <Alert
         severity="info"

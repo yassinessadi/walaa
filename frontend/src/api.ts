@@ -867,10 +867,70 @@ export interface SkillSummary {
   /** Where it runs: auto (my Chrome when open), chrome, background. */
   engine?: Engine;
   needsAccount?: boolean;
+  /** A test passed and you said it was right: it may be scheduled. */
+  tested?: boolean;
   record: RunStats;
 }
 
 export type Engine = "auto" | "chrome" | "background";
+
+/** How one step went in a test run. */
+export type TestResult =
+  | "done"
+  | "skipped"
+  | "asks-first"
+  | "not-tried"
+  | "not-found"
+  | "no-effect"
+  | "failed"
+  | "shown"
+  | "stopped-by-you"
+  | "skipped-slip";
+
+/** A test run of a skill, as the Try page shows it (GET /skills/{name}/test). */
+export interface TestRunView {
+  id: string;
+  status: string;
+  startedAt?: string;
+  inChrome: boolean;
+  values: Record<string, string>;
+  steps: {
+    n: number;
+    description: string;
+    result?: TestResult;
+    why?: string;
+    screenshot?: string;
+    read?: string;
+    lesson?: string;
+  }[];
+  test: {
+    passed: boolean;
+    stuckAt: number | null;
+    why: string | null;
+    stoppedBefore: number | null;
+    typed: { label: string; value: string }[];
+  };
+  /** False when the steps changed since: it no longer counts. */
+  current: boolean;
+  page?: { title?: string; url?: string } | null;
+  endShot?: string | null;
+  blockedSends: number;
+  error?: string | null;
+}
+
+export interface TestState {
+  skill: string;
+  task: string;
+  variables: Record<string, SkillVariable>;
+  engine: Engine;
+  needsAccount: boolean;
+  hosts: string[];
+  steps: { n: number; description: string; action: string; label: string; asksFirst: string | null; skip: boolean }[];
+  running: boolean;
+  lines: string[];
+  latest: TestRunView | null;
+  passed: boolean;
+}
 
 export interface SkillStep {
   action: string;
@@ -1099,6 +1159,8 @@ export interface WatchSession {
   allowedHosts: string[];
   startedAt: string;
   steps: { text: string; value?: string; private?: boolean }[];
+  /** A step a run asked you to show: answered where the run asked, not on this screen. */
+  lesson?: boolean;
 }
 
 /** What Find by picture can use on this PC. */
@@ -1838,6 +1900,11 @@ export const api = {
   batch: (id: string) => call<Batch>("GET", `/batches/${encodeURIComponent(id)}`),
   stopBatch: (id: string) => call<{ stopping: boolean }>("POST", `/batches/${encodeURIComponent(id)}/stop`),
   batchAgain: (id: string) => call<BatchSummary>("POST", `/batches/${encodeURIComponent(id)}/again`),
+  testState: (name: string) => call<TestState>("GET", `/skills/${encodeURIComponent(name)}/test`),
+  /** A test run: every step on one item, checked, stopping before anything that sends. */
+  startTest: (name: string, values: Record<string, string>, showStep?: number) =>
+    call<{ started: boolean }>("POST", `/skills/${encodeURIComponent(name)}/test`, { values, show_step: showStep ?? null }),
+  testOk: (name: string, log: string) => call<{ at: string }>("POST", `/skills/${encodeURIComponent(name)}/test/ok`, { log }),
   lessonChoice: (name: string, id: string, keep: boolean) =>
     call<{ kept: boolean }>("POST", `/skills/${encodeURIComponent(name)}/lessons/${encodeURIComponent(id)}`, { keep }),
   setLanguage: (language: "en" | "ar") => call<{ language: "en" | "ar" }>("PUT", "/settings/language", { language }),

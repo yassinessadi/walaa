@@ -92,14 +92,35 @@ def save(schedules: list) -> None:
     write_json(SCHEDULES_FILE, {"version": 1, "schedules": schedules})
 
 
+# A skill is scheduled only after one test run passed and you said it was right (testrun.py).
+TEST_FIRST = True
+
+
 def add(
-    skill_name: str, cron: str, values: dict, headless: bool = True, wait_min: int = DEFAULT_WAIT_MIN, in_chrome: bool = False
+    skill_name: str,
+    cron: str,
+    values: dict,
+    headless: bool = True,
+    wait_min: int = DEFAULT_WAIT_MIN,
+    in_chrome: bool = False,
+    need_test: bool = True,
 ) -> dict:
-    """A schedule for a skill. in_chrome: it runs in your own Chrome, with the extension (chrome.py)."""
+    """A schedule for a skill. in_chrome: it runs in your own Chrome, with the extension (chrome.py).
+    need_test=False (a bloc's "schedule skill" step, which worked before tests existed) adds it
+    anyway, marked untested, so the bloc can say so."""
     path = SKILLS / skill_name / "skill.json"
     skill = read_json(path)
     if skill is None:
         raise ScheduleError(f'no skill called "{skill_name}". See them with: python -m walaa list')
+    from walaa.skills import testrun
+    from walaa.skills.build import migrate
+
+    untested = TEST_FIRST and not testrun.passed(migrate(skill))
+    if untested and need_test:
+        raise ScheduleError(
+            f"Test “{skill.get('task') or skill_name}” once first (Teach a task → Try it now): "
+            "a task runs on its own only after one test passed."
+        )
     unknown = [k for k in values if k not in skill.get("variables", {})]
     if unknown:
         known = ", ".join(skill.get("variables", {})) or "none"
@@ -115,6 +136,7 @@ def add(
         "headless": headless,
         "waitMinutes": wait_min,
         **({"inChrome": True} if in_chrome else {}),
+        **({"untested": True} if untested else {}),
         "enabled": True,
         "createdAt": datetime.now(UTC).isoformat(timespec="seconds"),
     }
@@ -168,6 +190,10 @@ def command_for(entry: dict) -> list:
         cmd.append("--ask-each")
     if entry.get("inChrome"):
         cmd.append("--in-chrome")
+    if entry.get("test"):
+        cmd.append("--test")
+    if entry.get("showStep"):
+        cmd += ["--show-step", str(int(entry["showStep"]))]
     if entry.get("teachAfter"):
         cmd += ["--teach-after", str(int(entry["teachAfter"]))]
     if entry.get("headless", True):

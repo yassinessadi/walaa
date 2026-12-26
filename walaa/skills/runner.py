@@ -507,11 +507,15 @@ def run_skill(
     start_url: str | None = None,
     ask_each: bool = False,
     teach_after: int | None = None,
+    test: bool = False,
+    show_step: int | None = None,
 ) -> str:
     """Run a skill. start_at/start_url resume it at a step (on the page that step was on);
     ask_each asks for your OK before every step, not only the risky ones; teach_after asks you
     to show what comes after that step (showme.py), as does any step that can't be done when
-    the browser is on screen and someone may answer."""
+    the browser is on screen and someone may answer. test: a test run (testrun.py), on these
+    values, that stops before anything that sends and checks each result; show_step: in a test,
+    ask you to show that step again (a lesson that replaces it), then stop."""
     if headless_only():
         headless = True
     skill = load_skill(name)
@@ -522,8 +526,13 @@ def run_skill(
         else:
             values[k] = v
 
-    interactive = has_keyboard()
-    print(f"\n◉ Walaa · {skill['task']}")
+    interactive = has_keyboard() and not test
+    if test:
+        from walaa.skills import testrun
+
+        if show_step is None:
+            wait_approvals_s = 0  # a test never waits for an OK: it stops before those steps
+    print(f"\n◉ Walaa · {skill['task']}{' · test run, nothing is sent' if test else ''}")
     for k, v in values.items():
         print(f"  {k} = {v}")
     print()
@@ -558,8 +567,20 @@ def run_skill(
         except Exception:
             context = p.chromium.launch_persistent_context(str(PROFILE), **launch)
         page = context.pages[0] if context.pages else context.new_page()
+        if test:
+            blocked = []
+
+            def no_sending(route, request):
+                # A form sent by the page itself (a POST that opens a page) never goes out in a test.
+                if request.is_navigation_request() and request.method != "GET":
+                    blocked.append(request.url)
+                    print(f"✋ Test run: I stopped the page sending a form to {urlparse(request.url).netloc}.", flush=True)
+                    return route.abort()
+                return route.continue_()
+
+            context.route("**/*", no_sending)
         watcher = None
-        if not headless and not interactive and wait_approvals_s > 0:
+        if not headless and not interactive and wait_approvals_s > 0 and (not test or show_step):
             try:
                 from walaa.skills.showme import Watcher
 
@@ -663,6 +684,21 @@ def run_skill(
                     entry["result"], status = "blocked-site", "stopped"
                     break
 
+                if test and show_step == i:
+                    if watcher is None:
+                        log["error"] = "Showing me a step needs the browser on screen and the Walaa app to answer in."
+                        entry["result"], status = "failed", "failed"
+                        print(f"✗ {log['error']}", flush=True)
+                        break
+                    decision = show_me("fix", i, s, "Show me this step again", entry)
+                    entry["result"] = "shown" if decision == "approve" and entry.get("lesson") else "stopped-by-you"
+                    status = "shown" if entry["result"] == "shown" else "stopped"
+                    break
+                if test and (why := testrun.stops_before(s)):
+                    print(f"⏸ {n} {s['description']}: a test stops here ({why}). Nothing was sent.", flush=True)
+                    entry["result"], entry["why"], status = "asks-first", why, "tested"
+                    break
+
                 if s.get("secret") and not interactive:
                     print(f"⏸ {n} {s['description']}: only you can type this, and nobody is here. Stopping.")
                     entry["result"], status = "waiting-for-you", "waiting"
@@ -714,6 +750,7 @@ def run_skill(
                     if loc is None:
                         print(f"✗ {n} {s['description']}: I couldn't find it on the page.")
                         entry["result"], status = "not-found", "failed"
+                        entry["why"] = f"I couldn't find “{s.get('label') or s['description']}” on the page"
                         entry["screenshot"] = screenshot(page, log_id, i)
                         if watcher and not s.get("secret"):
                             decision = show_me("fix", i, s, "I couldn't find it on the page", entry)
@@ -745,6 +782,12 @@ def run_skill(
                     elif s["action"] == "fill":
                         typed = fill(s["value"], values)
                         loc.fill(typed)
+                        if test and " ".join(read_text(loc).split()) != " ".join(str(typed).split())[:2000]:
+                            print(f"✗ {n} {s['description']}: the box didn't keep what I typed.")
+                            entry["result"], status = "no-effect", "failed"
+                            entry["why"] = f"I typed in “{s.get('label') or s['description']}”, but the box didn't keep it"
+                            entry["screenshot"] = screenshot(page, log_id, i)
+                            break
                     elif s["action"] == "select":
                         loc.select_option(fill(s["value"], values))
                     elif s["action"] == "press":
@@ -755,6 +798,12 @@ def run_skill(
                         entry["read"] = text[:300]
                         print(f"📖 {n} {s.get('label') or s['name']}: {text[:200]}", flush=True)
                     entry["selector"] = sel
+                    if test and blocked:
+                        page.wait_for_timeout(300)
+                        why = "it sends a form (I stopped it: nothing went out)"
+                        print(f"⏸ {n} {s['description']}: {why}.", flush=True)
+                        entry["result"], entry["why"], status = "asks-first", why, "tested"
+                        break
                     if (s.get("expect") or {}).get("leavesPage"):
                         if not left_page(page, before) and s["action"] == "press" and already_there(page, typed):
                             entry["result"] = "done"
@@ -764,6 +813,7 @@ def run_skill(
                         if page_of(page.url) == page_of(before):
                             print(f"✗ {n} {s['description']}: the page didn't move on, as it did when you showed me.")
                             entry["result"], status = "no-effect", "failed"
+                            entry["why"] = "The page didn't move on, as it did when you showed me"
                             entry["screenshot"] = screenshot(page, log_id, i)
                             if watcher:
                                 decision = show_me("fix", i, s, "The page didn't move on, as it did when you showed me", entry)
@@ -799,9 +849,14 @@ def run_skill(
             if log["steps"]:
                 log["steps"][-1]["screenshot"] = screenshot(page, log_id, log["steps"][-1]["n"])
         finally:
+            if test and status == "done":
+                status = "tested"  # it reached the end, and nothing in it sends
             log["status"] = status
             log["endedAt"] = datetime.now(UTC).isoformat()
             log["read"] = reads
+            if test:
+                log["blockedSends"] = len(blocked)
+                testrun.summary(skill, log, values)
             try:  # where the run ended, to see it in History
                 log["page"] = {"title": page.title()[:200], "url": page.url, "found": found_on(page)}
                 log["endShot"] = screenshot(page, log_id, "end")

@@ -93,6 +93,11 @@ def private_settings(tmp_path, monkeypatch):
     monkeypatch.setattr(lists, "LISTS", tmp_path / "lists")
     monkeypatch.setattr(lists, "NOTES", tmp_path / "notes")
     monkeypatch.setattr(schedules, "RUNS", tmp_path / "runs")
+    from walaa.skills import testrun
+
+    monkeypatch.setattr(testrun, "TESTS", tmp_path / "tests")  # never your real test results
+    monkeypatch.setattr(testrun, "RUNS", tmp_path / "runs")
+    monkeypatch.setattr(schedules, "TEST_FIRST", False)  # tests of the test rule turn it back on
     monkeypatch.setattr(accounts, "AUTH", tmp_path / "auth")  # no real accounts, sessions or tokens
     monkeypatch.setattr(accounts, "SCRYPT", {"n": 2**10, "r": 8, "p": 1})  # quick hashes in tests
     monkeypatch.setattr(accounts, "FAILS", {})

@@ -174,11 +174,14 @@ def run_in_chrome(
     teach_after: int | None = None,
     call=None,
     ask_each: bool = False,
+    test: bool = False,
+    show_step: int | None = None,
 ) -> str:
     """Run a skill in your Chrome. Returns done / stopped / failed / waiting, like run_skill.
-    ask_each asks for your OK before every step, not only the risky ones."""
+    ask_each asks for your OK before every step, not only the risky ones. test / show_step: a
+    test run that stops before anything that sends (testrun.py), as in run_skill."""
     from walaa.core import approvals
-    from walaa.skills import showme
+    from walaa.skills import showme, testrun
     from walaa.skills.runner import NEVER_HERE, fill, get_approval, host_allowed, load_skill, never_here, page_of
 
     skill = load_skill(name)
@@ -186,7 +189,9 @@ def run_in_chrome(
     values.update({k: v for k, v in overrides.items() if k in skill["variables"]})
     hosts = [h for h in skill["allowedHosts"] if not never_here(h)]
     total = len(skill["steps"])
-    print(f"\n◉ Walaa · {skill['task']} · in your Chrome")
+    if test and show_step is None:
+        wait_approvals_s = 0  # a test never waits for an OK: it stops before those steps
+    print(f"\n◉ Walaa · {skill['task']} · in your Chrome{' · test run, nothing is sent' if test else ''}")
     log = {
         "skill": skill["name"],
         "source": source,
@@ -288,6 +293,16 @@ def run_in_chrome(
                 entry["result"], status = "blocked-site", "stopped"
                 break
 
+            if test and show_step == i:
+                decision = ask_you(i, s, s["description"], "Show me this step again", "fix")
+                entry["result"] = "shown" if decision == "approve" and entry.get("lesson") else "stopped-by-you"
+                status = "shown" if entry["result"] == "shown" else "stopped"
+                break
+            if test and (why := testrun.stops_before(s)):
+                print(f"⏸ {n} {s['description']}: a test stops here ({why}). Nothing was sent.", flush=True)
+                entry["result"], entry["why"], status = "asks-first", why, "tested"
+                break
+
             if s.get("needsApproval") and not s.get("secret"):
                 decision, approval_id = get_approval(skill, s, i, values, False, wait_approvals_s, source)
                 if approval_id:
@@ -341,6 +356,10 @@ def run_in_chrome(
                     else "The page didn't move on, as it did when you showed me"
                 )
                 print(f"✗ {n} {s['description']}: {why}.")
+                if test:
+                    entry["why"] = (
+                        f"I couldn't find “{s.get('label') or s['description']}” on the page" if not result.get("found") else why
+                    )
                 decision = ask_you(i, s, s["description"], why, "fix")
                 if decision in ("approve", "skip"):
                     entry["result"] = "shown" if decision == "approve" else "skipped"
@@ -385,9 +404,13 @@ def run_in_chrome(
         except Exception:  # noqa: BLE001 - an older extension doesn't know "ended": the run still counts
             pass
     finally:
+        if test and status == "done":
+            status = "tested"  # it reached the end, and nothing in it sends
         log["status"] = status
         log["endedAt"] = datetime.now(UTC).isoformat()
         log["read"] = reads
+        if test:
+            testrun.summary(skill, log, values)
         counted = [e for e in log["steps"] if e.get("result") not in ("skipped-slip", "before-resume")]
         log["score"] = {
             "done": sum(1 for e in counted if e.get("result") in ("done", "skipped", "shown", "done-by-you")),

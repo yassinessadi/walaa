@@ -1649,7 +1649,7 @@ class Tools:
         from walaa.skills import schedules
         from walaa.web import server
 
-        entry = schedules.add(name, cron, {})
+        entry = schedules.add(name, cron, {}, need_test=False)
         if server.STATE["scheduler"]:
             server.STATE["scheduler"].sync()
         return entry
@@ -2154,6 +2154,8 @@ class Run:
             elif k == "schedule skill":
                 entry = self.tools.schedule(s["skill"], s["cron"])
                 self.say(f"⏰ Scheduled {s['skill']} ({entry['cron']}).")
+                if entry.get("untested"):
+                    self.say(f"⚠ {s['skill']} was never tested: try it once in Teach a task → Try it now.")
             elif k == "wait":
                 self.say(f"… waiting {int(s['seconds'])} s")
                 if self.stop_event.wait(s["seconds"]):

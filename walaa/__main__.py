@@ -18,7 +18,7 @@ import sys
 from walaa import RECORDINGS, ROOT, SKILLS
 
 # Exit codes of "run": 0 done, 1 stopped, 2 failed, 3 waiting for you.
-EXIT_CODES = {"done": 0, "dry-run": 0, "stopped": 1, "failed": 2, "waiting": 3}
+EXIT_CODES = {"done": 0, "dry-run": 0, "tested": 0, "shown": 0, "stopped": 1, "failed": 2, "waiting": 3}
 
 
 def cmd_list(_args):
@@ -374,6 +374,8 @@ def main(argv=None):
     p.add_argument(
         "--teach-after", type=int, default=None, metavar="STEP", help="after this step, wait for you to show what comes next"
     )
+    p.add_argument("--test", action="store_true", help="a test run: stop before anything that sends, check each step")
+    p.add_argument("--show-step", type=int, default=None, metavar="STEP", help="in a test, show this step again")
 
     p = sub.add_parser("signin", help="open Walaa's browser on a site so you sign in yourself, once")
     p.add_argument("url", help="the site, like https://mail.google.com")
@@ -482,7 +484,7 @@ def main(argv=None):
         except engines.EngineError as err:
             print(f"✗ {err}", flush=True)
             if not args.dry_run:
-                engines.refused(skill, args.log_id, args.source, str(err))
+                engines.refused(skill, args.log_id, args.source, str(err), test=args.test or args.show_step is not None)
             sys.exit(EXIT_CODES["failed"])
         if why:
             print(f"ℹ {why}", flush=True)
@@ -499,6 +501,8 @@ def main(argv=None):
             start_url=args.start_url,
             ask_each=args.ask_each,
             teach_after=args.teach_after,
+            test=args.test or args.show_step is not None,
+            show_step=args.show_step,
         )
         sys.exit(EXIT_CODES.get(status, 2))
     elif args.command == "signin":

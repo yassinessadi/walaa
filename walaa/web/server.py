@@ -34,6 +34,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from walaa import DATA, RECORDINGS, ROOT, RUNS, SKILLS, __version__, engines
 from walaa.core.store import read_json
+from walaa.skills import testrun
 
 MAX_BODY = 20 * 1024 * 1024
 SETTINGS = {"scheduler": True}
@@ -1018,6 +1019,7 @@ def list_skills():
                 "minutesSaved": s.get("minutesSaved"),
                 "engine": engines.engine_of(s),
                 "needsAccount": engines.needs_account(s),
+                "tested": testrun.passed(s),  # a test passed and you said it was right: it may be scheduled
                 "record": stats(RUNS, "skill", s["name"]),  # how its runs went, for the skills list
             }
         )
@@ -1104,6 +1106,8 @@ def begin_run(
     start_url: str | None = None,
     teach_after: int | None = None,
     in_chrome: bool = False,
+    test: bool = False,
+    show_step: int | None = None,
 ) -> dict:
     """Start a skill in the background. Used by the dashboard, Telegram and Claude Desktop.
     Steps that need your OK wait for you in the dashboard (and Telegram, if connected)."""
@@ -1129,6 +1133,10 @@ def begin_run(
     }
     if teach_after is not None:
         entry["teachAfter"] = teach_after
+    if test:
+        entry["test"] = True
+    if show_step is not None:
+        entry["showStep"] = show_step
     if in_chrome:
         entry["inChrome"] = True
     threading.Thread(target=schedules.run_entry, args=(entry, lambda line: print(line, flush=True)), daemon=True).start()
@@ -1204,6 +1212,94 @@ def teach_more(name: str, body: Teach):
     if body.after > len(skill["steps"]):
         raise HTTPException(400, "That step isn't in this skill")
     return begin_run(skill["name"], body.values, True, 30, "dashboard", teach_after=body.after)
+
+
+class TestRun(BaseModel):
+    values: dict[str, str] = {}
+    show_step: int | None = Field(None, ge=1, le=500)  # show this step again, then stop
+
+
+@app.post("/skills/{name}/test")
+def start_test(name: str, body: TestRun):
+    """Try the skill on one item: every step, each result checked, and a stop before anything
+    that sends, pays, deletes or submits (testrun.py). show_step: show me that step again."""
+    from walaa.skills.runner import headless_only
+
+    skill = load_skill(name)
+    if body.show_step is not None:
+        if body.show_step > len(skill["steps"]):
+            raise HTTPException(400, "That step isn't in this skill")
+        if headless_only() and engines.engine_of(skill) == "background":
+            raise HTTPException(400, "Showing me needs a screen: this Walaa runs without one (Docker).")
+    wait = 30 if body.show_step else 1
+    return begin_run(skill["name"], body.values, True, wait, "dashboard", test=True, show_step=body.show_step)
+
+
+def test_view(skill: dict, log: dict | None) -> dict | None:
+    """What the Try page shows of a test run: each step's state in plain words."""
+    if not log:
+        return None
+    keep = ("n", "description", "result", "why", "screenshot", "read", "lesson")
+    return {
+        "id": log["id"],
+        "status": log.get("status"),
+        "startedAt": log.get("startedAt"),
+        "inChrome": bool(log.get("inChrome")),
+        "values": log.get("values") or {},
+        "steps": [{k: e[k] for k in keep if k in e} for e in log.get("steps") or []],
+        "test": log["test"],
+        "current": log["test"].get("fingerprint") == testrun.fingerprint(skill),
+        "page": log.get("page"),
+        "endShot": log.get("endShot"),
+        "blockedSends": log.get("blockedSends", 0),
+        "error": log.get("error"),
+    }
+
+
+@app.get("/skills/{name}/test")
+def get_test(name: str):
+    """The skill's steps as the Try page shows them, its newest test run and whether it passed."""
+    from walaa.skills import schedules
+
+    skill = load_skill(name)
+    active = schedules.ACTIVE.get("run") or {}
+    return {
+        "skill": skill["name"],
+        "task": skill.get("task") or skill["name"],
+        "variables": skill["variables"],
+        "engine": engines.engine_of(skill),
+        "needsAccount": engines.needs_account(skill),
+        "hosts": skill.get("allowedHosts", []),
+        "steps": [
+            {
+                "n": i,
+                "description": s["description"],
+                "action": s["action"],
+                "label": s.get("label") or "",
+                "asksFirst": testrun.stops_before(s),
+                "skip": bool(s.get("skip")),
+            }
+            for i, s in enumerate(skill["steps"], 1)
+        ],
+        "running": active.get("skill") == skill["name"],
+        "lines": (active.get("lines") or [])[-6:] if active.get("skill") == skill["name"] else [],
+        "latest": test_view(skill, testrun.latest(skill["name"])),
+        "passed": testrun.passed(skill),
+    }
+
+
+class TestOk(BaseModel):
+    log: str = Field(min_length=3, max_length=120)
+
+
+@app.post("/skills/{name}/test/ok")
+def test_ok(name: str, body: TestOk):
+    """You saw the test's result and said "Yes, this is right": it may now be scheduled."""
+    skill = load_skill(name)
+    try:
+        return testrun.confirm(skill, body.log)
+    except ValueError as err:
+        raise HTTPException(409, str(err))
 
 
 @app.get("/skills/{name}/lessons")
@@ -2325,6 +2421,8 @@ async def update_watch(request: Request):
             "allowedHosts": session.get("allowedHosts", []),
             "startedAt": iso_ms(session.get("startedAt")),
             "steps": [describe_live(s) for s in steps][-60:],
+            # a step a run asked you to show: you answer where the run asked (Try, Needs you)
+            "lesson": bool(session.get("lessonFor")),
         },
     )
     return {"watching": True}

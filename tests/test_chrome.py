@@ -316,3 +316,17 @@ def test_each_skill_says_where_it_runs(bridge):
     assert changed["engine"] == "auto" and changed["needsAccount"] is False
     assert client.patch("/skills/order", json={"engine": "firefox"}).status_code == 422
     assert "needsAccount" not in client.patch("/skills/order", json={"needsAccount": None}).json()  # Walaa decides again
+
+
+def test_a_test_in_chrome_stops_before_send(bridge):
+    skill_with(
+        {"action": "fill", "description": "Type the customer", "label": "Customer", "selectors": ["#c"], "value": "{{customer}}"},
+        {"action": "click", "description": "Click “Send”", "label": "Send", "selectors": ["#s"], "needsApproval": True},
+    )
+    fake = FakeChrome()
+    assert chrome.run_in_chrome("order", {}, call=fake, test=True) == "tested"
+    clicked = [c["step"]["label"] for c in fake.got if c["op"] == "step"]
+    assert clicked == ["Customer"]  # never Send
+    data = json.loads(next((bridge / "runs").glob("*.json")).read_text(encoding="utf-8"))
+    assert [e["result"] for e in data["steps"]] == ["done", "done", "asks-first"]
+    assert data["test"]["passed"] and data["test"]["typed"] == [{"label": "Customer", "value": "Sara"}]

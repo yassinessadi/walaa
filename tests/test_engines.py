@@ -146,6 +146,8 @@ def test_each_engine_calls_the_same_code_as_before(monkeypatch):
         "log_id": None,
         "teach_after": 2,
         "ask_each": False,
+        "test": False,
+        "show_step": None,
     }
 
 
