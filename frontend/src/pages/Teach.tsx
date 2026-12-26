@@ -5,7 +5,6 @@ import {
   Box,
   Button,
   Checkbox,
-  Chip,
   FormControlLabel,
   IconButton,
   Link,
@@ -22,21 +21,8 @@ import { when } from "../words";
 import { t as tr } from "../i18n";
 import { TRY_VERSION, atLeast, toExtension } from "../extension";
 import TeachSteps from "./teach/TeachSteps";
-
-const SUGGESTIONS = [
-  "Every morning I search YouTube for new anime episodes and open the first result",
-  "Every Monday I copy unpaid invoices from my sheet and email each client a reminder",
-  "When a lead fills my contact form, I add them to a Google Sheet",
-];
-
-interface Message {
-  who: "you" | "walaa";
-  text: string;
-  sites?: string[];
-  extra?: string;
-}
-
-const firstWords = (text: string) => text.split(/\s+/).slice(0, 6).join(" ");
+import TellPanel from "./teach/TellPanel";
+import { page } from "./teach/look";
 
 /** What I understood: the task, the sites to watch and the time it takes, before anything is recorded. */
 function Understood({
@@ -544,17 +530,15 @@ function Recordings({
   );
 }
 
-/** Teach a new task: tell it, show it once or twice in Chrome, then make it a skill. */
+/** Teach a new task: tell it (Tell), show it once (Show), try it (Try), then let it run (Relax). */
 export default function Teach() {
   const state = (useLocation().state ?? {}) as { task?: string; hosts?: string[]; recordings?: string[] };
   const [health, setHealth] = useState<Health | null>(null);
-  const [messages, setMessages] = useState<Message[]>([]);
   const [params] = useSearchParams();
   // ?task=… comes from a bloc that needs a skill nobody has taught yet
-  const [text, setText] = useState(state.task ?? params.get("task")?.slice(0, 500) ?? "");
-  const [busy, setBusy] = useState(false);
+  const initial = state.task ?? params.get("task")?.slice(0, 500) ?? "";
   const [plan, setPlan] = useState<TeachPlan | null>(state.task && state.hosts ? { task: state.task, sites: state.hosts } : null);
-  const [showing, setShowing] = useState(false);
+  const [showing, setShowing] = useState(!!(state.task && state.hosts));
   const [justShown, setJustShown] = useState<string | null>(null);
 
   useEffect(() => {
@@ -574,156 +558,45 @@ export default function Teach() {
       .catch(() => {});
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  async function send() {
-    const t = text.trim();
-    if (!t) return;
-    const mine: Message = { who: "you", text: t };
-    setText("");
-    if (!health?.aiReady) {
-      setPlan({ task: firstWords(t), sites: [] });
-      setMessages((m) => [
-        ...m,
-        mine,
-        {
-          who: "walaa",
-          text: tr(
-            "Check the card on the right: give the task a short name and tell me which sites it uses. (Connect an AI in Settings and I'll work this out myself.)",
-          ),
-        },
-      ]);
-      return;
-    }
-    setMessages((m) => [...m, mine]);
-    setBusy(true);
-    try {
-      const u = await api.understand(t);
-      setPlan(u);
-      setMessages((m) => [
-        ...m,
-        {
-          who: "walaa",
-          text: u.sites.length
-            ? tr("I'll watch only {join}. Everything else stays hidden.", { join: u.sites.join(" and ") })
-            : tr("Which sites does this task use? Add them on the right."),
-          sites: u.sites,
-          extra: u.question,
-        },
-      ]);
-    } catch (err) {
-      setMessages((m) => [
-        ...m,
-        { who: "walaa", text: tr("I couldn't work it out ({error}). Fill in the card on the right.", { error: messageOf(err) }) },
-      ]);
-      setPlan((p) => p ?? { task: firstWords(t), sites: [] });
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function reset() {
     await api.clearTeachPlan().catch(() => {});
-    setMessages([]);
     setPlan(null);
     setShowing(false);
   }
 
-  const bubble = (m: Message, i: number) => (
-    <Box
-      key={i}
-      sx={{
-        alignSelf: m.who === "you" ? "flex-end" : "flex-start",
-        maxWidth: "85%",
-        px: 1.75,
-        py: 1.25,
-        borderRadius: 2,
-        bgcolor: m.who === "you" ? "primary.main" : "action.hover",
-        color: m.who === "you" ? "primary.contrastText" : "text.primary",
-      }}
-    >
-      <Typography dir="auto">{m.text}</Typography>
-      {m.sites && m.sites.length > 0 && (
-        <Stack direction="row" sx={{ gap: 0.5, flexWrap: "wrap", mt: 1 }}>
-          {m.sites.map((h) => (
-            <Chip key={h} size="small" color="secondary" label={`${h} · connected`} />
-          ))}
-        </Stack>
-      )}
-      {m.extra && (
-        <Typography variant="body2" sx={{ opacity: 0.8, mt: 0.5 }}>
-          {m.extra}
-        </Typography>
-      )}
-    </Box>
-  );
-
   return (
-    <Stack spacing={3} sx={{ maxWidth: 1200 }}>
+    <Stack spacing={3} sx={[page, { maxWidth: 1200, minWidth: 0 }]}>
       <TeachSteps
         active={showing ? 1 : 0}
         skill={params.get("skill") ?? undefined}
-        reached={params.get("skill") ? 2 : undefined}
+        reached={params.get("skill") ? 2 : showing ? 1 : undefined}
       />
-      <Typography variant="h4" sx={{ fontWeight: 700 }}>
-        {tr("What do you do every week that you wish you didn't?")}
+      <Typography variant="h4" component="h1" sx={{ fontWeight: 700, fontSize: { xs: 26, sm: 34 } }}>
+        {showing ? tr("Show me once") : tr("What do you do every week that you wish you didn't?")}
       </Typography>
-      <Box
-        sx={{
-          display: "grid",
-          gap: 2.5,
-          gridTemplateColumns: { xs: "minmax(0, 1fr)", md: "minmax(0, 1fr) minmax(0, 1fr)" },
-          alignItems: "start",
-        }}
-      >
-        <Paper variant="outlined" sx={{ p: 2.5 }}>
-          <Stack spacing={1.5} sx={{ mb: 2, minHeight: 120 }}>
-            {messages.length === 0 && (
-              <>
-                <Typography variant="body2" color="text.secondary">
-                  {tr("For example:")}
-                </Typography>
-                {SUGGESTIONS.map((s) => (
-                  <Chip
-                    key={s}
-                    label={tr(s)}
-                    onClick={() => setText(tr(s))}
-                    sx={{ height: "auto", py: 0.75, justifyContent: "flex-start", "& .MuiChip-label": { whiteSpace: "normal" } }}
-                  />
-                ))}
-              </>
-            )}
-            {messages.map(bubble)}
-            {busy && bubble({ who: "walaa", text: tr("Thinking…") }, -1)}
-          </Stack>
-          <Box
-            component="form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void send();
-            }}
-            sx={{ display: "flex", gap: 1, alignItems: "flex-start" }}
-          >
-            <TextField
-              fullWidth
-              multiline
-              maxRows={6}
-              size="small"
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  void send();
-                }
-              }}
-              placeholder={tr("Describe the task in your own words…")}
-              slotProps={{ htmlInput: { maxLength: 2000, dir: "auto", "aria-label": tr("Describe the task") } }}
-            />
-            <Button type="submit" variant="contained" disabled={busy}>
-              {tr("Send")}
-            </Button>
-          </Box>
-        </Paper>
-        <Stack spacing={2.5}>
+      {!showing ? (
+        <TellPanel
+          aiReady={!!health?.aiReady}
+          provider={health?.providerLabel ?? ""}
+          initial={initial}
+          onShow={(p) => {
+            setPlan(p);
+            setShowing(true);
+          }}
+          onSkip={() => {
+            setPlan({ task: "", sites: [] });
+            setShowing(true);
+          }}
+        />
+      ) : (
+        <Box
+          sx={{
+            display: "grid",
+            gap: 2.5,
+            gridTemplateColumns: { xs: "minmax(0, 1fr)", md: "minmax(0, 1fr) minmax(0, 1fr)" },
+            alignItems: "start",
+          }}
+        >
           <Understood
             plan={plan}
             showing={showing}
@@ -734,14 +607,11 @@ export default function Teach() {
             onReset={reset}
             onShown={setJustShown}
             aiReady={!!health?.aiReady}
-            description={messages
-              .filter((m) => m.who === "you")
-              .map((m) => m.text)
-              .join("\n")}
+            description={[plan?.task, ...(plan?.steps ?? [])].filter(Boolean).join("\n")}
           />
           <Recordings health={health} plan={plan} picked={state.recordings ?? []} justShown={justShown} />
-        </Stack>
-      </Box>
+        </Box>
+      )}
     </Stack>
   );
 }

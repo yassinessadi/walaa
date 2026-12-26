@@ -1139,9 +1139,30 @@ export interface Recording {
 }
 
 /** What the person is about to show (POST /teach), and what the AI understood (POST /understand). */
+/** Teach → Tell: what Walaa understood, checked by the server (walaa/ai/tell.py). */
+export interface TellPlan {
+  ok: boolean;
+  /** Not ok: the one short question to answer. */
+  question: string | null;
+  task: string;
+  when: { choice: WhenChoice; time: string; day: string; cron: string | null };
+  steps: string[];
+  sites: string[];
+  asksFirst: string[];
+  route: "tools" | "show";
+  why: string;
+  tools: { name: string; title: string; needsKey: string | null; notReady: string | null }[];
+  skill: string | null;
+  missing: { ask: string; example: string }[];
+}
+
+export type WhenChoice = "when_i_ask" | "every_day" | "weekdays" | "every_week" | "every_month";
+
 export interface TeachPlan {
   task: string;
   sites: string[];
+  steps?: string[];
+  asksFirst?: string[];
   minutes?: number | null;
   when?: string;
   cron?: string | null;
@@ -1642,9 +1663,10 @@ export const batchReportUrl = (id: string) => `/batches/${encodeURIComponent(id)
 /** Sent when the server says "sign in first" (a session ended, or someone signed out). */
 export const SIGNED_OUT = "walaa:signed-out";
 
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function call<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const res = await fetch(path, {
     method,
+    signal,
     headers: body === undefined ? {} : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
@@ -1844,8 +1866,17 @@ export const api = {
     call<Skill>("POST", "/skills", { recordings, name, ai, minutesSaved }),
   understand: (description: string) => call<TeachPlan>("POST", "/understand", { description }),
   teachPlan: () => call<TeachPlan | null>("GET", "/teach"),
-  setTeachPlan: (plan: { task: string; sites: string[]; minutes: number | null; when: string; cron: string | null }) =>
-    call<TeachPlan>("POST", "/teach", plan),
+  tellUnderstand: (description: string, answer: string, signal?: AbortSignal) =>
+    call<TellPlan>("POST", "/teach/understand", { description, answer }, signal),
+  setTeachPlan: (plan: {
+    task: string;
+    sites: string[];
+    minutes: number | null;
+    when: string;
+    cron: string | null;
+    steps?: string[];
+    asksFirst?: string[];
+  }) => call<TeachPlan>("POST", "/teach", plan),
   clearTeachPlan: () => call<unknown>("DELETE", "/teach"),
   /** Teach in Walaa's own browser, without the extension. */
   showTask: (url: string, task: string, sites: string[]) => call<{ opened: string }>("POST", "/teach/show", { url, task, sites }),

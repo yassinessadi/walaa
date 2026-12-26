@@ -2312,6 +2312,24 @@ def understand(body: Describe):
         raise HTTPException(503, f"Claude couldn't help: {err}")
 
 
+class Tell(BaseModel):
+    description: str = Field(min_length=3, max_length=2000)
+    answer: str = Field("", max_length=500)  # your answer to the one question it asked
+
+
+@app.post("/teach/understand")
+def tell_understand(body: Tell):
+    """Teach → Tell: your words as a plan you can change, checked part by part (walaa/ai/tell.py),
+    and the way to do it: with Walaa's tools, or by showing it once. Nothing is saved."""
+    from walaa.ai import tell
+    from walaa.ai.core import AIUnavailable
+
+    try:
+        return tell.understand(body.description, list_skills(), body.answer)
+    except AIUnavailable as err:
+        raise HTTPException(503, f"The AI couldn't help: {err}")
+
+
 class Wish(BaseModel):
     text: str = Field(min_length=2, max_length=1500)
 
@@ -2335,6 +2353,8 @@ class TeachPlan(BaseModel):
     minutes: float | None = Field(None, gt=0, le=600)
     when: str = Field("", max_length=80)
     cron: str | None = Field(None, max_length=60)
+    steps: list[str] = Field(default_factory=list, max_length=12)  # what you said it does (Tell)
+    asksFirst: list[str] = Field(default_factory=list, max_length=8)
 
 
 @app.get("/teach")
@@ -2361,6 +2381,8 @@ def set_teach(body: TeachPlan):
         **body.model_dump(),
         "sites": sites,
         "cron": valid_cron(body.cron),
+        "steps": [" ".join(x.split())[:200] for x in body.steps if x.strip()],
+        "asksFirst": [" ".join(x.split())[:200] for x in body.asksFirst if x.strip()],
         "at": datetime.now(UTC).isoformat(timespec="seconds"),
     }
     write_json(TEACH_FILE, plan)

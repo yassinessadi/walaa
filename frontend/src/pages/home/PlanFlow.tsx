@@ -26,7 +26,16 @@ const DID: Record<TryStep["did"], string> = {
 
 /** The understanding loop: Walaa asks what it needs, writes the bloc, tries it reading only,
  *  and you decide. Nothing is saved, sent or changed until you press Save. */
-export default function PlanFlow({ request, onDone }: { request: string; onDone: () => void }) {
+export default function PlanFlow({
+  request,
+  onDone,
+  known,
+}: {
+  request: string;
+  onDone: () => void;
+  /** Already understood (Teach → Tell asked what was missing): write it at once. */
+  known?: PlanQuestions;
+}) {
   const say = useNotify();
   const navigate = useNavigate();
   const [busy, setBusy] = useState<"" | "understanding" | "writing" | "trying" | "saving">("understanding");
@@ -39,6 +48,13 @@ export default function PlanFlow({ request, onDone }: { request: string; onDone:
 
   useEffect(() => {
     let live = true;
+    if (known) {
+      setUnderstood(known);
+      void write(known, []);
+      return () => {
+        live = false;
+      };
+    }
     api
       .planUnderstand(request)
       .then((u) => {
